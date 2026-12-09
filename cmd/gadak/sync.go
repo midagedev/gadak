@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/midagedev/gadak/internal/config"
+	"github.com/midagedev/gadak/internal/fields"
 	"github.com/midagedev/gadak/internal/origin"
 	"github.com/midagedev/gadak/internal/store"
 	syncer "github.com/midagedev/gadak/internal/sync"
@@ -27,8 +28,12 @@ func cmdSync(args []string) error {
 	ifStale := fs.String("if-stale", "", "sync a source only when its last successful run is older than DUR (e.g. 15m, 1h) or its last run failed")
 	concurrency := fs.Int("concurrency", syncer.DefaultFetchConcurrency,
 		fmt.Sprintf("parallel width for per-item origin fetches, 1 to %d (1 is the old serial behaviour)", syncer.MaxFetchConcurrency))
+	issue := fs.String("issue", "", "import or refresh one Jira issue by key, even one outside the synced projects (e.g. PROJ-123)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *issue != "" && (*full || *watch || *ifStale != "" || *source != "all") {
+		return usageError("sync", "--issue cannot be combined with --full, --watch, --if-stale or --source")
 	}
 	switch *source {
 	case "jira", "linear", "confluence", "all":
@@ -78,6 +83,9 @@ func cmdSync(args []string) error {
 	defer db.Close()
 
 	opts := syncer.Options{Full: *full, Log: func(s string) { log.Print(s) }}
+	if *issue != "" {
+		return syncOneIssue(cfg, db, *issue, opts)
+	}
 	if *watch {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -188,6 +196,24 @@ func cmdSync(args []string) error {
 			kind, cres.Fetched, cres.PageBodies, cres.PageSkips, cres.Changed, cres.Watermark)
 	}
 	printProjectScopeWarnings(cfg, db)
+	return nil
+}
+
+// syncOneIssue runs the same single-issue re-read a write uses (sync.SyncIssue):
+// a key search with no project filter, stored through the scheduled sync's mapping.
+func syncOneIssue(cfg *config.Config, db *store.DB, key string, opts syncer.Options) error {
+	key = fields.CanonicalKey(key)
+	if !cfg.HasAtlassianCredential() {
+		return fmt.Errorf("sync --issue needs a Jira site: %w", config.ErrNotConfigured)
+	}
+	err := syncer.SyncIssue(context.Background(), cfg, db, key, opts)
+	if errors.Is(err, syncer.ErrNotFound) {
+		return fmt.Errorf("%s not found in Jira (it does not exist, or this token cannot see it)", key)
+	}
+	if err != nil {
+		return translateFrozen(origin.FoldPairedError(cfg, store.WithBusyHint(err)))
+	}
+	fmt.Printf("synced %s\n", key)
 	return nil
 }
 
