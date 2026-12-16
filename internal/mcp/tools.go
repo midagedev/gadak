@@ -76,6 +76,9 @@ Schema essentials:
 - issues_full: VIEW of issues plus summary (the item title) and description_text
   (items.body_text, flattened plain text) — prefer it whenever the answer needs
   a human-readable title or the description as text, no join required.
+- pages_full: VIEW of pages plus id (the numeric origin page id), title, url,
+  author, created_at, updated_at and body_text — prefer it for wiki pages, no
+  join required.
 - pages: Confluence projection joined on pages.item_id = items.id — space_key,
   parent_id (page tree), version, labels (JSON array), body_adf, excerpt
   (≤200-rune body preview). Page title and body_text live on items

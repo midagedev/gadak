@@ -198,7 +198,11 @@ func TestQuerySchemaBlockNamesOnlyRealColumns(t *testing.T) {
 	}
 	defer handle.Close()
 	known := map[string]bool{}
-	rows, err := handle.Query(`SELECT name FROM sqlite_master WHERE type IN ('table','view')`)
+	// sqlite_temp_master: the views gadak creates on each connection
+	// (my_open, handed_off, pages_full) are as queryable to the tool as a
+	// table, and only the connection itself can say they are there.
+	rows, err := handle.Query(`SELECT name FROM sqlite_master WHERE type IN ('table','view')
+		UNION SELECT name FROM sqlite_temp_master WHERE type = 'view'`)
 	if err != nil {
 		t.Fatal(err)
 	}

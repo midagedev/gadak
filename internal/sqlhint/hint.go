@@ -78,6 +78,9 @@ func WithColumnSuggestion(db *sql.DB, query string, err error) error {
 		}
 		return err
 	}
+	if hint := pagesFullHint(db, query, name); hint != "" {
+		return fmt.Errorf("%w; %s", err, hint)
+	}
 	if table := itemChildTable(db, query); table != "" && (strings.EqualFold(name, "key") || strings.EqualFold(name, "issue_key")) {
 		return fmt.Errorf("%w; %s has no key — it hangs off items: JOIN items it ON it.id = %s.item_id and select it.key", err, table, table)
 	}
@@ -105,6 +108,27 @@ func WithColumnSuggestion(db *sql.DB, query string, err error) error {
 	return fmt.Errorf("%w; did you mean %s?", err, tail)
 }
 
+// pagesFullHint answers a miss on a query over the bare pages table. Its own
+// columns are the wiki-only half; title and the dates sit on items, and
+// naming items sent the reader to write the join by hand (GDK-2082, GDK-2083).
+// pages_full already is that join. "" when the query does not read pages
+// alone, or the view has nothing close to the name.
+func pagesFullHint(db *sql.DB, query, name string) string {
+	if !strings.EqualFold(itemChildTable(db, query), "pages") {
+		return ""
+	}
+	cols := tableColumns(db, "pages_full")
+	for _, c := range cols {
+		if strings.EqualFold(c, name) {
+			return fmt.Sprintf("%q is on pages_full (pages joined to its title and dates) — query pages_full", c)
+		}
+	}
+	if sug := suggestColumns(name, cols); len(sug) > 0 {
+		return fmt.Sprintf("query pages_full, which has %s", strings.Join(sug, ", "))
+	}
+	return ""
+}
+
 // fromTableRe captures the relation name after FROM or JOIN.
 var fromTableRe = regexp.MustCompile(`(?i)\b(?:from|join)\s+["` + "`" + `\[]?([A-Za-z_][A-Za-z0-9_]*)`)
 
@@ -130,23 +154,31 @@ func itemChildTable(db *sql.DB, query string) string {
 }
 
 func tableHasColumn(db *sql.DB, table, column string) bool {
-	rows, err := db.Query("PRAGMA table_info(" + table + ")")
-	if err != nil {
-		return false
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var cid, notnull, pk int
-		var name, typ string
-		var dflt *string
-		if rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk) != nil {
-			return false
-		}
+	for _, name := range tableColumns(db, table) {
 		if strings.EqualFold(name, column) {
 			return true
 		}
 	}
 	return false
+}
+
+func tableColumns(db *sql.DB, table string) []string {
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var dflt *string
+		if rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk) != nil {
+			return nil
+		}
+		out = append(out, name)
+	}
+	return out
 }
 
 // columnNameFrom is the shape SQLite's column-naming errors share: capture

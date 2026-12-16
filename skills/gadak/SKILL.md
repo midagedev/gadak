@@ -293,8 +293,11 @@ goal, state, start_at, end_at, complete_at), with `boards` beside it —
 join on `sprint_id = sprints.id`. A sprint holding no issues exists only
 in that table, and so do its goal and its dates. `versions` is the project catalog; join it on
 `fix_version_ids` (same-order ids next to the name array `fix_versions`).
-`pages` is
-the Confluence projection. `comments`, `attachments`, `changelog`, `links`,
+`pages_full` is
+the view to reach for on the wiki side: one row per page with `id` (what
+`gadak page get` takes), `title`, `space_key`, `url`, `created_at` and
+`updated_at`; `pages` is the bare Confluence projection under it, with no
+title of its own. `comments`, `attachments`, `changelog`, `links`,
 and `dev_links` (development-panel PRs) hang off `items.id`. `attachments`
 holds metadata, not bytes, and its `url` is empty on Jira by design — download
 a file with `gadak attach get <KEY> <filename|id> [--out DIR]`. `items_fts` is

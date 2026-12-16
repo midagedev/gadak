@@ -311,6 +311,13 @@ change. Comments reuse the `comments` table. Built-in-tracker page item ids use 
 `standalone-confluence:` prefix (see `items.id`); the key stays the numeric
 external id (GDK-344).
 
+To read a page by its title or dates, query the `pages_full` view: every column
+below plus `id` and `key` (both the numeric page id), `title`, `url`, `author`,
+`author_id`, `created_at`, `updated_at` and `body_text` from `items`. Like
+`my_open` and `handed_off` it is a temporary view gadak creates on each
+connection, so it exists in `gadak sql` and `gadak_query` but not for a tool
+that opens the SQLite file directly (GDK-2082).
+
 | Column | Type | Notes |
 | --- | --- | --- |
 | `item_id` | TEXT PK | FK to `items.id`, `ON DELETE CASCADE` |

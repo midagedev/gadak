@@ -58,6 +58,17 @@ WHERE i.status_category <> 'done' AND ` + fmtRole(identityMatch, "assignee"),
 	`CREATE TEMP VIEW IF NOT EXISTS handed_off AS
 SELECT i.* FROM issues_full i, local.me m
 WHERE ` + fmtRole(identityMatch, "reporter") + ` AND NOT ` + fmtRole(identityMatch, "assignee"),
+
+	// pages_full is what issues_full is for issues: the wiki projection
+	// joined onto its spine, so a page reads by title and date in one
+	// relation (GDK-2082). id is the page id `gadak page get` takes, not
+	// pages.item_id; key is the same value under the spine's name. It needs no identity; it lives here because a temp view
+	// costs no migration, and a new schema version would lock an older
+	// installed gadak out of the mirror for the sake of one join.
+	`CREATE TEMP VIEW IF NOT EXISTS pages_full AS
+SELECT it.key AS id, it.key, it.title, it.url, it.author, it.author_id,
+       it.created_at, it.updated_at, it.body_text, p.*
+FROM pages p JOIN items it ON it.id = p.item_id`,
 }
 
 // fmtRole substitutes the role prefix into identityMatch. A tiny helper
@@ -94,7 +105,7 @@ func createIdentityViewsTx(tx *sql.Tx) error {
 }
 
 // identityViewNames is the same list as identityViews, for the drop side.
-var identityViewNames = []string{"my_open", "handed_off"}
+var identityViewNames = []string{"my_open", "handed_off", "pages_full"}
 
 // createIdentityViews installs the temp views on a freshly attached
 // connection — but only on a mirror this build has finished migrating, for

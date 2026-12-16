@@ -275,6 +275,38 @@ func TestSuggestColumnSuffixMisses(t *testing.T) {
 // GDK-2053: a table that hangs off items.id through item_id has no key; the
 // useful answer is the join, not "query issues" and not a did-you-mean that
 // names a column the queried table lacks.
+// GDK-2082, GDK-2083: a query that reads pages alone and asks for what lives
+// on items is sent to pages_full, not to items and a hand-written join.
+func TestWithColumnSuggestionPagesFull(t *testing.T) {
+	db, err := sql.Open("sqlite", "file::memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE issues (key TEXT, summary TEXT);
+		CREATE TABLE items (id TEXT, key TEXT, title TEXT, updated_at TEXT);
+		CREATE TABLE pages (item_id TEXT, space_key TEXT);
+		CREATE VIEW pages_full AS SELECT it.key AS id, it.key, it.title, it.updated_at, p.* FROM pages p JOIN items it ON it.id = p.item_id`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ q, want string }{
+		{`SELECT id, title FROM pages`, `"id" is on pages_full`},
+		{`SELECT title FROM pages WHERE title LIKE '%x%'`, `"title" is on pages_full`},
+		{`SELECT key FROM pages`, `"key" is on pages_full`},
+		{`SELECT updated FROM pages`, `query pages_full, which has updated_at`},
+		// Already joined to items: the reader has the spine, so the general hint stands.
+		{`SELECT i.summary FROM items i JOIN pages p ON p.item_id = i.id`, `exists on issues`},
+	} {
+		_, err := db.Query(tc.q)
+		if err == nil {
+			t.Fatalf("query %q unexpectedly succeeded", tc.q)
+		}
+		if got := WithColumnSuggestion(db, tc.q, err).Error(); !strings.Contains(got, tc.want) {
+			t.Errorf("%q: got %q, want it to contain %q", tc.q, got, tc.want)
+		}
+	}
+}
+
 func TestWithColumnSuggestionItemChildKeyJoin(t *testing.T) {
 	db, err := sql.Open("sqlite", "file::memory:")
 	if err != nil {
