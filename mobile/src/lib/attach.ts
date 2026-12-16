@@ -21,15 +21,13 @@ export type { AttachmentUploadResponse, UploadedAttachment }
 
 /**
  * The server's cap, mirrored so a file can be refused before it is spent
- * (internal/server/write.go:38, `maxUpload = 64 << 20`).
+ * (internal/server/write_issue.go, `maxUpload = 64 << 20`).
  *
- * Not an exact twin, and the gap is on the safe side of nothing: write.go:693
- * wraps the *request body* in MaxBytesReader, so the multipart boundary and
- * the part headers are charged to the same budget. A file of exactly this
- * many bytes therefore overruns the reader and comes back 400 `file_required`
- * (r.FormFile fails; write.go:696), not 413. checkUploadable answers the
- * contract it was given — equal is allowed — and the margin is a product
- * decision for the composer, not one transport may make quietly.
+ * Not an exact twin: the server caps the *request body*, so the multipart
+ * boundary and the part headers are charged to the same budget and a file of
+ * exactly this many bytes comes back 413 `file_too_large`. checkUploadable
+ * answers the contract it was given — equal is allowed — and the margin is a
+ * product decision for the composer, not one transport may make quietly.
  */
 export const MAX_UPLOAD_BYTES = 64 * 1024 * 1024
 

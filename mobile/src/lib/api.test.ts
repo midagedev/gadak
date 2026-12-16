@@ -196,21 +196,10 @@ describe('request', () => {
   })
 
   it('decodes an upload refusal by the code the server sent, not by status', async () => {
-    const { fn } = fakeFetch(413, { error: 'too_large' })
+    const { fn } = fakeFetch(413, { error: 'file_too_large' })
     await expect(
       request('issues/NMB-1/attachments/', { session, method: 'POST', form: new FormData(), fetchFn: fn }),
-    ).rejects.toMatchObject({ code: 'too_large', status: 413 })
-  })
-
-  it('carries the oversize answer this serve actually sends (400 file_required)', async () => {
-    // write.go:693 caps the whole request body with MaxBytesReader, so an
-    // overrun trips r.FormFile and answers 400 file_required (write.go:696) —
-    // there is no 413 on this route. Pinned so part 2 writes copy for the
-    // code that arrives, not the one the status suggests.
-    const { fn } = fakeFetch(400, { error: 'file_required' })
-    await expect(
-      request('issues/NMB-1/attachments/', { session, method: 'POST', form: new FormData(), fetchFn: fn }),
-    ).rejects.toMatchObject({ code: 'file_required', status: 400 })
+    ).rejects.toMatchObject({ code: 'file_too_large', status: 413 })
   })
 
   it('surfaces write_applied_mirror_stale, the 502 that means the upload landed', async () => {

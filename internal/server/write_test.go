@@ -1637,6 +1637,32 @@ func TestUploadProxiesAndReturnsContentURL(t *testing.T) {
 	}
 }
 
+// GDK-1876: a file over the cap says so. It used to answer 400 file_required,
+// the same as a POST with no file in it.
+func TestUploadOverTheCapIs413(t *testing.T) {
+	f, h, _ := writable(t)
+	var head bytes.Buffer
+	mw := multipart.NewWriter(&head)
+	_, _ = mw.CreateFormFile("file", "big.bin")
+	body := io.MultiReader(&head, io.LimitReader(zeros{}, maxUpload+1), strings.NewReader("\r\n--"+mw.Boundary()+"--\r\n"))
+
+	req := testRequest(http.MethodPost, apiBase+"NMB-1/attachments/", body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), "file_too_large") {
+		t.Fatalf("oversize upload → %d: %s", rec.Code, rec.Body.String())
+	}
+	if f.called("POST /issue/NMB-1/attachments") {
+		t.Error("an oversize file reached the origin")
+	}
+}
+
+// zeros is an endless reader of zero bytes.
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
 // D10: Jira accepted the upload but the mirror re-read failed. Contract is
 // 502 write_applied_mirror_stale, not 200 with the uploaded ids.
 func TestUploadMirrorRereadFailureIs502(t *testing.T) {

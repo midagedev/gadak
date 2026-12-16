@@ -26,6 +26,7 @@ export const WRITE_ERROR_KEYS = {
   project_not_mirrored: 'write.projectNotMirrored',
   field_not_editable: 'write.fieldNotEditable',
   site_required: 'write.siteRequired',
+  file_too_large: 'write.fileTooLarge',
   invalid_token_expires: 'onboarding.errExpires',
 } as const satisfies Record<string, MessageKey>
 

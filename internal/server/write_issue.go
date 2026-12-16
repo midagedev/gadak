@@ -255,6 +255,13 @@ func (s *server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 	file, header, err := r.FormFile("file")
 	if err != nil {
+		// The cap trips inside FormFile, so without this a file over it was
+		// told it had not been sent at all (GDK-1876).
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			fail(w, http.StatusRequestEntityTooLarge, "file_too_large")
+			return
+		}
 		fail(w, http.StatusBadRequest, "file_required")
 		return
 	}
