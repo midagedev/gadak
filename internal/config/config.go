@@ -97,6 +97,14 @@ type Config struct {
 	// fetches regardless of this flag (GDK-536): the panel is local.
 	DevStatus bool `json:"devStatus,omitempty"`
 
+	// RemoteLinks turns on mirroring of a connected Jira site's remote issue
+	// links ("web links") into remote_links (GDK-2071). Off by default: Jira
+	// answers /remotelink one issue at a time, so it adds a request for every
+	// issue a pass fetches. The built-in tracker reads them regardless — that
+	// call never leaves the process. Reading only: gadak does not write
+	// remote links to a Jira site.
+	RemoteLinks bool `json:"remoteLinks,omitempty"`
+
 	// Locale is the display-name language of a built-in workspace's
 	// origin ("" | en | ko | ja | de; "" and "en" are both English,
 	// GDK-597). It rides EmbeddedConfig into the embedded issuetap, so

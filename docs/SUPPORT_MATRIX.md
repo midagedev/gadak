@@ -48,7 +48,7 @@ Markers:
 | **Read** · history → `status_changed_at`, `reopen_count`, `started_at` / `cycle_hours` (time-in-status computed, never stored) | ✅[^14] | ✅[^120] | ◐[^15] | ✅[^16] |
 | **Read** · issue links | ✅[^17] | ✅[^17] | ✅[^106] | ✅[^19] |
 | **Read** · `gadak ready` / `open_blockers` — blocking-link catalog | ✅[^107] | ✅[^107] | ✅[^108] | ✅[^109] |
-| **Read** · remote issue links / cross-workspace refs (`ref`) — a PR-shaped one also feeds `linked_prs` | —[^20] | —[^20] | —[^20] | ◐[^21] |
+| **Read** · remote issue links / cross-workspace refs (`ref`) — a PR-shaped one also feeds `linked_prs` | ◐[^158] | ◐[^158] | —[^20] | ◐[^21] |
 | **Read** · development-panel links (`dev`) | ◐[^22] | ◐[^121] | —[^23] | ✅[^24] |
 | **Read** · labels | ✅[^25] | ✅[^25] | ✅[^26] | ✅[^25] |
 | **Read** · components | ✅[^25] | ✅[^25] | —[^27] | ✅[^28] |
@@ -126,7 +126,7 @@ Markers:
 [^8]: Same in-memory evaluation; a clause over a column Linear does not
     populate matches nothing rather than erroring.
 
-[^9]: Comments mirror with the issue (`internal/sync/sync.go:1221`).
+[^9]: Comments mirror with the issue (`internal/sync/sync.go:1227`).
 
 [^10]: Fetched as follow-up passes after the issue list — comments, labels,
     attachments each round-trip once (`internal/sync/linear.go:110`); comment
@@ -196,21 +196,21 @@ Markers:
     `cmd/gadak/ref.go:184`, `internal/jira/remotelink.go:51`); the sync pass
     refreshes the mirror only when the origin is embedded — on a paired
     workspace the rows update when `ref`/`link` writes, not on sync
-    (`internal/origin/writer.go:245`). A remote link whose URL is a GitHub
+    (`internal/origin/writer.go:246`). A remote link whose URL is a GitHub
     pull request also feeds the issue's `linked_prs`, on the CLI and in the
     app (`internal/server/read.go:562`).
 
 [^22]: Opt-in: `dev_status` in config gates the fetch and the panel
-    (`internal/sync/sync.go:1334`).
+    (`internal/sync/sync.go:1340`).
 
 [^23]: Linear exposes no development panel to mirror — the Linear record
     builder has no dev-link half (`internal/sync/linear.go`).
 
-[^24]: Always fetched, embedded or paired (`internal/sync/sync.go:1840`);
+[^24]: Always fetched, embedded or paired (`internal/sync/sync.go:1846`);
     `dev link|deploy|build` writes pass through (`cmd/gadak/dev.go:55`,
     `issuetap/docs/COMPATIBILITY.md:78`).
 
-[^25]: Mirrored with the issue row (`internal/sync/sync.go:1221`).
+[^25]: Mirrored with the issue row (`internal/sync/sync.go:1227`).
 
 [^26]: Labels arrive as a follow-up fetch (`internal/sync/linear.go:113`).
 
@@ -291,7 +291,7 @@ Markers:
 [^40]: Editable set with allowed values (`issuetap/docs/COMPATIBILITY.md:73`).
 
 [^41]: `parent_key` mirrors the direct parent; `epic_key` (nearest
-    hierarchy-level-1 ancestor) is derived at sync (`internal/sync/sync.go:1302`).
+    hierarchy-level-1 ancestor) is derived at sync (`internal/sync/sync.go:1308`).
 
 [^42]: `parent_key` is a true mapping from `Issue.parent`; `epic_key` stays
     NULL — "epic" is a Jira-ism that would lie whenever a team nests
@@ -575,7 +575,7 @@ Markers:
 
 [^118]: v2 comment bodies are wiki-markup strings and land in `body_text`
     as-is; the visibility block is read into `comments.visibility_type` /
-    `visibility_value` (`internal/sync/sync.go:1354`). Measured: a comment
+    `visibility_value` (`internal/sync/sync.go:1360`). Measured: a comment
     restricted to the Administrators role mirrors as `role` /
     `Administrators`.
 
@@ -618,7 +618,7 @@ Markers:
     through.
 
 [^125]: Server publishes no `hierarchyLevel` on issue types; sub-tasks come
-    from the `subtask` flag (`internal/sync/sync.go:1318`) and epics are
+    from the `subtask` flag (`internal/sync/sync.go:1324`) and epics are
     derived from who has a standard child (`internal/store/write.go:171`,
     GDK-1658). A standard issue's epic is the Epic Link custom field, read
     into `parent_key` / `epic_key` (GDK-1651). Measured: epic → story →
@@ -811,7 +811,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 [^143]: The sprint field's id is per-site, so its changelog rows arrived under
     that site's own custom field id and nothing could ask for them; sync
     normalises the field to `sprint` using the id it already discovers for the
-    issue field (`internal/sync/sync.go:1554`, `internal/sync/sprint.go`).
+    issue field (`internal/sync/sync.go:1560`, `internal/sync/sprint.go`).
     `Derive` then counts the distinct sprints an issue has entered
     (`internal/store/derive.go`), reading both origin shapes — Jira's growing
     membership list and the built-in tracker's single-id move — with one rule.
@@ -925,3 +925,10 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     account (`internal/origin/transport.go:114`); a phone reaching the
     serve declares the name per request as `X-Gadak-Actor-Name`,
     attribution only (`internal/server/viewer.go:200`).
+
+[^158]: Opt-in, reading only: with `remoteLinks` set, a pass reads
+    `/remotelink` for each issue it fetches, and `gadak sync --full` fills the
+    rest (`internal/sync/sync.go:1866`, `internal/origin/writer.go:246`). Off
+    by default because Jira answers one issue at a time. Checked against the
+    Jira Server response shape in a test, not against a live site. `ref` and
+    `link KEY <url>` still refuse here ([^20]).

@@ -73,6 +73,11 @@ type fakeSite struct {
 	// devStatusFail, when true, makes every dev-status GET answer 500.
 	devStatusFail bool
 	devStatusHits int
+	// remoteLinks is GET /issue/{key}/remotelink key → wire body (GDK-2071).
+	remoteLinks map[string]string
+	// remoteLinkFail, when true, makes every remotelink GET answer 500.
+	remoteLinkFail bool
+	remoteLinkHits int
 	// searchLag is how many more `key = "X"` searches answer empty for X while
 	// GET /issue/X already returns it (Jira Cloud's search index lags a write).
 	searchLag map[string]int
@@ -141,6 +146,18 @@ func (f *fakeSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Write([]byte(`[]`))
+	case strings.HasSuffix(r.URL.Path, "/remotelink"):
+		f.remoteLinkHits++
+		if f.remoteLinkFail {
+			http.Error(w, `{"errorMessages":["remotelink boom"]}`, http.StatusInternalServerError)
+			return
+		}
+		parts := strings.Split(r.URL.Path, "/")
+		body := f.remoteLinks[parts[len(parts)-2]]
+		if body == "" {
+			body = `[]`
+		}
+		_, _ = w.Write([]byte(body))
 	case strings.Contains(r.URL.Path, "/rest/dev-status/"):
 		f.devStatusHits++
 		if f.devStatusFail {

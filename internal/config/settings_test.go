@@ -90,6 +90,7 @@ func TestSettingsCatalogHasRequiredPaths(t *testing.T) {
 		"projects",
 		"notify",
 		"devStatus",
+		"remoteLinks",
 		"actor.trailer",
 		"retro.sessionGap",
 	} {

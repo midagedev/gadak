@@ -66,6 +66,8 @@ var neverExportConfigFields = []string{
 	// Jira's internal API (GDK-496) — a per-machine cost/risk choice, not
 	// team consensus.
 	"DevStatus",
+	// RemoteLinks is the same choice for /remotelink (GDK-2071).
+	"RemoteLinks",
 	// Linear carries a personal API key. Team scope would be shareable, but
 	// splitting the block to export half of it is not worth a credential
 	// classification mistake — the whole block stays private.

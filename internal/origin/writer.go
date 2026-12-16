@@ -236,19 +236,31 @@ func hasRemoteLinks(cfg *config.Config, w any) bool {
 
 // SyncFetchesRemoteLinks is deliberately narrower than hasRemoteLinks: the
 // remote-link read is one request per issue, which is free in-process and
-// one tailnet round-trip per issue on a paired workspace — a full sync of a
-// thousand-issue mirror would pay a thousand of them for a feature most
-// issues do not use. So a paired workspace's rows arrive through the write
-// -through path (`gadak ref` refreshes the issue it touched) and a sync
-// leaves them alone (nil preserves). Widen this only with a protocol that
-// answers for many issues at once.
+// one round trip per issue everywhere else. So:
+//
+//   - built-in: always.
+//   - paired: never. Its rows arrive through the write-through path (`gadak
+//     ref` refreshes the issue it touched) and a sync leaves them alone.
+//   - a connected Jira site: only when the workspace asked for it with
+//     config.RemoteLinks (GDK-2071). Nothing else fills the table there.
 func SyncFetchesRemoteLinks(cfg *config.Config, w any) bool {
 	rt, ok := clientTransport(w)
 	if !ok {
 		return false
 	}
-	return TransportIsEmbedded(rt)
+	if TransportIsEmbedded(rt) {
+		return true
+	}
+	if TransportIsServe(rt) {
+		return false
+	}
+	return cfg != nil && cfg.RemoteLinks
 }
+
+// WritesRemoteLinks is the sync pass's view of the write gate: where gadak
+// writes remote links itself, a pass that does not read them must leave the
+// rows alone; everywhere else the setting alone decides what the table holds.
+func WritesRemoteLinks(cfg *config.Config, w any) bool { return hasRemoteLinks(cfg, w) }
 
 // clientTransport reaches the Jira client behind a Writer. jiraWriter
 // embeds *jira.Client rather than being one, so a bare type assertion on

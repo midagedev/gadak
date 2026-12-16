@@ -777,6 +777,12 @@ func buildSettings() []Setting {
 			func(c *Config) bool { return c != nil && c.DevStatus },
 			func(c *Config, b bool) { c.DevStatus = b },
 		),
+		boolSetting("remoteLinks", "remoteLinks",
+			"mirror a Jira site's remote issue links (web links, such as GitHub pull requests) into remote_links; "+
+				"adds a per-issue request to each sync, and issues already mirrored fill in on `gadak sync --full` (default false)",
+			func(c *Config) bool { return c != nil && c.RemoteLinks },
+			func(c *Config, b bool) { c.RemoteLinks = b },
+		),
 		// The one machine-level resident (GDK-2070): stored in
 		// machine-settings.json at the gadak home root, not in this
 		// workspace's config.json, so it holds across workspaces. Read and

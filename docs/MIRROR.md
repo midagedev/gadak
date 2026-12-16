@@ -340,6 +340,7 @@ gadak dev scan                            # built-in tracker: gh pr list, link m
 gadak config list                         # every editable path
 gadak config set appearance.theme ink
 gadak config set devStatus true           # Jira Cloud: mirror Jira's development panel into dev_links
+gadak config set remoteLinks true         # Jira: mirror web links (GitHub PRs and others) into remote_links
 
 gadak sync                            # incremental; --full re-fetches everything
 gadak status --json

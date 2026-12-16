@@ -440,6 +440,9 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 	if skips := devStatusSkips.Swap(0); skips > 0 {
 		opts.logf("dev-status: skipped on %d issues (the panel read is best-effort — Cloud marks the API internal)", skips)
 	}
+	if skips := remoteLinkSkips.Swap(0); skips > 0 {
+		opts.logf("remote links: skipped on %d issues (the read failed; their mirrored links are unchanged)", skips)
+	}
 	// The fetch pool's one-line summary (GDK-1674), the Jira pass's own line
 	// in the Confluence pass's shape (GDK-1673): configured width, the lowest
 	// effective width AIMD sank to, and — only when the origin throttled —
@@ -1213,6 +1216,9 @@ func pageNS(cfg *config.Config) string {
 // the pass reports one line instead of failing the sync. Reset per pass.
 var devStatusSkips atomic.Int64
 
+// remoteLinkSkips is the same count for remote links (GDK-2071).
+var remoteLinkSkips atomic.Int64
+
 // build maps one Jira issue onto the store's record, fetching the children the
 // search response truncated.
 func build(ctx context.Context, c *jira.Client, cfg *config.Config, iss jira.Issue, agile agileFields) (store.IssueRecord, error) {
@@ -1853,18 +1859,21 @@ func shouldFetchDevLinks(cfg *config.Config, c *jira.Client) bool {
 	return false
 }
 
-// remoteLinksFor reads one issue's remote links (GDK-1032). Only from an
-// issuetap-backed origin (builtIn / paired), where the call is
-// in-process or one hop over the tailnet: on Atlassian Cloud it would be a
-// second per-issue GET on every sync, and gadak does not write remote links
-// there. nil leaves existing rows (the DevLinks contract); a fetch error is
-// never a failed pass.
+// remoteLinksFor reads one issue's remote links (GDK-1032, GDK-2071).
+// origin.SyncFetchesRemoteLinks owns whether this pass asks at all. nil leaves
+// existing rows (the DevLinks contract): a paired workspace's rows belong to
+// the write path, and a fetch error is never a failed pass. A connected Jira
+// with the setting off drains, so turning it off does not leave stale rows.
 func remoteLinksFor(ctx context.Context, cfg *config.Config, c *jira.Client, key string) *store.RemoteLinksUpdate {
 	if !origin.SyncFetchesRemoteLinks(cfg, c) {
-		return nil
+		if origin.WritesRemoteLinks(cfg, c) {
+			return nil
+		}
+		return &store.RemoteLinksUpdate{}
 	}
 	links, err := c.RemoteLinks(ctx, key)
 	if err != nil {
+		remoteLinkSkips.Add(1)
 		return nil
 	}
 	u := &store.RemoteLinksUpdate{}

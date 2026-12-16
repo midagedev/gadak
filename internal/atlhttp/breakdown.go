@@ -18,6 +18,7 @@ const (
 	KindSearchPages    = "search-pages"
 	KindIssueComment   = "issue-comment"
 	KindIssueChangelog = "issue-changelog"
+	KindRemoteLinks    = "remote-links"
 	KindPageList       = "page-list"
 	KindPageBody       = "page-body"
 	KindPageComments   = "page-comments"
@@ -27,7 +28,7 @@ const (
 )
 
 var kindOrder = [...]string{
-	KindSearchPages, KindIssueComment, KindIssueChangelog, KindPageList,
+	KindSearchPages, KindIssueComment, KindIssueChangelog, KindRemoteLinks, KindPageList,
 	KindPageBody, KindPageComments, KindPageVersions, KindAgile, KindOther,
 }
 
@@ -56,6 +57,7 @@ var kindRules = []kindRule{
 	// Jira per-issue reads. Cloud serves /rest/api/3, Server /rest/api/2.
 	{KindIssueComment, http.MethodGet, regexp.MustCompile(`^/rest/api/[23]/issue/[^/]+/comment`)},
 	{KindIssueChangelog, http.MethodGet, regexp.MustCompile(`^/rest/api/[23]/issue/[^/]+/changelog`)},
+	{KindRemoteLinks, http.MethodGet, regexp.MustCompile(`^/rest/api/[23]/issue/[^/]+/remotelink$`)},
 	// The JQL search family: Cloud's tokened POST /search/jql, Server's
 	// classic POST /search (and its GET form), and the approximate-count
 	// Cloud serves for progress denominators — same endpoint family, same

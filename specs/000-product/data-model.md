@@ -427,6 +427,13 @@ issue on sync, the `dev_links` contract. A `gadak://<workspace>/<KEY>` url
 is the identity a client dereferences: it hydrates from that workspace's own
 mirror, no network.
 
+Always filled on the built-in tracker. On a Jira workspace (Cloud or Server)
+the table is empty unless `remoteLinks` is set (`gadak config set remoteLinks
+true`): Jira answers `/remotelink` one issue at a time, so each pass then
+costs one more request per issue it fetches. Turning it on fills changed
+issues as they change and the rest on `gadak sync --full`; turning it off
+drains the same way.
+
 | Column | Type | Notes |
 | --- | --- | --- |
 | `item_id` | TEXT | FK to `items.id`, `ON DELETE CASCADE` |
@@ -556,8 +563,9 @@ Primary key: `(item_id, type, direction, target_key)`.
 
 Text-derived cross-references between the two kinds: page bodies that mention
 issue keys, and issue bodies/comments that mention wiki page URLs. This is what
-connects the wiki axis to the issue axis — Jira remote links are not collected,
-so mentions in text are the only signal, extracted at upsert time and backfilled
+connects the wiki axis to the issue axis — Jira's remote links are off by
+default (see `remote_links`), so mentions in text are the signal every mirror
+has, extracted at upsert time and backfilled
 on the v16 migration.
 
 | Column | Type | Notes |
