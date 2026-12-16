@@ -25,6 +25,7 @@ import (
 	"github.com/midagedev/gadak/internal/linear"
 	"github.com/midagedev/gadak/internal/origin"
 	"github.com/midagedev/gadak/internal/store"
+	"golang.org/x/text/unicode/norm"
 )
 
 const attachGetUsage = "usage: gadak attach get <KEY> <filename|id> [--out DIR|FILE|-] [--json]"
@@ -101,9 +102,13 @@ func resolveAttachment(ctx context.Context, db *store.DB, key, want string) (sto
 	if err != nil {
 		return store.DetailAttachment{}, err
 	}
+	// macOS uploads store a Korean, Japanese or accented name decomposed (NFD)
+	// while a keyboard types it composed, so the two spellings look identical
+	// and differ in bytes (GDK-2077). Compare names composed.
+	wantName := norm.NFC.String(want)
 	var hits []store.DetailAttachment
 	for _, a := range d.Attachments {
-		if a.Filename == want || a.ExternalID == want || a.ID == want {
+		if norm.NFC.String(a.Filename) == wantName || a.ExternalID == want || a.ID == want {
 			hits = append(hits, a)
 		}
 	}

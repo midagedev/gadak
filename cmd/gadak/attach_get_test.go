@@ -18,12 +18,18 @@ package main
 //     TestAttachGetDoesNotCrossIssues
 //  6. a name the issue does not have lists what it does have
 //     TestAttachGetUnknownNameListsWhatThereIs
+//  7. a name matches whichever Unicode form it was stored in
+//     TestAttachGetMatchesAcrossUnicodeForms
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/midagedev/gadak/internal/config"
+	"golang.org/x/text/unicode/norm"
 )
 
 func TestAttachGetWritesTheFileHere(t *testing.T) {
@@ -133,6 +139,52 @@ func TestAttachGetDoesNotCrossIssues(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("an id this issue does not carry must not read bytes")
+	}
+}
+
+// GDK-2077: macOS stores an uploaded Korean name decomposed; a keyboard types
+// it composed. Both spellings name the same file, in either direction.
+func TestAttachGetMatchesAcrossUnicodeForms(t *testing.T) {
+	const composed = "스크린샷 café.har"
+	for _, tc := range []struct{ name, stored, typed string }{
+		{"stored NFD, typed NFC", norm.NFD.String(composed), composed},
+		{"stored NFC, typed NFD", composed, norm.NFD.String(composed)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeJira(t)
+			mirror(t, f.URL)
+			f.attachmentBytes["10021"] = "BYNAME"
+			renameMirroredAttachment(t, "10021", tc.stored)
+			dest := filepath.Join(t.TempDir(), "out.bin")
+			if _, err := capture(t, func() error {
+				return cmdAttach([]string{"get", "NMB-1", tc.typed, "--out", dest})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(dest); string(got) != "BYNAME" {
+				t.Errorf("bytes = %q", got)
+			}
+		})
+	}
+}
+
+func renameMirroredAttachment(t *testing.T, externalID, name string) {
+	t.Helper()
+	path, err := config.DBPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	res, err := db.Exec(`UPDATE attachments SET filename = ? WHERE external_id = ?`, name, externalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		t.Fatalf("renamed %d attachments, want 1", n)
 	}
 }
 
