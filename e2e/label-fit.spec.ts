@@ -159,12 +159,11 @@ test.describe('GDK-1938: a crowded breakdown strip keeps its shortest name whole
       expectNoEllipsis(noneChip!, `${locale} breakdown none-group chip`)
       logProbe(`${locale} breakdown strip`, labels)
 
-      // Every label keeps a readable floor: 7em of the label's own font —
-      // the min-w-[7em] rule BreakdownBar's label span carries (7em covers
-      // ja エピックなし, the widest none-word at 6em, with font-stack
-      // margin). A chip squeezed below that is a sliver with a count, not
-      // a summary.
+      // Every label is whole, or keeps a readable floor of 7em of its own
+      // font. A chip squeezed below that is a sliver with a count, not a
+      // summary.
       for (const label of labels) {
+        if (label.scrollWidth <= label.clientWidth) continue
         expect(
           label.clientWidth,
           `${locale} "${label.text}": label squeezed to ${label.clientWidth}px — below the 7em (${Math.round(label.fontSize * 7)}px) readable floor`,
@@ -173,6 +172,28 @@ test.describe('GDK-1938: a crowded breakdown strip keeps its shortest name whole
       expect(errors, `console errors:\n${errors.join('\n')}`).toEqual([])
     })
   }
+
+  // GDK-2056: the floor is for names worth shortening. Applied to a short one
+  // it pushed the count away, until the gap inside a chip matched the gap
+  // between chips and a dot could belong to either neighbour.
+  test('a short name carries no padding between itself and its count', async ({ page }) => {
+    await page.goto('/#/?g=status_category')
+    const strip = page.getByTestId('breakdown-strip')
+    await expect(strip).toBeVisible({ timeout: 30_000 })
+    await settleLayout(page)
+    const slack = await strip.evaluate((el) =>
+      [...el.querySelectorAll<HTMLElement>('button span.truncate')].map((label) => {
+        const r = document.createRange()
+        r.selectNodeContents(label)
+        return {
+          text: label.textContent ?? '',
+          slack: label.getBoundingClientRect().width - r.getBoundingClientRect().width,
+        }
+      }),
+    )
+    expect(slack.length).toBeGreaterThan(1)
+    for (const s of slack) expect(s.slack, `"${s.text}" is padded by ${s.slack}px`).toBeLessThan(2)
+  })
 })
 
 /*

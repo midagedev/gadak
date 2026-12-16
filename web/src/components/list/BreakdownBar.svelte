@@ -7,6 +7,7 @@
   import { groupByEnabled, type GroupBy } from '../../lib/view-config'
   import { orderBreakdownGroups } from '../../lib/issue-group'
   import Icon, { type IconName } from '../ui/Icon.svelte'
+  import { labelWidthEm } from './breakdown-menu-width'
 
   // An axis that is a field wears the field's name — fieldLabel(), the same
   // owner the filter properties and the columns read. A field that said
@@ -237,11 +238,18 @@
                  out of its label, the dot and count being flex-none.
                  Measured at 1280 (epic axis): "No epic" fell 40→24px ("No…")
                  while its 138-165px neighbours kept 104-121px. The shortest
-                 name is the one most worth keeping whole, so the label keeps
-                 a 7em floor (ja エピックなし = 6em is the widest none-word;
-                 7em leaves font-stack margin) — long data names above the
-                 floor still ellipsize per GDK-1057. -->
-            <span class="min-w-[7em] max-w-36 truncate">{group.label || t('common.all')}</span>
+                 name is the one most worth keeping whole, so a name up to
+                 7em never shrinks (ja エピックなし = 6em is the widest
+                 none-word) and a longer one ellipsizes no further than 7em
+                 (GDK-1057). GDK-2056: the 7em is not a width for short names.
+                 As one it padded "New" until the gap inside a chip matched
+                 the gap between chips. -->
+            <span
+              class={[
+                'truncate',
+                labelWidthEm(group.label) <= 7 ? 'flex-none' : 'min-w-[7em] max-w-36',
+              ]}>{group.label || t('common.all')}</span
+            >
             <span class="flex-none font-mono text-micro text-text-muted">{formatNumber(group.counts.total)}</span>
           </button>
         {/each}

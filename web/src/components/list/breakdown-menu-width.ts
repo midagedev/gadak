@@ -53,11 +53,16 @@ function isWide(cp: number): boolean {
   )
 }
 
-/** Pessimistic advance width of a label at --text-body. */
-export function labelWidthPx(label: string): number {
+/** Advance width of a label in em, pessimistic for Latin. */
+export function labelWidthEm(label: string): number {
   let em = 0
   for (const ch of label) em += isWide(ch.codePointAt(0) ?? 0) ? 1 : 0.5
-  return em * BODY_PX
+  return em
+}
+
+/** Pessimistic advance width of a label at --text-body. */
+export function labelWidthPx(label: string): number {
+  return labelWidthEm(label) * BODY_PX
 }
 
 /** Does this label render on one line in a menu cell? */
