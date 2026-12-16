@@ -13,6 +13,8 @@ const KEY = 'NMB-110'
 const FIELD_SPECS = [
   { alias: 'severity', label: 'Severity', role: 'facet', kind: 'option' },
   { alias: 'tags', label: 'Tags', role: 'facet', kind: 'multi_option' },
+  // No editmeta entry and no editor kind: a read-only row (GitHub #117).
+  { alias: 'participants', label: 'Participants', role: 'facet', kind: 'user_list' },
 ]
 
 const EDITMETA = {
@@ -74,7 +76,10 @@ async function stubEditMeta(page: Page): Promise<void> {
   })
 }
 
-async function bootWithEditors(page: Page): Promise<IssueRow> {
+async function bootWithEditors(
+  page: Page,
+  mutate?: (issue: IssueRow) => void,
+): Promise<IssueRow> {
   await stubEditMeta(page)
   const held: { issue: IssueRow | null } = { issue: null }
   await page.route('**/api/v1/issues/bootstrap/', async (route) => {
@@ -88,6 +93,7 @@ async function bootWithEditors(page: Page): Promise<IssueRow> {
     if (issue) {
       issue.severity = 'Sev-2'
       issue.tags = ['alpha']
+      mutate?.(issue)
     }
     held.issue = issue ?? null
     await route.fulfill({ response, json: body })
@@ -164,6 +170,30 @@ test.describe('edit-fields', () => {
     await expect.poll(() => put?.duedate).toBeNull()
     await expect(row.getByText('None')).toBeVisible()
     await expect(page.getByTestId('toast').and(page.getByRole('status'))).toHaveCount(0)
+
+    expect(errors, `console errors:\n${errors.join('\n')}`).toEqual([])
+  })
+
+  // GitHub #117: Jira lets two accounts share a display name, so a field can
+  // hold the same display value twice. Keyed by the value, either chip list
+  // threw each_key_duplicate and the panel stayed on its skeleton.
+  test('a field holding the same display value twice still renders the panel', async ({
+    page,
+  }) => {
+    const errors = attachConsoleErrors(page)
+    await bootWithEditors(page, (issue) => {
+      issue.tags = ['alpha', 'alpha']
+      issue.participants = ['Dana Whitfield', 'Dana Whitfield']
+    })
+    const panel = await openIssue(page)
+
+    // The editable chip list (FieldEditor) and the read-only one (IssueFields).
+    const editable = panel.getByTestId('field-row-tags')
+    await expect(editable).toHaveAttribute('data-editable', 'true')
+    await expect(editable.getByText('alpha', { exact: true })).toHaveCount(2)
+    const readOnly = panel.getByTestId('field-row-participants')
+    await expect(readOnly).toHaveAttribute('data-editable', 'false')
+    await expect(readOnly.getByText('Dana Whitfield', { exact: true })).toHaveCount(2)
 
     expect(errors, `console errors:\n${errors.join('\n')}`).toEqual([])
   })

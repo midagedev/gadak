@@ -428,7 +428,9 @@
       <span class="text-text-muted">{t('qaEditor.none')}</span>
     {:else}
       <span class="flex min-w-0 flex-wrap gap-1">
-        {#each values as v (v)}
+        <!-- Keyed by position, not by the value: the same display name can
+             appear twice (#117, see IssueFields). -->
+        {#each values as v, i (i)}
           <span class="max-w-full break-words rounded px-1.5 py-0.5 {chipClass(v)}">{chipLabel(v)}</span>
         {/each}
       </span>

@@ -218,7 +218,11 @@
               <FieldEditor {issue} field={row.key} kind={row.edit} values={row.values} />
             {:else}
               <span class="flex flex-wrap gap-1">
-                {#each row.values as value (value)}
+                <!-- Keyed by position: these are display values with no
+                     identity of their own. Two Jira accounts can share a
+                     display name, and a value used as its own key then throws
+                     each_key_duplicate and blanks the whole panel (#117). -->
+                {#each row.values as value, i (i)}
                   <span
                     class="max-w-full break-words rounded px-1.5 py-0.5 {row.key ===
                     'development_test_result'
