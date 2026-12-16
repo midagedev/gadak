@@ -813,10 +813,15 @@
     fell below its own min, so a too-small pin degrades to the floor instead
     of clipping rows. A px value is deliberately never written here — CSS
     consumes this token and never defines it (layout-tokens.test.ts).
+
+    With nothing open there is no companion to give the width to, so here a
+    pin can only widen the list past its cap, never narrow it: a narrow pin
+    left a strip of nothing beside the list once the detail was closed.
   */
   .issue-layout {
     display: grid;
-    grid-template-columns: var(--layout-sidebar, 272px) minmax(0, var(--layout-list, 1360px))
+    grid-template-columns: var(--layout-sidebar, 272px)
+      minmax(0, max(1360px, var(--layout-list, 1360px)))
       minmax(0, 1fr);
     /*
       GDK-1194: two explicit rows. The second is the terminal dock, `auto` so

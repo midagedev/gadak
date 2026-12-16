@@ -174,12 +174,13 @@ test.describe('layout resize handles', () => {
     request,
   }) => {
     await gotoApp(page)
+    await openFirstIssue(page)
     const layoutBox = await page.getByTestId('issue-layout').boundingBox()
     const left = layoutBox?.x ?? 0
     const before = await page.getByTestId('terminal-split').boundingBox()
-    await dragHandle(page, 'layout-resize-list', Math.round(left + 272 + 600))
+    await dragHandle(page, 'layout-resize-list', Math.round(left + 272 + 500))
     const after = await page.getByTestId('terminal-split').boundingBox()
-    expect(Math.round(after?.width ?? 0)).toBe(600)
+    expect(Math.round(after?.width ?? 0)).toBe(500)
     expect(Math.round(after?.width ?? 0)).not.toBe(Math.round(before?.width ?? 0))
 
     await expect
@@ -189,7 +190,32 @@ test.describe('layout resize handles', () => {
         }
         return doc.ui?.tokens?.layout?.list ?? null
       })
-      .toBe('600px')
+      .toBe('500px')
+  })
+
+  test('closing the detail gives the list its full width back, and keeps the pin', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await gotoApp(page)
+    const listWidth = async (): Promise<number> =>
+      Math.round((await page.getByTestId('terminal-split').boundingBox())?.width ?? 0)
+    const grip = page.getByTestId('layout-resize-list')
+    const full = await listWidth()
+    await expect(grip, 'nothing beside the list, no seam to drag').toHaveCount(0)
+
+    await openFirstIssue(page)
+    const left = (await page.getByTestId('issue-layout').boundingBox())?.x ?? 0
+    await dragHandle(page, 'layout-resize-list', Math.round(left + 272 + 600))
+    expect(await listWidth()).toBe(600)
+
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('issue-detail-panel')).not.toHaveClass(/is-open/)
+    await expect.poll(listWidth).toBe(full)
+    await expect(grip).toHaveCount(0)
+
+    await openFirstIssue(page)
+    await expect.poll(listWidth, 'the dragged width comes back with the detail').toBe(600)
   })
 
   /*

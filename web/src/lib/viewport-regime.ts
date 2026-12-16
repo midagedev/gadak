@@ -185,6 +185,19 @@ export function isOverlayModal(regime: ViewportRegime, panelOpen: boolean): bool
   return regime === 'overlay' && panelOpen
 }
 
+/**
+ * Whether the list's right edge is a seam that can be dragged: only when a
+ * docked column sits on the other side of it. With nothing open the closed
+ * grid does not narrow to the pinned width, so a grip there would move nothing.
+ */
+export function hasListSeam(
+  regime: ViewportRegime,
+  panelOpen: boolean,
+  browseOpen: boolean,
+): boolean {
+  return regime === 'docked' && (panelOpen || browseOpen)
+}
+
 type NarrowListener = (narrow: boolean) => void
 
 // The narrow step's matchMedia singleton (GDK-1369): same shape as the

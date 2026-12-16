@@ -61,11 +61,13 @@ export interface PaletteActionInput {
   /** The column is on the issue list, so "save this view" has a view. */
   onIssueList: boolean
   /**
-   * The viewport is in the docked regime — the only one that paints the two
-   * layout grips (App.svelte). Off it the resize rows have no target, and a
+   * The viewport is in the docked regime — the only one that paints the
+   * sidebar's grip (App.svelte). Off it the resize row has no target, and a
    * row that cannot act is a promise the palette should not show.
    */
   docked: boolean
+  /** The list's grip is painted: docked, with a column beside the list (hasListSeam). */
+  listSeam: boolean
   /**
    * The terminal is open AND is a dock rather than an overlay sheet — the
    * only state that paints the dock's grip (GDK-1815). A separate field from
@@ -357,10 +359,16 @@ function itemsFor(spec: PaletteSpec, input: PaletteActionInput): PaletteActionIt
       // Same rule as issue-list/save-view: a grip that is not mounted cannot
       // be focused, and a row that cannot reach its target is a no-op
       // wearing an action's clothes. The column grips are mounted by the
-      // docked regime (App.svelte); the dock's is mounted with the terminal
-      // pane, in its split rather than its overlay form (TerminalPane).
+      // docked regime (App.svelte), the list's only beside an open column;
+      // the dock's is mounted with the terminal pane, in its split rather
+      // than its overlay form (TerminalPane).
       if (!axis) return []
-      if (!(axis === 'terminal' ? input.terminalDocked : input.docked)) return []
+      const mounted = {
+        sidebar: input.docked,
+        list: input.listSeam,
+        terminal: input.terminalDocked,
+      }
+      if (!mounted[axis]) return []
       return [
         {
           id: spec.id,

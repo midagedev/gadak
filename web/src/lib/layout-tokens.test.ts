@@ -231,7 +231,7 @@ test('converted declarations resolve to the exact pre-conversion geometry', () =
   const wide1600 = mediaBody('@media (min-width: 1600px)').body
 
   expect(resolve(declOf(CSS_CODE, '.issue-layout', 'grid-template-columns'))).toBe(
-    '272px minmax(0, 1360px) minmax(0, 1fr)',
+    '272px minmax(0, max(1360px, 1360px)) minmax(0, 1fr)',
   )
   // GDK-2047: `0fr` is the unset arm of --layout-detail-grow, and its base
   // size is the clamp it wraps — measured identical to the bare clamp that
@@ -260,8 +260,10 @@ test('converted declarations resolve to the exact pre-conversion geometry', () =
    * tracks, because minmax() clamps a max below its own min back up.
    */
   const pinned = { ...base, '--layout-list': '520px', '--layout-detail-grow': '1fr' }
+  // Closed is the exception: nothing is beside the list to take what a narrow
+  // pin gives up, so the shipped cap is the floor and only a wider pin counts.
   expect(resolve(declOf(CSS_CODE, '.issue-layout', 'grid-template-columns'), pinned)).toBe(
-    '272px minmax(0, 520px) minmax(0, 1fr)',
+    '272px minmax(0, max(1360px, 520px)) minmax(0, 1fr)',
   )
   /*
    * GDK-2047: the two tracks that sit BESIDE a pinned list. Both used to be
