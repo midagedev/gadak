@@ -48,15 +48,24 @@ test.use({
  * character, the stitched line is the thing that is missing it.
  */
 
-/** What the DOM renderer actually put on the screen. */
-async function paintedText(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const host = document.querySelector('.xterm-rows')
-    if (!host) return ''
-    return Array.from(host.children)
-      .map((el) => el.textContent ?? '')
-      .join('')
-  })
+/**
+ * What the DOM renderer put on the screen, once it has painted `mark`. The
+ * write callback means parsed, not painted: the rows change a frame later, and
+ * a slow runner read the previous case's rows as this one's (CI run
+ * 49932277794). The rows of one write are painted in one frame, so the mark
+ * being there says the payload after it has had its turn.
+ */
+async function paintedText(page: Page, mark: string): Promise<string> {
+  const read = () =>
+    page.evaluate(() => {
+      const host = document.querySelector('.xterm-rows')
+      if (!host) return ''
+      return Array.from(host.children)
+        .map((el) => el.textContent ?? '')
+        .join('')
+    })
+  await expect.poll(read, { message: `the screen never painted ${mark}` }).toContain(mark)
+  return read()
 }
 
 /** Write raw bytes into the VT and wait for xterm's parser to drain — write()
@@ -236,7 +245,7 @@ test.describe('the terminal pane keeps the glyph in the folding cell (GDK-1844)'
       const mark = `FOLD${c.tail}`
       await vtWrite(page, `\r\n${mark}\r\n${c.payload}\r\n`)
       const buf = await readTerm(page)
-      const paint = await paintedText(page)
+      const paint = await paintedText(page, mark)
       const bufAfter = buf.slice(buf.lastIndexOf(mark) + mark.length)
       const paintAfter = paint.slice(paint.lastIndexOf(mark) + mark.length)
       expect(
@@ -279,7 +288,7 @@ test.describe('the terminal pane keeps the glyph in the folding cell (GDK-1844)'
     for (const c of cases) {
       await vtWrite(page, `\r\n${c.mark}\r\n${c.payload}\r\n`)
       const buf = await readTerm(page)
-      const paint = await paintedText(page)
+      const paint = await paintedText(page, c.mark)
       const bufAfter = buf.slice(buf.lastIndexOf(c.mark) + c.mark.length)
       const paintAfter = paint.slice(paint.lastIndexOf(c.mark) + c.mark.length)
       expect(
