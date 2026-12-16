@@ -154,7 +154,7 @@ gadak init --projects ENG,PROD --spaces ENG
   `syncIntervalSec` in Settings → Sync or `gadak config`), plus an **hourly
   reconcile pass** that proves absence: an issue the account can no longer
   see, or that was deleted, is removed from the mirror on the next reconcile
-  (`internal/sync/sync.go:1010-1034`; a scan that returns zero keys refuses to
+  (`internal/sync/sync.go:1070-1140`; a scan that returns zero keys refuses to
   empty the mirror). Without `serve`, `gadak sync --watch` runs the same loop;
   there is no `gadak watch` verb.
 - **The first full sync is the slow part**: 3.7 minutes for the benchmark

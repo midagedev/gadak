@@ -98,7 +98,7 @@ Markers:
 | **Surface** · config.json `capabilities` — the origin's statement of its own abilities (GDK-1152) | ✅[^152] | ✅[^153] | ✅[^154] | ✅[^155] |
 
 [^1]: Atlassian Cloud REST (`internal/jira/client.go:116`), mirrored by the
-    Jira-family sync pass (`internal/sync/run.go:50`, `internal/sync/sync.go:163`).
+    Jira-family sync pass (`internal/sync/run.go:50`, `internal/sync/sync.go:159`).
 
 [^2]: Read-only GraphQL at `api.linear.app` (`internal/linear/client.go`),
     mirrored by the Linear pass (`internal/sync/run.go:62`,
@@ -115,7 +115,7 @@ Markers:
 
 [^6]: Same schema, but columns Linear does not map (issue type, components,
     fix versions, custom fields) read empty/NULL
-    (`internal/sync/linear.go:360`, `internal/linear/MAPPING.md`). The sprint
+    (`internal/sync/linear.go:363`, `internal/linear/MAPPING.md`). The sprint
     columns are mapped from Cycle (footnote 33); `epic_key` is the parent
     chain only — Linear Projects stay unmapped.
 
@@ -126,10 +126,10 @@ Markers:
 [^8]: Same in-memory evaluation; a clause over a column Linear does not
     populate matches nothing rather than erroring.
 
-[^9]: Comments mirror with the issue (`internal/sync/sync.go:1227`).
+[^9]: Comments mirror with the issue (`internal/sync/sync.go:1223`).
 
 [^10]: Fetched as follow-up passes after the issue list — comments, labels,
-    attachments each round-trip once (`internal/sync/linear.go:110`); comment
+    attachments each round-trip once (`internal/sync/linear.go:113`); comment
     bodies are Linear markdown.
 
 [^11]: Serve proxies `cfg.Site + /rest/api/3/attachment/content/{id}`
@@ -163,12 +163,12 @@ Markers:
 
 [^15]: Linear's read path carries no state history — `status_changed_at`,
     `reopen_count` and `reopened_at` stay NULL
-    (`internal/sync/linear.go:49`). Every Linear batch says so
-    (`Batch.NoHistory`, `internal/sync/linear.go:170`, `:586`), which is what
+    (`internal/sync/linear.go:54`). Every Linear batch says so
+    (`Batch.NoHistory`, `internal/sync/linear.go:173`, `:586`), which is what
     stops the born-in-progress rule from guessing a start off an empty
     changelog. The flow columns do fill: the issue's own `startedAt` /
     `completedAt` / `canceledAt` stamps ride the batch as Derive hints
-    (`internal/sync/linear.go:419`), and the NoHistory hint rule fills
+    (`internal/sync/linear.go:422`), and the NoHistory hint rule fills
     `started_at` / `resolved_at` / `cycle_hours` from them
     (`internal/store/derive.go:262`). A stamp is not a timeline — no
     synthetic changelog comes from it. An existing mirror row fills when its
@@ -201,21 +201,21 @@ Markers:
     app (`internal/server/read.go:562`).
 
 [^22]: Opt-in: `dev_status` in config gates the fetch and the panel
-    (`internal/sync/sync.go:1340`).
+    (`internal/sync/sync.go:1336`).
 
 [^23]: Linear exposes no development panel to mirror — the Linear record
     builder has no dev-link half (`internal/sync/linear.go`).
 
-[^24]: Always fetched, embedded or paired (`internal/sync/sync.go:1846`);
+[^24]: Always fetched, embedded or paired (`internal/sync/sync.go:1842`);
     `dev link|deploy|build` writes pass through (`cmd/gadak/dev.go:55`,
     `issuetap/docs/COMPATIBILITY.md:78`).
 
-[^25]: Mirrored with the issue row (`internal/sync/sync.go:1227`).
+[^25]: Mirrored with the issue row (`internal/sync/sync.go:1223`).
 
-[^26]: Labels arrive as a follow-up fetch (`internal/sync/linear.go:113`).
+[^26]: Labels arrive as a follow-up fetch (`internal/sync/linear.go:116`).
 
 [^27]: Not a Linear concept in gadak's mapping — the columns stay empty
-    (`internal/sync/linear.go:360`).
+    (`internal/sync/linear.go:363`).
 
 [^28]: A per-project catalog derived from the project's issues
     (`issuetap/docs/COMPATIBILITY.md:62`).
@@ -223,7 +223,7 @@ Markers:
 [^29]: `GET /project/{key}/versions` (`internal/jira/write.go:186`).
 
 [^30]: `ErrNoVersionCatalog` (`internal/origin/writer.go:142`); the columns
-    stay empty (`internal/sync/linear.go:360`).
+    stay empty (`internal/sync/linear.go:363`).
 
 [^31]: The catalog is derived from the project's issues, and this is the one
     origin where a write may mint a version by name (GDK-678,
@@ -241,12 +241,12 @@ Markers:
 
 [^33]: Linear's Cycle is the sprint, and it maps whole (GDK-1667).
     `Issue.cycle { id number name startsAt endsAt completedAt }` fills the
-    three columns (`internal/sync/linear.go:406`); the state is derived from
+    three columns (`internal/sync/linear.go:409`); the state is derived from
     the dates rather than stored — `completedAt` set or `endsAt` past is
     `closed`, a window containing now is `active`, a future `startsAt` is
-    `future` (`internal/linear/client.go:603`). Cycle UUIDs become the
+    `future` (`internal/linear/client.go:608`). Cycle UUIDs become the
     mirror's INTEGER sprint space through one FNV-1a derive
-    (`internal/linear/client.go:586`), with the UUID kept in
+    (`internal/linear/client.go:591`), with the UUID kept in
     `sprints.external_id` (schemaV46) so a write can walk it back.
 
 [^34]: The origin's issue model has no sprint field — the editable set
@@ -266,7 +266,7 @@ Markers:
     change re-reads the sprint listing and the issues that were in it, so the
     mirror states what the origin holds rather than what gadak sent.
 
-[^35]: `GET /field` catalog (`internal/jira/client.go:439`); editable kinds
+[^35]: `GET /field` catalog (`internal/jira/client.go:449`); editable kinds
     `text`, `number`, `date`, `option`, `user`, `multi_option` /
     `version_array`, gated by the issue's editmeta and the configured field
     allowlist. Cascading selects and textarea custom fields have no editor.
@@ -291,7 +291,7 @@ Markers:
 [^40]: Editable set with allowed values (`issuetap/docs/COMPATIBILITY.md:73`).
 
 [^41]: `parent_key` mirrors the direct parent; `epic_key` (nearest
-    hierarchy-level-1 ancestor) is derived at sync (`internal/sync/sync.go:1308`).
+    hierarchy-level-1 ancestor) is derived at sync (`internal/sync/sync.go:1304`).
 
 [^42]: `parent_key` is a true mapping from `Issue.parent`; `epic_key` stays
     NULL — "epic" is a Jira-ism that would lie whenever a team nests
@@ -575,7 +575,7 @@ Markers:
 
 [^118]: v2 comment bodies are wiki-markup strings and land in `body_text`
     as-is; the visibility block is read into `comments.visibility_type` /
-    `visibility_value` (`internal/sync/sync.go:1360`). Measured: a comment
+    `visibility_value` (`internal/sync/sync.go:1356`). Measured: a comment
     restricted to the Administrators role mirrors as `role` /
     `Administrators`.
 
@@ -618,7 +618,7 @@ Markers:
     through.
 
 [^125]: Server publishes no `hierarchyLevel` on issue types; sub-tasks come
-    from the `subtask` flag (`internal/sync/sync.go:1324`) and epics are
+    from the `subtask` flag (`internal/sync/sync.go:1320`) and epics are
     derived from who has a standard child (`internal/store/write.go:171`,
     GDK-1658). A standard issue's epic is the Epic Link custom field, read
     into `parent_key` / `epic_key` (GDK-1651). Measured: epic → story →
@@ -686,7 +686,7 @@ Markers:
     shows it — which is what the two refusal cells mean today.
 [^141]: One `boards` row per in-scope team (`type = 'cycles'`, `project_key`
     = the team key) and every one of that team's cycles as a `sprints` row,
-    walked each tick (`internal/sync/linear.go:282`, `importLinearCycles`). A
+    walked each tick (`internal/sync/linear.go:285`, `importLinearCycles`). A
     cycle the listing does not carry — another team's cycle on an in-scope
     issue — keeps its issue-side projection and gets no `sprints` row.
 
@@ -743,17 +743,17 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 [^106]: `Issue.relations` / `inverseRelations` in the issue query
     (`internal/linear/queries.go:235`) land as outward / inward `links` rows
     named like the Jira ones — Blocks, Duplicate, Relates
-    (`internal/sync/linear.go:428`); GDK-1299.
+    (`internal/sync/linear.go:431`); GDK-1299.
 
 [^107]: The link-type catalog is fetched once per sync run
-    (`internal/sync/sync.go:217`) and cached into `link_types`; `open_blockers`
+    (`internal/sync/sync.go:213`) and cached into `link_types`; `open_blockers`
     resolves which types block from that catalog, never a hardcoded name
     (`internal/store/flow.go:125`, `:158`), and `gadak ready` reads the column
     (`cmd/gadak/list.go:119`). "Ready" means no *recorded* open blocker —
     block links are typed far less consistently than epic links.
 
 [^108]: Linear has one blocking relation and no site catalog to fetch; a fixed
-    one-row catalog rides every Linear batch (`internal/sync/linear.go:169`),
+    one-row catalog rides every Linear batch (`internal/sync/linear.go:172`),
     so the same column and verb work over the relations GDK-1299 mirrored as
     `links` ([^106]).
 
@@ -763,12 +763,12 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 
 [^110]: `gadak attach get` resolves the name or id in the mirror, then reads
     `GET /rest/api/3/attachment/content/{id}` through `origin.Client`
-    (`cmd/gadak/attach_get.go:179`). Membership is the mirror query, so an id
+    (`cmd/gadak/attach_get.go:184`). Membership is the mirror query, so an id
     belonging to another issue is not found rather than fetched
-    (`cmd/gadak/attach_get.go:99`).
+    (`cmd/gadak/attach_get.go:100`).
 
 [^111]: The Linear branch fetches the stored `uploads.linear.app` URL with the
-    workspace's API key (`cmd/gadak/attach_get.go:149` →
+    workspace's API key (`cmd/gadak/attach_get.go:154` →
     `internal/linear/download.go:50`). A stored URL on any other host is
     refused before the request leaves the process (GDK-560,
     `internal/linear/download.go:24`).
@@ -776,7 +776,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 [^112]: The in-process Built-in origin answers the same content route, so the
     verb needs no site: measured on a `gadak init --local` workspace, `attach
     get` wrote the bytes `gadak attach` had uploaded. The branch is on the
-    mirrored row's source, never a fallback (`cmd/gadak/attach_get.go:143`).
+    mirrored row's source, never a fallback (`cmd/gadak/attach_get.go:148`).
 
 [^113]: Same multipart route as Jira ([^79]), streamed end to end: the CLI
     builds the multipart body through a pipe (`internal/jira/write.go:582`)
@@ -811,7 +811,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 [^143]: The sprint field's id is per-site, so its changelog rows arrived under
     that site's own custom field id and nothing could ask for them; sync
     normalises the field to `sprint` using the id it already discovers for the
-    issue field (`internal/sync/sync.go:1560`, `internal/sync/sprint.go`).
+    issue field (`internal/sync/sync.go:1556`, `internal/sync/sprint.go`).
     `Derive` then counts the distinct sprints an issue has entered
     (`internal/store/derive.go`), reading both origin shapes — Jira's growing
     membership list and the built-in tracker's single-id move — with one rule.
@@ -928,7 +928,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 
 [^158]: Opt-in, reading only: with `remoteLinks` set, a pass reads
     `/remotelink` for each issue it fetches, and `gadak sync --full` fills the
-    rest (`internal/sync/sync.go:1867`, `internal/origin/writer.go:246`). Off
+    rest (`internal/sync/sync.go:1863`, `internal/origin/writer.go:246`). Off
     by default because Jira answers one issue at a time. Response shape measured
     on a public Jira 10.3 Server; the pass itself ran in tests only. `ref` and
     `link KEY <url>` still refuse here ([^20]).
