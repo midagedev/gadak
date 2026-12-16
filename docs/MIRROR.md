@@ -313,7 +313,7 @@ gadak transition NMB-140 "In Review"  # transition name, target status name, or 
 gadak transition NMB-140 31
 gadak transition NMB-140 done         # status category: new | inprogress | done
 gadak transition NMB-140 done --resolution "Won't Do" -m "fixed in 1.2"
-gadak assign NMB-140 dana@example.com # email, display name, or accountId
+gadak assign NMB-140 dana@example.com # email, display name, accountId, or me
 gadak assign NMB-140 -                # unassign
 gadak claim NMB-140                   # take it as yours: assignee + in-progress transition; held issues refuse (exit 75)
 gadak link NMB-140 NMB-141 --type blocks   # A blocks B; "is blocked by" means A is blocked by B

@@ -251,7 +251,7 @@ Writing through to the workspace origin — ` + writeThroughOriginPhrase + `:
   close      close an issue (status category done)  <KEY>
                    [--resolution name|id] [--field key=JSON]... [-m text] [--json]
   done       alias of close              <KEY> [--resolution name|id] [-m text] [--json]
-  assign     set assignee     <KEY> <email|name|accountId|-> [--json] | --batch -
+  assign     set assignee     <KEY> <me|email|name|accountId|-> [--json] | --batch -
   claim      take an issue as yours (assignee + in-progress transition) <KEY> [--take-over] [--json]
                    (a claim another actor holds is refused — exit 75; their name is in the error)
   sprint     boards and sprints (Jira Software)  list | show <sprint-id> | add <sprint-id> <KEY>... | remove <KEY>...

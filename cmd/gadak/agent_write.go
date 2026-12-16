@@ -1054,7 +1054,7 @@ func parseFieldFlagItem(item string) (string, any, error) {
 	return key, parsed, nil
 }
 
-const assignUsage = "usage: gadak assign <KEY> <email|name|accountId|-> [--json] [--dry-run] [--force] | --batch -"
+const assignUsage = "usage: gadak assign <KEY> <me|email|name|accountId|-> [--json] [--dry-run] [--force] | --batch -"
 
 var assignBatchFields = []string{"key", "assignee", "force"}
 
@@ -1605,6 +1605,9 @@ func resolveAccountUser(ctx context.Context, c origin.Writer, who, source string
 	if err != nil {
 		return jira.User{}, err
 	}
+	if strings.EqualFold(strings.TrimSpace(who), selfToken) {
+		return resolveSelf(ctx, cfg, c, source)
+	}
 	if source != "linear" {
 		for _, m := range cfg.Members {
 			if strings.EqualFold(m.Email, who) && m.JiraAccountID != "" {
@@ -1667,6 +1670,35 @@ func resolveAccountUser(ctx context.Context, c origin.Writer, who, source string
 		return jira.User{}, fmt.Errorf("%q exactly matches %d users — be more specific: %s", who, len(exact), userLabelList(exact))
 	}
 	return jira.User{}, fmt.Errorf("%q matches %d users — be more specific: %s", who, len(users), userLabelList(users))
+}
+
+// selfToken is the word for "the account this workspace writes as". It is
+// reserved ahead of the user search, which matches substrings: on a real site
+// `me` came back as nine people whose names merely contain it (GDK-2080).
+const selfToken = "me"
+
+// resolveSelf asks the origin who the credential is. Each origin has its own
+// question for it — Linear's viewer, /myself everywhere else, where the
+// built-in tracker answers with the acting identity.
+func resolveSelf(ctx context.Context, cfg *config.Config, c origin.Writer, source string) (jira.User, error) {
+	if source == "linear" {
+		lc, err := origin.Linear(cfg)
+		if err != nil {
+			return jira.User{}, err
+		}
+		v, err := lc.Viewer(ctx)
+		if err != nil {
+			return jira.User{}, err
+		}
+		return jira.User{AccountID: v.ID, DisplayName: v.Name, Email: v.Email}, nil
+	}
+	o, ok := c.(interface {
+		Myself(context.Context) (jira.User, error)
+	})
+	if !ok {
+		return jira.User{}, fmt.Errorf("this origin cannot say who %q is — pass an email, a name or an accountId", selfToken)
+	}
+	return o.Myself(ctx)
 }
 
 // userLabelList renders account candidates the way every account refusal

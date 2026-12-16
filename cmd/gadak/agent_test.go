@@ -2022,6 +2022,30 @@ func TestAssignResolvesEmailAndUnassigns(t *testing.T) {
 	}
 }
 
+// GDK-2080: `me` is the credential's own account, asked of the origin and
+// never put to the substring user search (nine people matched it on a real
+// site).
+func TestAssignMeIsTheCredentialsAccount(t *testing.T) {
+	f := newFakeJira(t)
+	mirror(t, f.URL)
+	f.searchUsers = func(string) string {
+		return `[{"accountId":"acc-1","displayName":"Mermaid diagrams viewer"},{"accountId":"acc-2","displayName":"Zoom Meetings"}]`
+	}
+
+	if _, err := capture(t, func() error { return cmdAssign([]string{"NMB-1", "me", "--force"}) }); err != nil {
+		t.Fatalf("assign me: %v", err)
+	}
+	if f.called("GET /user/search") {
+		t.Errorf("`me` went to the user search: %v", f.calls)
+	}
+	if !f.called("GET /myself") {
+		t.Errorf("`me` never asked who the credential is: %v", f.calls)
+	}
+	if body := f.bodies["PUT /issue/NMB-1/assignee"]; !strings.Contains(body, `"accountId":"acc-me"`) {
+		t.Fatalf("sent %s", body)
+	}
+}
+
 func TestCommentSendsADFAndRefusesAnEmptyBody(t *testing.T) {
 	f := newFakeJira(t)
 	mirror(t, f.URL)

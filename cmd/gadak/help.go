@@ -868,9 +868,10 @@ var helps = map[string]cmdHelp{
 	},
 	"assign": {
 		summary: "set the assignee; pass - to unassign",
-		usage:   "gadak [--workspace <name>] assign <KEY> <email|name|accountId|-> [--force] [--json] [--dry-run] | --batch -",
+		usage:   "gadak [--workspace <name>] assign <KEY> <me|email|name|accountId|-> [--force] [--json] [--dry-run] | --batch -",
 		examples: []string{
 			"gadak assign NMB-140 dana@example.com",
+			"gadak assign NMB-140 me                # the account this workspace writes as",
 			"gadak assign NMB-140 -                 # unassign",
 			"gadak assign NMB-140 dana@example.com --json",
 			`printf '%s\n' '{"key":"NMB-140","assignee":"-"}' | gadak assign --batch -`,
