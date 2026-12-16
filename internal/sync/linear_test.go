@@ -662,6 +662,57 @@ func TestSyncLinearIssuePaginatesComments(t *testing.T) {
 	}
 }
 
+// TestSyncLinearIssueTombstonesDeletedMidRead (GDK-1895): the issue answers,
+// then is gone by the time its second page of comments is asked for. That is
+// the same "gone" as a null first answer, so the row must not survive.
+func TestSyncLinearIssueTombstonesDeletedMidRead(t *testing.T) {
+	iss := linearNode("FIX-25", "c", "unstarted", "Todo", 0, "No priority", map[string]any{
+		"id": "00000000-0000-4000-8000-99900000012",
+		"comments": map[string]any{
+			"pageInfo": map[string]any{"hasNextPage": true, "endCursor": "cmt-more"},
+			"nodes":    linearCommentNodes(linear.CommentsPageSize, 1),
+		},
+	})
+	oneBody, err := json.Marshal(map[string]any{"data": map[string]any{"issue": iss}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	more := `{"data":{"issue":{"comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Query string `json:"query"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(req.Query, "IssueComments") {
+			_, _ = w.Write([]byte(more))
+			return
+		}
+		_, _ = w.Write(oneBody)
+	}))
+	t.Cleanup(srv.Close)
+	ctx := context.Background()
+	db := newMirror(t)
+	if err := db.UpsertSource(ctx, store.Source{ID: LinearSourceID, Kind: "linear"}); err != nil {
+		t.Fatal(err)
+	}
+	c := testLinearClient(t, srv)
+	if err := SyncLinearIssue(ctx, db.DB, c, "FIX-25"); err != nil {
+		t.Fatal(err)
+	}
+	more = `{"data":{"issue":null}}`
+	if err := SyncLinearIssue(ctx, db.DB, c, "FIX-25"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+	var n int
+	if err := db.DB.QueryRow(`SELECT COUNT(*) FROM issues WHERE key = 'FIX-25'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("issues rows for FIX-25 = %d, want 0 (tombstoned)", n)
+	}
+}
+
 // TestSyncLinearIssueTombstonesNotFound (GDK-1889): when Linear answers
 // data.issue = null, the mirror row must be deleted and the error must be the
 // sync sentinel (write.go maps it to 404). A transport failure must leave the

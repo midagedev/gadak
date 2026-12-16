@@ -483,9 +483,14 @@ func fetchConn[T any](ctx context.Context, c *Client, query, field, issueID, aft
 	if err := c.gql(ctx, query, map[string]any{"id": issueID, "after": after}, &env); err != nil {
 		return connPage[T]{}, err
 	}
+	if env.Issue == nil {
+		// The same null issue Client.Issue answers with the sentinel: it was
+		// deleted between that read and this follow-up page (GDK-1895).
+		return connPage[T]{}, fmt.Errorf("linear: issue %q: %w", issueID, ErrNotFound)
+	}
 	raw := env.Issue[field]
 	if len(raw) == 0 {
-		return connPage[T]{}, fmt.Errorf("linear: issue %q not found", issueID)
+		return connPage[T]{}, fmt.Errorf("linear: issue %q answered without %s", issueID, field)
 	}
 	var page connPage[T]
 	return page, json.Unmarshal(raw, &page)

@@ -546,7 +546,7 @@ func sortedKeys(m map[string]int) []string {
 // Force is on for the same reason as the Jira path — the caller just wrote,
 // so an unchanged updatedAt must not skip the refresh.
 func SyncLinearIssue(ctx context.Context, db *store.DB, c *linear.Client, key string) error {
-	iss, err := c.Issue(ctx, key)
+	iss, err := completeLinearIssue(ctx, c, key)
 	if err != nil {
 		// Tombstone on Linear's not-found, same contract as the Jira path in
 		// SyncIssue (one.go): a row whose origin says "gone" must not survive
@@ -569,15 +569,6 @@ func SyncLinearIssue(ctx context.Context, db *store.DB, c *linear.Client, key st
 		}
 		return fmt.Errorf("%s: %w", key, ErrNotFound)
 	}
-	if err := c.CompleteComments(ctx, &iss); err != nil {
-		return err
-	}
-	if err := c.CompleteLabels(ctx, &iss); err != nil {
-		return err
-	}
-	if err := c.CompleteAttachments(ctx, &iss); err != nil {
-		return err
-	}
 	cat, _ := linearCategory(iss.State.Type)
 	batch := store.Batch{
 		Categories: map[string]string{},
@@ -592,6 +583,23 @@ func SyncLinearIssue(ctx context.Context, db *store.DB, c *linear.Client, key st
 	}
 	_, err = db.UpsertIssues(ctx, batch)
 	return err
+}
+
+// completeLinearIssue reads one issue with every follow-up page of its
+// comments, labels and attachments. One error path for all four reads, because
+// the issue can be deleted between any two of them and the answer is the same.
+func completeLinearIssue(ctx context.Context, c *linear.Client, key string) (linear.Issue, error) {
+	iss, err := c.Issue(ctx, key)
+	if err != nil {
+		return iss, err
+	}
+	if err := c.CompleteComments(ctx, &iss); err != nil {
+		return iss, err
+	}
+	if err := c.CompleteLabels(ctx, &iss); err != nil {
+		return iss, err
+	}
+	return iss, c.CompleteAttachments(ctx, &iss)
 }
 
 // listLinearIdentifiers is a complete listing (no watermark) for incremental
