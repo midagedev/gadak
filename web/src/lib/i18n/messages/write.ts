@@ -59,7 +59,7 @@ export const write = {
   'write.fileTooLarge': {
     en: 'That file is over the 64 MB limit.',
     ko: '파일이 64MB 제한을 넘습니다.',
-    ja: 'ファイルが 64 MB の上限を超えています。',
+    ja: 'ファイルが64MBの上限を超えています。',
   },
   'write.projectRequired': {
     en: 'Pick a project.',
