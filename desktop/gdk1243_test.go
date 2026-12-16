@@ -88,7 +88,7 @@ func writeFutureMirror(t *testing.T, home string) {
 // boot the v0.18.1 measurement saw die silently (scratch home, mirror from a
 // newer gadak) must return run()'s error, and reporting it must hand the
 // store's sentence to the dialog seam verbatim. Headless by construction —
-// the seam is swapped, so no modal runs (the CI macos-14 runner has no user
+// the seam is swapped, so no modal runs (the CI macos runner has no user
 // session to dismiss one). The real ~/.gadak is never touched: GADAK_HOME
 // points at t.TempDir().
 func TestGDK1243FutureMirrorReachesDialogSeam(t *testing.T) {

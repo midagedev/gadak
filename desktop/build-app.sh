@@ -25,7 +25,7 @@ app="$out/Gadak.app"
 # build is meant to replace an installed release and use the real home, and
 # know that opening it migrates those mirrors forward.
 version="${GADAK_APP_VERSION:-$(cd "$repo" && git describe --tags --always 2>/dev/null || echo 0.0.0-dev)}"
-# Single-arch for now (macos-14 runners are arm64). File name carries the arch
+# Single-arch for now (macos-15 runners are arm64). File name carries the arch
 # so a future universal build can ship alongside without colliding.
 arch="$(uname -m)"
 case "$arch" in
