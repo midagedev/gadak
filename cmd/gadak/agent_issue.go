@@ -306,10 +306,10 @@ func cmdIssue(args []string) error {
 		if hint := zeroRowScopeHint(db, "", keys[0]); hint != "" {
 			return errors.New(hint)
 		}
-		return fmt.Errorf("%s is not in the mirror — check the key, or run `gadak sync`", notFound[0])
+		return fmt.Errorf("%s is not in the mirror — check the key, or run `gadak sync --issue %s`", notFound[0], notFound[0])
 	}
 	for _, k := range notFound {
-		fmt.Fprintf(os.Stderr, "warning: %s is not in the mirror — check the key, or run `gadak sync`\n", k)
+		fmt.Fprintf(os.Stderr, "warning: %s is not in the mirror — check the key, or run `gadak sync --issue %s`\n", k, k)
 	}
 
 	if *asJSON {
@@ -475,7 +475,7 @@ func cmdOpen(args []string) error {
 			return err
 		}
 		if !found {
-			return fmt.Errorf("%s is not in the mirror — check the key, or run `gadak sync`", key)
+			return fmt.Errorf("%s is not in the mirror — check the key, or run `gadak sync --issue %s`", key, key)
 		}
 		u := absoluteHTTPURL(stored)
 		if u == "" {
@@ -500,7 +500,7 @@ func cmdOpen(args []string) error {
 		return err
 	}
 	if !found {
-		return fmt.Errorf("%s is not in the mirror — check the key, or run `gadak sync`", key)
+		return fmt.Errorf("%s is not in the mirror — check the key, or run `gadak sync --issue %s`", key, key)
 	}
 	if web := serveFocusURL("issue=" + key); web != "" {
 		return openIssueURL(web)

@@ -149,7 +149,7 @@ func printIssueLink(db *store.DB, key string, asJSON bool) error {
 		if hint := zeroRowScopeHint(db, "", key); hint != "" {
 			return errors.New(hint)
 		}
-		return fmt.Errorf("%s is not in the mirror — check the key, or run `gadak sync`", key)
+		return fmt.Errorf("%s is not in the mirror — check the key, or run `gadak sync --issue %s`", key, key)
 	}
 	hash := "issue=" + key
 	link := deepLinkURL(config.Profile(), hash)

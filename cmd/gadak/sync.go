@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -28,11 +29,17 @@ func cmdSync(args []string) error {
 	ifStale := fs.String("if-stale", "", "sync a source only when its last successful run is older than DUR (e.g. 15m, 1h) or its last run failed")
 	concurrency := fs.Int("concurrency", syncer.DefaultFetchConcurrency,
 		fmt.Sprintf("parallel width for per-item origin fetches, 1 to %d (1 is the old serial behaviour)", syncer.MaxFetchConcurrency))
-	issue := fs.String("issue", "", "import or refresh one Jira issue by key, even one outside the synced projects (e.g. PROJ-123)")
+	issue := fs.String("issue", "", "import or refresh one issue by key, even one outside the synced projects (e.g. PROJ-123)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *issue != "" && (*full || *watch || *ifStale != "" || *source != "all") {
+	issueSet := false
+	fs.Visit(func(f *flag.Flag) { issueSet = issueSet || f.Name == "issue" })
+	if issueSet && strings.TrimSpace(*issue) == "" {
+		// A script's unset variable must not turn into a whole sync pass.
+		return usageError("sync", "--issue needs a key, e.g. --issue PROJ-123")
+	}
+	if issueSet && (*full || *watch || *ifStale != "" || *source != "all") {
 		return usageError("sync", "--issue cannot be combined with --full, --watch, --if-stale or --source")
 	}
 	switch *source {
@@ -83,8 +90,8 @@ func cmdSync(args []string) error {
 	defer db.Close()
 
 	opts := syncer.Options{Full: *full, Log: func(s string) { log.Print(s) }}
-	if *issue != "" {
-		return syncOneIssue(cfg, db, *issue, opts)
+	if issueSet {
+		return syncOneIssue(cfg, db, *issue)
 	}
 	if *watch {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -199,16 +206,27 @@ func cmdSync(args []string) error {
 	return nil
 }
 
-// syncOneIssue runs the same single-issue re-read a write uses (sync.SyncIssue):
-// a key search with no project filter, stored through the scheduled sync's mapping.
-func syncOneIssue(cfg *config.Config, db *store.DB, key string, opts syncer.Options) error {
+// syncOneIssue runs the same single-issue re-read a write uses
+// (syncer.RefreshIssue): a key read with no project filter, stored through the
+// scheduled sync's mapping. The issue need not be in the configured scope.
+func syncOneIssue(cfg *config.Config, db *store.DB, key string) error {
+	ctx := context.Background()
 	key = fields.CanonicalKey(key)
-	if !cfg.HasAtlassianCredential() {
-		return fmt.Errorf("sync --issue needs a Jira site: %w", config.ErrNotConfigured)
+	src, err := db.KeySource(ctx, key)
+	if err != nil {
+		return store.WithBusyHint(err)
 	}
-	err := syncer.SyncIssue(context.Background(), cfg, db, key, opts)
+	if src == "" && !cfg.HasAtlassianCredential() {
+		// A key this mirror has never seen names no source; a workspace with
+		// only a Linear credential has one answer.
+		if !cfg.HasLinearCredential() {
+			return fmt.Errorf("sync --issue needs a tracker: %w", config.ErrNotConfigured)
+		}
+		src = syncer.LinearSourceID
+	}
+	err = syncer.RefreshIssue(ctx, cfg, db, key, src)
 	if errors.Is(err, syncer.ErrNotFound) {
-		return fmt.Errorf("%s not found in Jira (it does not exist, or this token cannot see it)", key)
+		return fmt.Errorf("%s not found on this workspace's origin (it does not exist, or this credential cannot see it)", key)
 	}
 	if err != nil {
 		return translateFrozen(origin.FoldPairedError(cfg, store.WithBusyHint(err)))

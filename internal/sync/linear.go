@@ -43,6 +43,11 @@ func linearCategory(stateType string) (cat string, ok bool) {
 	return linear.StatusCategory(stateType)
 }
 
+// linearBaseURL is the display base, not the API endpoint: sources.base_url is
+// what link-building surfaces would join keys onto. Both writers of the source
+// row pass it, because the upsert replaces the column.
+const linearBaseURL = "https://linear.app"
+
 // RunLinear does one Linear mirror pass: full or incremental. Read-only by
 // constitution — the client has no mutations. stateHistory / history are
 // still not mirrored (status_changed_at / reopen_count stay NULL).
@@ -67,9 +72,7 @@ func RunLinear(ctx context.Context, cfg *config.Config, db *store.DB, opts Optio
 					return "", nil, err
 				}
 			}
-			// Display base, not the API endpoint: sources.base_url is what
-			// link-building surfaces would join keys onto.
-			return "https://linear.app", c, nil
+			return linearBaseURL, c, nil
 		},
 		func(state store.SyncState, res *Result) error {
 			return runLinearPass(ctx, c, cfg, db, opts, state, res)
@@ -568,6 +571,11 @@ func SyncLinearIssue(ctx context.Context, db *store.DB, c *linear.Client, key st
 			return delErr
 		}
 		return fmt.Errorf("%s: %w", key, ErrNotFound)
+	}
+	// This can run before the first pass, as SyncIssue can; items.source_id
+	// references sources.id.
+	if err := db.UpsertSource(ctx, store.Source{ID: LinearSourceID, Kind: KindLinear, BaseURL: linearBaseURL}); err != nil {
+		return err
 	}
 	cat, _ := linearCategory(iss.State.Type)
 	batch := store.Batch{

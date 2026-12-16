@@ -70,9 +70,10 @@ jira|linear|confluence` narrows a pass to one source on a workspace that
 carries several (default `all`). `--watch` is a foreground loop that never
 returns — do not run it.
 
-`gadak sync --issue KEY` reads one issue into the mirror, even from a project
-the workspace does not sync. Later passes neither refresh nor remove an issue
-from outside the synced projects: run it again for a newer copy.
+`gadak sync --issue KEY` reads one issue into the mirror, on Jira and on
+Linear, even from a project the workspace does not sync. Use it when a read
+answers "outside this workspace's mirror". Later passes neither refresh nor
+remove an issue from outside the synced projects: run it again for a newer copy.
 
 `gadak sync --concurrency N` (1–8, default 4) widens the Confluence fetch
 pool; 1 is the old one-at-a-time pass. Every Jira or Confluence sync pass

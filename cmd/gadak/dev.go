@@ -99,7 +99,7 @@ func cmdDevLink(args []string) error {
 
 	issueID, err := db.ExternalID(ctx, key)
 	if err != nil {
-		return fmt.Errorf("dev link: %s is not in the mirror — run `gadak sync` first (%w)", key, err)
+		return fmt.Errorf("dev link: %s is not in the mirror — run `gadak sync --issue %s` first (%w)", key, key, err)
 	}
 	client, err := origin.Client(cfg)
 	if err != nil {
@@ -183,7 +183,7 @@ func cmdDevDeploy(args []string) error {
 
 	issueID, err := db.ExternalID(ctx, key)
 	if err != nil {
-		return fmt.Errorf("dev deploy: %s is not in the mirror — run `gadak sync` first (%w)", key, err)
+		return fmt.Errorf("dev deploy: %s is not in the mirror — run `gadak sync --issue %s` first (%w)", key, key, err)
 	}
 	client, err := origin.Client(cfg)
 	if err != nil {
@@ -251,7 +251,7 @@ func cmdDevBuild(args []string) error {
 
 	issueID, err := db.ExternalID(ctx, key)
 	if err != nil {
-		return fmt.Errorf("dev build: %s is not in the mirror — run `gadak sync` first (%w)", key, err)
+		return fmt.Errorf("dev build: %s is not in the mirror — run `gadak sync --issue %s` first (%w)", key, key, err)
 	}
 	client, err := origin.Client(cfg)
 	if err != nil {

@@ -343,6 +343,7 @@ gadak config set devStatus true           # Jira Cloud: mirror Jira's developmen
 gadak config set remoteLinks true         # Jira: mirror web links (GitHub PRs and others) into remote_links
 
 gadak sync                            # incremental; --full re-fetches everything
+gadak sync --issue PROJ-123           # one issue, even from a project this workspace does not sync; re-run to refresh it
 gadak status --json
 gadak sql --json "select count(*) from issues where reopen_count > 0"
 gadak --workspace demo status         # separate credential and mirror per workspace

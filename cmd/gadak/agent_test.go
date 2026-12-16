@@ -935,7 +935,7 @@ func TestOpenBuiltInMissingKeyIsNotInitAdvice(t *testing.T) {
 		t.Fatalf("missing key succeeded (opened %q)", *got)
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "NOPE-1 is not in the mirror — check the key, or run `gadak sync`") {
+	if !strings.Contains(msg, "NOPE-1 is not in the mirror — check the key, or run `gadak sync --issue NOPE-1`") {
 		t.Fatalf("want the issue-verb missing-key wording, got %q", msg)
 	}
 	if strings.Contains(msg, "gadak init") {
@@ -3489,7 +3489,7 @@ func TestIssueNotFoundNamesScope(t *testing.T) {
 		t.Fatal("foreign key must stay an error")
 	}
 	msg := err.Error()
-	for _, want := range []string{"D1-8228", "NMB", "outside this workspace"} {
+	for _, want := range []string{"D1-8228", "NMB", "outside this workspace", "`gadak sync --issue D1-8228`"} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("error missing %q: %v", want, msg)
 		}

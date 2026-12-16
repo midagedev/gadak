@@ -266,6 +266,7 @@ func zeroRowScopeHint(q scopeQuerier, zeroWord, text string) string {
 	if len(foreign) == 0 {
 		return "" // every token is in scope: the miss is a key/filter miss
 	}
+	firstForeign := foreign[0]
 	verb := "is"
 	if len(foreign) > 1 {
 		verb = "are"
@@ -286,6 +287,11 @@ func zeroRowScopeHint(q scopeQuerier, zeroWord, text string) string {
 	}
 	body := fmt.Sprintf("%s %s outside this workspace's mirror — workspace %q holds %s; another profile may hold it",
 		strings.Join(foreign, ", "), verb, profile, heldText)
+	if scopeIssueKeyRe.MatchString(firstForeign) {
+		// Writes reach any issue the credential can see; this is the read
+		// half of that (GDK-2076).
+		body += fmt.Sprintf(", or `gadak sync --issue %s` brings in that one issue", firstForeign)
+	}
 	if zeroWord != "" {
 		return zeroWord + ": " + body
 	}
