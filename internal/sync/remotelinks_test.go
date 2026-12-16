@@ -7,10 +7,12 @@ import (
 	"github.com/midagedev/gadak/internal/store"
 )
 
-// The link the ASF GitHub bot leaves on a Jira issue, in the shape Jira
-// Server answers (GitHub #114).
-const asfPRLink = `[{"id":812345,"self":"https://example/rest/api/2/issue/NMB-1/remotelink/812345",
- "object":{"url":"https://github.com/apache/calcite/pull/4746","title":"GitHub Pull Request #4746"}}]`
+// What a public Jira 10.3 Server answered for CALCITE-7377 on 2026-12-17: the
+// link the ASF GitHub bot leaves on an issue (GitHub #114).
+const asfPRLink = `[{"id":417208,"self":"https://issues.apache.org/jira/rest/api/2/issue/CALCITE-7377/remotelink/417208",
+ "globalId":"github=https://github.com/apache/calcite/pull/4746","application":{},
+ "object":{"url":"https://github.com/apache/calcite/pull/4746","title":"GitHub Pull Request #4746",
+ "icon":{"url16x16":"https://github.com/favicon.ico"},"status":{"icon":{}}}}]`
 
 func remoteLinksOf(t *testing.T, db *mirror, key string) []store.RemoteLink {
 	t.Helper()
@@ -50,7 +52,8 @@ func TestConnectedJiraRemoteLinksAreOptIn(t *testing.T) {
 	pass()
 	got := remoteLinksOf(t, db, "NMB-1")
 	if len(got) != 1 || got[0].URL != "https://github.com/apache/calcite/pull/4746" ||
-		got[0].Title != "GitHub Pull Request #4746" || got[0].ID != "812345" {
+		got[0].Title != "GitHub Pull Request #4746" || got[0].ID != "417208" ||
+		got[0].GlobalID != "github=https://github.com/apache/calcite/pull/4746" {
 		t.Fatalf("setting on: remote_links = %+v, want the bot's one link", got)
 	}
 

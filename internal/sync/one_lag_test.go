@@ -2,9 +2,7 @@ package sync
 
 import (
 	"context"
-	"errors"
 	"testing"
-	"time"
 
 	"github.com/midagedev/gadak/internal/store"
 )
@@ -12,8 +10,10 @@ import (
 // The write-through refresh used to read as "search miss = deleted": Jira
 // Cloud's search index lags a new or edited issue by seconds, so a create's
 // refresh failed with "issue not found upstream" (4 of 6 in a batch, 2026-10)
-// and an edit's refresh tombstoned a live row. A miss is now confirmed by a
-// direct GET /issue/{key}; only its 404 tombstones.
+// and an edit's refresh tombstoned a live row. Waiting for the index was not
+// enough either: an issue indexed later than the wait stayed out of the mirror
+// and was created twice (GDK-2081). A miss is now answered by the direct GET
+// /issue/{key}, which is the row; only its 404 tombstones.
 
 func lagRows(t *testing.T, db *mirror, key string) int {
 	t.Helper()
@@ -35,14 +35,14 @@ func lagTombs(t *testing.T, db *mirror, key string) int {
 
 func TestSyncIssueCreateShapeSurvivesSearchLag(t *testing.T) {
 	site := newSite(t, "en")
-	site.searchLag = map[string]int{"NMB-1": 2}
+	site.searchLag = map[string]int{"NMB-1": 99} // the index never catches up
 	client := site.start()
 	db := newMirror(t)
 	ctx := context.Background()
 
-	err := SyncIssue(ctx, testConfig(), db.DB, "NMB-1", Options{Client: client, searchLagBackoff: []time.Duration{0, 0, 0}})
+	err := SyncIssue(ctx, testConfig(), db.DB, "NMB-1", Options{Client: client})
 	if err != nil {
-		t.Fatalf("SyncIssue after 2 lagged searches = %v, want nil", err)
+		t.Fatalf("SyncIssue with a lagging index = %v, want nil", err)
 	}
 	if n := lagRows(t, db, "NMB-1"); n != 1 {
 		t.Errorf("rows = %d, want 1", n)
@@ -52,9 +52,9 @@ func TestSyncIssueCreateShapeSurvivesSearchLag(t *testing.T) {
 	}
 }
 
-func TestSyncIssueEditShapeKeepsRowOnSearchLag(t *testing.T) {
+func TestSyncIssueEditShapeLandsOnSearchLag(t *testing.T) {
 	site := newSite(t, "en")
-	site.searchLag = map[string]int{"NMB-1": 99} // never indexes within the retries
+	site.searchLag = map[string]int{"NMB-1": 99}
 	client := site.start()
 	db := newMirror(t)
 	ctx := context.Background()
@@ -75,12 +75,16 @@ func TestSyncIssueEditShapeKeepsRowOnSearchLag(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := SyncIssue(ctx, testConfig(), db.DB, "NMB-1", Options{Client: client, searchLagBackoff: []time.Duration{0, 0, 0}})
-	if !errors.Is(err, ErrIndexedLate) {
-		t.Fatalf("SyncIssue = %v, want ErrIndexedLate", err)
+	err := SyncIssue(ctx, testConfig(), db.DB, "NMB-1", Options{Client: client})
+	if err != nil {
+		t.Fatalf("SyncIssue = %v, want nil", err)
 	}
-	if errors.Is(err, ErrNotFound) {
-		t.Errorf("indexed-late must not read as ErrNotFound (server maps that to 404): %v", err)
+	var title string
+	if err := db.raw(t).QueryRow(`SELECT title FROM items WHERE key = 'NMB-1'`).Scan(&title); err != nil {
+		t.Fatal(err)
+	}
+	if title == "mirrored earlier" {
+		t.Error("the edit did not reach the mirror: the row still has its old title")
 	}
 	if n := lagRows(t, db, "NMB-1"); n != 1 {
 		t.Errorf("live row tombstoned by a search miss: rows = %d, want 1", n)

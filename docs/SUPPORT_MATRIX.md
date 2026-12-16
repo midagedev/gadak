@@ -697,9 +697,9 @@ Markers:
     sprint columns and the `sprints` row's count, a remove empties them
     again, and `sprint in futureSprints()` finds the issue in between.
     **Three verbs refuse by name.** `start` and `close`
-    (`internal/origin/writer.go:385`): a cycle begins and ends by its dates,
+    (`internal/origin/writer.go:397`): a cycle begins and ends by its dates,
     so the place to move one is the cycle's dates. `create`
-    (`internal/origin/writer.go:393`, GDK-1678): Linear answers `cycleCreate`
+    (`internal/origin/writer.go:405`, GDK-1678): Linear answers `cycleCreate`
     with "Cycle creation is not supported." — cycles come from the team's
     cadence setting. The writer's `UpdateSprint` maps name/goal and the
     window onto `cycleUpdate`; no CLI verb reaches it yet.
@@ -928,7 +928,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 
 [^158]: Opt-in, reading only: with `remoteLinks` set, a pass reads
     `/remotelink` for each issue it fetches, and `gadak sync --full` fills the
-    rest (`internal/sync/sync.go:1866`, `internal/origin/writer.go:246`). Off
-    by default because Jira answers one issue at a time. Checked against the
-    Jira Server response shape in a test, not against a live site. `ref` and
+    rest (`internal/sync/sync.go:1867`, `internal/origin/writer.go:246`). Off
+    by default because Jira answers one issue at a time. Response shape measured
+    on a public Jira 10.3 Server; the pass itself ran in tests only. `ref` and
     `link KEY <url>` still refuse here ([^20]).

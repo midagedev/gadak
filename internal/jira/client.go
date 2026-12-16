@@ -387,6 +387,16 @@ func (c *Client) IssueStatus(ctx context.Context, key string) (Status, *User, er
 	return out.Fields.Status, out.Fields.Assignee, nil
 }
 
+// Issue reads one issue directly: the same fields and inline changelog a
+// Search page carries, decoded by the same type, without going through the
+// search index — which lags a write on Cloud.
+func (c *Client) Issue(ctx context.Context, key string, fields []string) (Issue, error) {
+	q := url.Values{"fields": {strings.Join(fields, ",")}, "expand": {"changelog"}}
+	var out Issue
+	err := c.do(ctx, http.MethodGet, c.apiBase+"/issue/"+url.PathEscape(key)+"?"+q.Encode(), nil, &out)
+	return out, err
+}
+
 // Statuses maps every status id on the site to its category. This is the input
 // the derived-field rules need, because a changelog entry carries ids only.
 func (c *Client) Statuses(ctx context.Context) (map[string]string, error) {
