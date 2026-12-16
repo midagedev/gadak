@@ -324,6 +324,11 @@ gadak --workspace laptop status
 is a token table on the home machine and one status line on the remote.
 `gadak pairing revoke laptop` is home only.
 
+A device token lasts 90 days unless `--ttl` said otherwise. After that the
+remote answers `this device's token expired`: mint again at home, and run the
+same `init --pairing-code-stdin` in the same workspace. It renews the token and
+keeps the mirror and settings.
+
 `gadak pairing mint` needs a live serve (or `--endpoint URL`). Without
 `--endpoint` it takes the serve's own address, and refuses when that is
 loopback (it is, unless serve runs `--allow-remote`) — a machine that is not

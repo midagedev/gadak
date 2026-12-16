@@ -365,7 +365,7 @@ func refusedError(reason string) *PairingError {
 		}
 	case string(pairing.ReasonExpired):
 		return &PairingError{
-			msg: "pairing: this device's token expired — ask the home machine for a fresh offer (gadak pairing mint)",
+			msg: "pairing: this device's token expired — ask the home machine for a fresh offer (gadak pairing mint), then run gadak init --pairing-code-stdin in this workspace",
 		}
 	default:
 		return &PairingError{

@@ -646,6 +646,12 @@ gadak pairing list                                # home: token table; remote: o
 gadak pairing revoke laptop                       # home only
 ```
 
+A device token lasts 90 days unless mint said otherwise (`--ttl`). When a
+command answers `token expired`, mint again on the home machine and give the
+new offer to the same workspace: `init --pairing-code-stdin` renews the token
+and leaves the mirror and settings alone. An offer from a different home serve
+is refused there; that one needs a new workspace.
+
 Do not combine `--pairing-code-stdin` with `--local` or a site token.
 `_home` is this machine's routing token, not a device — `revoke` refuses it;
 `gadak pairing mint --label _home` rotates it. If a command fails with a

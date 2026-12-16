@@ -436,8 +436,14 @@ func initPaired(cfg *config.Config, code string, fromStdin bool, jsonOut bool) e
 		return errors.New("pairing: profile directory not found")
 	}
 	// A workspace is bound to one origin: pairing creates a NEW remote
-	// workspace. A profile that is already paired is refused by
-	// refuseIfPairedOrigin in cmdInit, before this function runs.
+	// workspace, or renews the token of one already paired with this serve.
+	if err := refuseIfPairedOrigin(cfg, offer.Endpoint); err != nil {
+		return err
+	}
+	previous, err := origin.PairedStatus(cfg)
+	if err != nil {
+		return err
+	}
 	if cfg.HasBuiltInOrigin() || cfg.Site != "" || cfg.Email != "" || cfg.Token != "" {
 		return errors.New("this workspace already owns an origin; pair into a fresh workspace: gadak --workspace <name> init --pairing-code …")
 	}
@@ -471,10 +477,14 @@ func initPaired(cfg *config.Config, code string, fromStdin bool, jsonOut bool) e
 	}); err != nil {
 		return err
 	}
-	cfg.ApplyVerifiedIdentity(me.AccountID, me.DisplayName, store.Now())
-	cfg.Confluence = origin.PairedConfluenceConfig()
-	if err := cfg.Save(); err != nil {
-		return err
+	// A renewal replaces the credential and nothing else: whose workspace
+	// this is and what it syncs were settled when it was first paired.
+	if previous == nil {
+		cfg.ApplyVerifiedIdentity(me.AccountID, me.DisplayName, store.Now())
+		cfg.Confluence = origin.PairedConfluenceConfig()
+		if err := cfg.Save(); err != nil {
+			return err
+		}
 	}
 	p, _ := config.Path()
 	// stdinUsed: --pairing-code-stdin consumed stdin, so the consent prompt
@@ -491,6 +501,11 @@ func initPaired(cfg *config.Config, code string, fromStdin bool, jsonOut bool) e
 			Path     string `json:"path"`
 			Skill    string `json:"skill"`
 		}{displayProfileName(config.Profile()), offer.Endpoint, offer.Label, me.DisplayName, p, skill})
+	}
+	if previous != nil {
+		fmt.Printf("renewed the pairing with %s — the mirror and settings are unchanged\n", offer.Endpoint)
+		printSkillAutoResult(skill)
+		return nil
 	}
 	fmt.Printf("paired with %s as %s — saved %s\n", offer.Endpoint, me.DisplayName, p)
 	printSkillAutoResult(skill)
@@ -512,23 +527,37 @@ JQL cannot ask.
 
 // refuseIfPairedOrigin is the single owner of "this profile's origin is a
 // remote gadak serve — init cannot rebind it". Every init path (bare,
-// --standalone, site flags, --pairing-code) comes through here.
+// --local, site flags, --pairing-code) comes through here.
+//
+// endpoint is where an offer points, empty on the paths that carry none. An
+// offer for the serve this workspace is already paired with is a renewal, not
+// a rebind: device tokens expire (90 days by default), and the sentence a
+// person reads then tells them to fetch exactly that offer.
 //
 // Built-in is excluded: the home machine stores its routing token in the
 // same remote-origin.json file (origin.pairedRemote documents the same
 // split). LoadRemote returning a credential is therefore not sufficient on
 // its own to mean "paired origin".
-func refuseIfPairedOrigin(cfg *config.Config) error {
+func refuseIfPairedOrigin(cfg *config.Config, endpoint string) error {
 	rem, err := origin.PairedStatus(cfg)
 	if err != nil {
 		return err
 	}
-	if rem == nil {
+	if rem == nil || (endpoint != "" && sameEndpoint(rem.Endpoint, endpoint)) {
 		return nil
 	}
 	label := rem.Label
 	if label == "" {
 		label = rem.Endpoint
 	}
+	if endpoint != "" {
+		return fmt.Errorf("this workspace is paired with %q (%s) and the offer is for %s — pair that one into a new workspace: gadak --workspace <name> init --pairing-code-stdin", label, rem.Endpoint, endpoint)
+	}
 	return fmt.Errorf("this workspace is paired with %q (%s) — to start over, use a new workspace: gadak --workspace <name> init", label, rem.Endpoint)
+}
+
+// sameEndpoint compares two serve addresses the way the transport dials them:
+// a trailing slash is not a different machine.
+func sameEndpoint(a, b string) bool {
+	return strings.TrimRight(a, "/") == strings.TrimRight(b, "/")
 }

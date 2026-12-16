@@ -121,7 +121,60 @@ func TestInitPairedRefusesSiteFlags(t *testing.T) {
 	assertPairedOriginUntouched(t, dir)
 }
 
-func TestInitPairedRefusesRepairing(t *testing.T) {
+// GDK-2085: an offer from the serve this workspace is already paired with renews the
+// token. It is what the expiry sentence tells a person to fetch, and init used
+// to refuse it.
+func TestInitPairedRenewsTokenFromTheSameServe(t *testing.T) {
+	dir := seedPairedProfile(t)
+	srv, gotAuth := pairingOriginServe(t, 200)
+	if err := pairing.SaveRemote(dir, pairing.Remote{Endpoint: srv.URL + "/", Token: "expired-token", Label: "laptop"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.AccountID, cfg.TokenOwner = "acc-person", "The Person"
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	offer := mustOffer(t, pairing.Offer{V: pairing.OfferV1, Endpoint: srv.URL, Token: "fresh-token", Label: "laptop-2"})
+	out, err := capture(t, func() error { return cmdInit([]string{"--pairing-code", offer}) })
+	if err != nil {
+		t.Fatalf("renewing with the same serve: %v", err)
+	}
+	if !strings.Contains(out, "renewed the pairing") {
+		t.Errorf("stdout = %q", out)
+	}
+	if *gotAuth != "Bearer fresh-token" {
+		t.Errorf("the new token was not verified before it was saved: %q", *gotAuth)
+	}
+	rem, err := pairing.LoadRemote(dir)
+	if err != nil || rem == nil || rem.Token != "fresh-token" || rem.Label != "laptop-2" {
+		t.Fatalf("stored pairing = %+v, %v", rem, err)
+	}
+	if cfg, err = config.Load(); err != nil || cfg.AccountID != "acc-person" || cfg.TokenOwner != "The Person" {
+		t.Fatalf("a renewal must not change whose workspace this is: %+v, %v", cfg, err)
+	}
+}
+
+// A refused token leaves the stored pairing as it was.
+func TestInitPairedRenewalKeepsTheOldTokenWhenRefused(t *testing.T) {
+	dir := seedPairedProfile(t)
+	srv, _ := pairingOriginServe(t, 401)
+	if err := pairing.SaveRemote(dir, pairing.Remote{Endpoint: srv.URL, Token: "old-token", Label: "laptop"}); err != nil {
+		t.Fatal(err)
+	}
+	offer := mustOffer(t, pairing.Offer{V: pairing.OfferV1, Endpoint: srv.URL, Token: "bad-token", Label: "laptop"})
+	if _, err := capture(t, func() error { return cmdInit([]string{"--pairing-code", offer}) }); err == nil {
+		t.Fatal("a refused token must fail")
+	}
+	if rem, err := pairing.LoadRemote(dir); err != nil || rem == nil || rem.Token != "old-token" {
+		t.Fatalf("stored pairing = %+v, %v", rem, err)
+	}
+}
+
+func TestInitPairedRefusesAnotherServe(t *testing.T) {
 	dir := seedPairedProfile(t)
 	srv, _ := pairingOriginServe(t, 200)
 	offer := mustOffer(t, pairing.Offer{

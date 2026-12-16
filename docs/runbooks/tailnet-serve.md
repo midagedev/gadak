@@ -105,7 +105,9 @@ gadak --workspace home status
 ```
 
 `status` prints `paired with "laptop"`. Do not combine
-`--pairing-code-stdin` with `--local` or a site token.
+`--pairing-code-stdin` with `--local` or a site token. When the token expires
+(90 days by default), mint again and run the same `init` line here: it renews
+the token in place.
 
 ## 7. Verify the round trip
 

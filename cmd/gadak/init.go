@@ -246,14 +246,16 @@ func cmdInit(args []string) error {
 		}
 	}
 
-	// Single owner: a workspace bound to a remote serve cannot be rebound
-	// by any init path (bare, --standalone, site flags, or another offer).
-	if err := refuseIfPairedOrigin(cfg); err != nil {
-		return err
+	if *pairingCode != "" || *pairingStdin {
+		// initPaired asks refuseIfPairedOrigin itself: it needs the offer's
+		// endpoint to tell a renewal from a rebind.
+		return initPaired(cfg, *pairingCode, *pairingStdin, *jsonOut)
 	}
 
-	if *pairingCode != "" || *pairingStdin {
-		return initPaired(cfg, *pairingCode, *pairingStdin, *jsonOut)
+	// A workspace bound to a remote serve cannot be rebound by any other
+	// init path (bare, --local, site flags).
+	if err := refuseIfPairedOrigin(cfg, ""); err != nil {
+		return err
 	}
 
 	envSite := config.Env("SITE")

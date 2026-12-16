@@ -381,7 +381,7 @@ fails with a `pairing:` prefix, show that error — do not invent a retry.
 
 ```bash
 gadak pairing mint --label laptop --endpoint https://<machine>.<tailnet>.ts.net   # home: stdout is one offer line
-gadak --workspace laptop init --pairing-code-stdin  # remote: paste the offer
+gadak --workspace laptop init --pairing-code-stdin  # remote: paste the offer; the same command renews an expired token
 gadak --workspace laptop status                     # confirm: paired with "laptop"
 gadak pairing list                                # home: token table; remote: one status line
 gadak pairing revoke laptop                       # home only
