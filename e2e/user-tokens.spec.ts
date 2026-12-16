@@ -180,11 +180,14 @@ test.describe('user tokens', () => {
   // it is cleared. Measuring the painted grid (getComputedStyle's resolved
   // gridTemplateColumns is in used px) rather than the declaration is what
   // makes this an assertion about the layout and not about the CSS text.
+  // An issue is open because a pin narrows the list only beside a companion.
   test('ui.tokens.layout.list pins the list column, and clearing it restores the layout', async ({
     page,
     request,
   }) => {
     await gotoApp(page)
+    await page.locator('[data-testid="issue-list-scroller"] [role="button"]').first().click()
+    await expect(page.getByTestId('issue-detail-panel')).toHaveClass(/is-open/)
     const layout = page.getByTestId('issue-layout')
     const columns = async () =>
       layout.evaluate((el) => getComputedStyle(el).gridTemplateColumns)
@@ -201,9 +204,8 @@ test.describe('user tokens', () => {
     expect((await putUI(request, { tokens: { layout: { list: '520px' } } })).status).toBe(200)
     await expect.poll(listWidth, { timeout: LIVE_REFLECT_BUDGET_MS }).toBe(520)
     // The pin lands on the list track and nowhere else: the sidebar track is
-    // untouched and the freed width goes to the third track (measured: stock
-    // "272px 1008px 0px" → pinned "272px 520px 488px"), so the used widths
-    // still sum to the same grid.
+    // untouched and the freed width goes to the third track, so the used
+    // widths still sum to the same grid.
     const stock = stockColumns.split(' ').map(parseFloat)
     const pinnedTracks = (await columns()).split(' ').map(parseFloat)
     expect(pinnedTracks[0], 'the sidebar track is untouched').toBe(stock[0])
