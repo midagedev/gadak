@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode"
 )
 
@@ -171,6 +172,22 @@ func openDemoRO(t *testing.T) *DB {
 	return demoRO
 }
 
+// demoFixtureNow is the instant the static demo fixture was generated at: its
+// newest updated_at, the anchor internal/snapshot and internal/retro use.
+func demoFixtureNow(t *testing.T, db *DB) time.Time {
+	t.Helper()
+	var s string
+	if err := db.sql.QueryRowContext(context.Background(),
+		`SELECT MAX(updated_at) FROM issues_raw`).Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	now, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		t.Fatalf("fixture max updated_at %q: %v", s, err)
+	}
+	return now.UTC()
+}
+
 // TestDocumentedExampleQueries executes every runnable ```sql fence in
 // docs/DERIVE.md against a copy of examples/demo.db. The document is the
 // single source: editing it is editing the test input. Zero runnable fences is
@@ -197,12 +214,17 @@ func TestDocumentedExampleQueries(t *testing.T) {
 	t.Logf("docs/DERIVE.md: %d sql fences parsed (%d runnable, %d ignored)", len(fences), runnable, len(fences)-runnable)
 
 	db := openDemoRO(t)
+	// The document says 'now' because a reader's mirror is live. The fixture is
+	// not: its last closure falls out of a 90-day window in December 2026, so
+	// the run binds 'now' to the fixture's own instant.
+	fixtureNow := "'" + demoFixtureNow(t, db).Format("2006-01-02 15:04:05") + "'"
 	for _, f := range fences {
 		if f.ignore {
 			continue
 		}
+		query := strings.ReplaceAll(f.sql, "'now'", fixtureNow)
 		t.Run(fmt.Sprintf("line%d", f.line), func(t *testing.T) {
-			rows, err := db.sql.QueryContext(context.Background(), f.sql)
+			rows, err := db.sql.QueryContext(context.Background(), query)
 			if err != nil {
 				t.Fatalf("docs/DERIVE.md:%d %q: %v", f.line, f.title, err)
 			}

@@ -594,8 +594,11 @@ func TestColumnReadMatchesWalkOnDemoFixture(t *testing.T) {
 		t.Fatal("migrated fixture holds 0 cycle_hours samples — the v43 backfill did not run")
 	}
 
+	// Measured back from the fixture's own clock: from the wall clock all three
+	// windows are empty by December 2026 and 0 == 0 passes without comparing.
+	fixtureNow := demoFixtureNow(t, db)
 	for _, days := range []int{90, 30, 7} {
-		since := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+		since := fixtureNow.Add(-time.Duration(days) * 24 * time.Hour)
 		// Theorem: column == walk restricted to issues done now (Derive's
 		// ResolvedAt nulling is the only difference from the pre-v43 walk).
 		resP85, resN, err := db.cycleTimeP85HoursOracle(ctx, since, true)
@@ -605,6 +608,9 @@ func TestColumnReadMatchesWalkOnDemoFixture(t *testing.T) {
 		gotP85, gotN, err := db.CycleTimeP85Hours(ctx, since)
 		if err != nil {
 			t.Fatalf("column %dd: %v", days, err)
+		}
+		if days == 90 && resN == 0 {
+			t.Fatal("90d window holds no samples; the comparison is vacuous on this fixture")
 		}
 		if gotN != resN || gotP85 != resP85 {
 			t.Fatalf("%dd window: column read (%.3fh, %d samples) != done-now walk (%.3fh, %d samples)",

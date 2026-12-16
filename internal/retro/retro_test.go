@@ -39,13 +39,6 @@ import (
 	"github.com/midagedev/gadak/internal/store"
 )
 
-// demoFixture copies examples/demo.db into a throwaway directory, ensures the
-// local.db sibling exists (so visits reads work), optionally seeds
-// status_catalog the way a sync does (the shipped demo fixture carries zero
-// rows; the finished-week metrics need the mapping), and returns the
-// directory plus a read-only handle with local.db attached. The same fixture
-// pattern as cmd/gadak's sqlDemoHome, repeated here because package main's
-// helpers cannot be imported.
 // demoFixtureNow is the instant the demo fixture was generated at — its
 // newest updated_at, the anchor internal/snapshot's fixtureNow reads. A window
 // over the static fixture is measured back from here, never from time.Now():
@@ -65,6 +58,13 @@ func demoFixtureNow(t *testing.T, db *sql.DB) time.Time {
 	return now.UTC()
 }
 
+// demoFixture copies examples/demo.db into a throwaway directory, ensures the
+// local.db sibling exists (so visits reads work), optionally seeds
+// status_catalog the way a sync does (the shipped demo fixture carries zero
+// rows; the finished-week metrics need the mapping), and returns the
+// directory plus a read-only handle with local.db attached. The same fixture
+// pattern as cmd/gadak's sqlDemoHome, repeated here because package main's
+// helpers cannot be imported.
 func demoFixture(t *testing.T, seed bool) (string, *sql.DB) {
 	t.Helper()
 	dir := t.TempDir()
@@ -692,7 +692,7 @@ func TestRetroSessionGapParameter(t *testing.T) {
 // clause or window-compares parsed times against local-midnight edges.
 func TestRetroCycleRowsMatchColumnReads(t *testing.T) {
 	_, db := demoFixture(t, true)
-	now := time.Now().Truncate(time.Second)
+	now := demoFixtureNow(t, db) // twelve weeks off the wall clock went empty in December 2026
 
 	rep, err := Compute(context.Background(), db, store.FeedIdentity{}, 12*7*24*time.Hour, now, Options{})
 	if err != nil {
@@ -803,7 +803,7 @@ func TestRetroOldMirrorCycleDash(t *testing.T) {
 	}
 	defer db.Close()
 
-	rep, err := Compute(context.Background(), db, store.FeedIdentity{}, 8*7*24*time.Hour, time.Now(), Options{})
+	rep, err := Compute(context.Background(), db, store.FeedIdentity{}, 8*7*24*time.Hour, demoFixtureNow(t, db), Options{})
 	if err != nil {
 		t.Fatalf("A1: Compute on a pre-v43 mirror must not error: %v", err)
 	}
