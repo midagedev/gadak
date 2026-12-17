@@ -1148,6 +1148,11 @@ status). `gadak issue KEY --json` includes it; SQL joins `dev_links` on
   (`cmd/gadak/dev.go`). Both refuse on a Jira workspace.
 - **Jira Cloud:** do not run `dev link` / `dev scan`. `gadak config set
   devStatus true` to *mirror* Jira's development panel into `dev_links` (read).
+- **Jira Cloud and Server, PRs recorded as web links** (a bot's GitHub link,
+  not the development panel): `gadak config set remoteLinks true` mirrors them
+  into `remote_links`, and a PR-shaped one shows in `linked_prs`. Off by
+  default (one request per issue); `gadak sync --full` fills issues the
+  incremental passes did not fetch.
 - **paired** is kind `connected`: same refusal as Cloud. Write on the
   gadak home, then sync.
 
