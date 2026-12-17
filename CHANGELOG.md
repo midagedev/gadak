@@ -42,7 +42,9 @@ people with the same display name left the whole issue panel loading forever
 filename uploaded from a Mac, which looks identical to the one you type but is
 encoded differently. In SQL, `pages_full` gives a wiki page its title, dates and
 page ID in one relation. A file over the 64 MB upload limit is refused with that
-reason instead of "file required" ([GDK-1876]). `gadak page attach` puts files on
+reason instead of "file required" ([GDK-1876]). My Issues, the feed and
+dashboards no longer answer with an error for a while after the personal
+database was briefly locked ([GDK-2091]). `gadak page attach` puts files on
 a Confluence page ([GDK-2065]). `gadak doctor --bundle` writes the diagnostics
 and the log to one file for a bug report and sends nothing; the plain
 `gadak doctor` output, which quoted recent log lines as they were, now masks the
@@ -1975,3 +1977,4 @@ priority sorting keyed on `priority_rank`.
 [GDK-2086]: https://gadak.dev/backlog/#/?ks=GDK-2086
 [GDK-2089]: https://gadak.dev/backlog/#/?ks=GDK-2089
 [GDK-2090]: https://gadak.dev/backlog/#/?ks=GDK-2090
+[GDK-2091]: https://gadak.dev/backlog/#/?ks=GDK-2091

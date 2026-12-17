@@ -1283,3 +1283,76 @@ func TestRecordVisitErrorNamesLocalDB(t *testing.T) {
 		t.Fatalf("got %v, want error naming local.db", err)
 	}
 }
+
+// A connection opened while local.db is locked must not join the pool
+// without `local` (GDK-2091): every query it later serves would answer
+// "no such table: local.*" until it closed. The hook refuses the connection
+// as bad, so database/sql opens a fresh one instead.
+func TestAttachBusyRefusesTheConnection(t *testing.T) {
+	okPath := filepath.Join(t.TempDir(), "gadak.db")
+	ready, err := Open(okPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready.Close()
+	conn := hookConn{
+		exec: func(_ context.Context, q string, _ []driver.NamedValue) (driver.Result, error) {
+			if strings.HasPrefix(q, "ATTACH ") {
+				return nil, codeErr{code: 5, msg: "database is locked (5) (SQLITE_BUSY)"}
+			}
+			return driver.RowsAffected(0), nil
+		},
+		query: func(_ context.Context, q string, _ []driver.NamedValue) (driver.Rows, error) {
+			if strings.Contains(q, "database_list") {
+				return &valueRows{cols: []string{"seq", "name", "file"},
+					data: [][]driver.Value{{int64(0), "main", okPath}}}, nil
+			}
+			return nil, fmt.Errorf("unexpected query %q", q)
+		},
+	}
+	err = attachLocalHook(conn, "file:"+okPath)
+	if !errors.Is(err, driver.ErrBadConn) {
+		t.Fatalf("hook = %v, want driver.ErrBadConn so the pool opens another connection", err)
+	}
+}
+
+// The pool's side of it: with local.db held by another writer for longer than
+// one busy_timeout, a query still reaches local.* once the lock goes away.
+func TestLocalQueryOutlivesALockedAttach(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits out one 5 s busy_timeout")
+	}
+	path := filepath.Join(t.TempDir(), "gadak.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	db.sql.SetMaxIdleConns(0) // every query opens a fresh connection, so it runs the hook
+
+	holder, err := sql.Open("sqlite", "file:"+LocalPath(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Close()
+	hc, err := holder.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hc.ExecContext(context.Background(), "BEGIN EXCLUSIVE"); err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan struct{})
+	go func() {
+		defer close(released)
+		time.Sleep(5500 * time.Millisecond) // past the first attempt's busy_timeout
+		_, _ = hc.ExecContext(context.Background(), "COMMIT")
+		_ = hc.Close()
+	}()
+	var n int
+	err = db.sql.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM local.visits`).Scan(&n)
+	<-released
+	if err != nil {
+		t.Fatalf("local query across a locked attach: %v", err)
+	}
+}

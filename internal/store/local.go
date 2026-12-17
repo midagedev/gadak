@@ -369,6 +369,14 @@ func attachLocalHook(conn sqlite.ExecQuerierContext, dsn string) error {
 			createIdentityViews(conn)
 			return nil
 		}
+		if sqliteBusy(err) {
+			// local.db was locked past busy_timeout. Handing the connection
+			// back would pool one without `local`, and every query it served
+			// would answer "no such table: local.*" until it closed
+			// (GDK-2091). ErrBadConn makes database/sql open a fresh one.
+			log.Printf("store: ATTACH local.db: %v — opening another connection", err)
+			return fmt.Errorf("store: ATTACH local.db: %w: %w", driver.ErrBadConn, err)
+		}
 		log.Printf("store: ATTACH local.db: %v", err)
 		return nil
 	}

@@ -39,7 +39,8 @@ Jira(Server, Data Center)도 이제 설정 화면에서 주소와 개인 액세�
 주신 @dneez 님 감사합니다). 맥에서 올린 한글 파일은 이름이 똑같아 보여도 인코딩이
 달라 `gadak attach get`이 찾지 못했는데, 이제 찾습니다. SQL에서는 `pages_full`
 하나로 위키 페이지의 제목, 날짜, 페이지 ID를 함께 읽습니다. 업로드 제한 64 MB를
-넘는 파일은 "파일이 없다"가 아니라 크기 때문이라고 알려 줍니다([GDK-1876]). `gadak page attach`는
+넘는 파일은 "파일이 없다"가 아니라 크기 때문이라고 알려 줍니다([GDK-1876]). 개인 데이터베이스가 잠깐 잠긴 뒤에
+내 이슈, 피드, 대시보드가 한동안 오류를 내던 일도 없어졌습니다([GDK-2091]). `gadak page attach`는
 Confluence 페이지에 파일을 첨부합니다([GDK-2065]). `gadak doctor --bundle`은 버그
 제보에 붙일 진단 결과와 로그를 파일 하나로 만듭니다. 어디로도 보내지 않습니다.
 `gadak doctor` 출력은 최근 로그를 그대로 인용했는데, 이제 그 안의 이슈 키와
@@ -1875,3 +1876,4 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-2086]: https://gadak.dev/backlog/#/?ks=GDK-2086
 [GDK-2089]: https://gadak.dev/backlog/#/?ks=GDK-2089
 [GDK-2090]: https://gadak.dev/backlog/#/?ks=GDK-2090
+[GDK-2091]: https://gadak.dev/backlog/#/?ks=GDK-2091
