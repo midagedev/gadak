@@ -13,13 +13,17 @@
 `gadak config set remoteLinks true`를 켜면 캐시에 들어오고, PR은 이슈의 PR 칸에
 보입니다. Jira가 이슈 하나씩만 답해 주기 때문에 기본값은 꺼짐입니다([GDK-2071];
 #114, 제보해 주신 @vlsi 님 감사합니다). Jira 검색에 아직 잡히지 않는 이슈는 직접
-읽으므로, 방금 만든 이슈가 바로 캐시에 있습니다.
+읽으므로, 방금 만든 이슈가 바로 캐시에 있습니다. 쓰기마다 따르는 카탈로그 읽기도
+이제 동시에 합니다([GDK-937]).
 
 **연결과 갱신을 앱에서 하고, "나"는 나를 가리킵니다.** 직접 운영하는
 Jira(Server, Data Center)도 이제 설정 화면에서 주소와 개인 액세스 토큰만 넣으면
 연결됩니다. 전에는 `gadak init --server`로만 됐습니다([GDK-1828]). 그 토큰을 설정
 창에서 바꿀 수도 있습니다. 전에는 이런 워크스페이스에 없는 이메일을 요구해서,
-만료된 토큰을 화면에서 바꿀 방법이 없었습니다([GDK-2089]). 페어링한 기기의 토큰은
+만료된 토큰을 화면에서 바꿀 방법이 없었습니다([GDK-2089]). 이런 사이트에서는 내 이슈, 피드, `my_open`이 비어
+있었습니다. gadak이 Server가 보내지 않는 Cloud 계정 ID를 저장했기 때문입니다. 이제
+토큰의 주인을 기록하고, 전에 연결한 워크스페이스도 채웁니다. `http://` 주소에는
+토큰이 암호화되지 않고 전송된다는 안내가 붙습니다. 페어링한 기기의 토큰은
 90일 동안 유효합니다. 만료되면 gadak은 홈 컴퓨터에서 새 오퍼를 받아 오라고 안내했는데,
 정작 `init --pairing-code-stdin`은 이미 페어링된 워크스페이스라며 그 오퍼를
 거절했습니다. 이제 같은 홈 컴퓨터의 오퍼면 토큰만 갱신하고 캐시와 설정은 그대로
@@ -1608,6 +1612,7 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-907]: https://gadak.dev/backlog/#/?ks=GDK-907
 [GDK-908]: https://gadak.dev/backlog/#/?ks=GDK-908
 [GDK-910]: https://gadak.dev/backlog/#/?ks=GDK-910
+[GDK-937]: https://gadak.dev/backlog/#/?ks=GDK-937
 [GDK-944]: https://gadak.dev/backlog/#/?ks=GDK-944
 [GDK-946]: https://gadak.dev/backlog/#/?ks=GDK-946
 [GDK-947]: https://gadak.dev/backlog/#/?ks=GDK-947

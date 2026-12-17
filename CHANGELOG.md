@@ -13,14 +13,19 @@ such as the GitHub pull requests a bot records there, reach the cache when
 `gadak config set remoteLinks true` is on, and a pull request then shows in the
 issue's PR section. It is off by default because Jira answers one issue at a
 time ([GDK-2071]; #114, thanks @vlsi). An issue that Jira search has not indexed
-yet is now read directly, so one you have just created is in the cache at once.
+yet is now read directly, so one you have just created is in the cache at once,
+and the catalog reads behind every write run side by side ([GDK-937]).
 
 **Connections can be made and renewed in the app, and "me" is you.** The setup
 screen now connects a self-hosted Jira (Server or Data Center) with its address
 and a personal access token; before, only `gadak init --server` could
 ([GDK-1828]). Settings can also replace that token. It used to ask for an email
 such a workspace does not have, so an expired token could not be changed there
-([GDK-2089]). A paired device's token lasts 90 days.
+([GDK-2089]). On such a site My Issues, the feed and `my_open` were empty,
+because gadak stored a Cloud account id that Server never sends; the app now
+records who the token belongs to, also for a workspace connected earlier. An
+`http://` address gets a note that the token would travel unencrypted. A paired
+device's token lasts 90 days.
 When it ran out, gadak said to fetch a fresh offer from the home machine, and
 then `init --pairing-code-stdin` refused that offer because the workspace was
 already paired. An offer from the same home machine now renews the token and
@@ -1707,6 +1712,7 @@ priority sorting keyed on `priority_rank`.
 [GDK-907]: https://gadak.dev/backlog/#/?ks=GDK-907
 [GDK-908]: https://gadak.dev/backlog/#/?ks=GDK-908
 [GDK-910]: https://gadak.dev/backlog/#/?ks=GDK-910
+[GDK-937]: https://gadak.dev/backlog/#/?ks=GDK-937
 [GDK-944]: https://gadak.dev/backlog/#/?ks=GDK-944
 [GDK-946]: https://gadak.dev/backlog/#/?ks=GDK-946
 [GDK-947]: https://gadak.dev/backlog/#/?ks=GDK-947
