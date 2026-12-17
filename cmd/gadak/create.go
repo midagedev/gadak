@@ -501,7 +501,7 @@ func finishCreate(ctx context.Context, c origin.Writer, fields map[string]any, p
 		},
 	}
 	if len(attach) > 0 {
-		attached, err := uploadAttachPaths(ctx, c, key, attach)
+		attached, err := uploadAttachPaths(attach, issueUpload(ctx, c, key))
 		if err != nil {
 			var p *attachPartialError
 			if errors.As(err, &p) {

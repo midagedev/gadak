@@ -84,6 +84,7 @@ Markers:
 | **Write** · link / unlink issues | ✅[^81] | ✅[^132] | —[^18] | ✅[^82] |
 | **Write** · remote link — `link KEY <url> --title --as` / `ref` / `unlink KEY <url>` | —[^20] | —[^20] | —[^20] | ◐[^21] |
 | **Write** · wiki write — page create / edit / comment | ✅[^83] | —[^126] | —[^45] | ✅[^84] |
+| **Write** · wiki page attachment — `gadak page attach` | ✅[^159] | —[^126] | —[^45] | —[^148] |
 | **Write** · `claim` | ◐[^85] | ◐[^133] | —[^86] | ✅[^87] |
 | **Write** · worklog (`gadak api --write`) | ✅[^88] | ✅[^88] | —[^89] | —[^90] |
 | **Write** · `migrate --from` (source) | ✅[^91] | ✅[^91] | ◐[^92] | ✅[^93] |
@@ -179,7 +180,7 @@ Markers:
     (`issuetap/docs/COMPATIBILITY.md:66`); the same columns derive from it.
 
 [^17]: `issuelinks` in the issue payload plus the link-type catalog
-    (`internal/jira/write.go:238`, `:215`).
+    (`internal/jira/write.go:236`, `:215`).
 
 [^18]: The write half refuses with `ErrNoIssueLinks`
     (`internal/origin/writer.go:143`); reading relations is [^106].
@@ -220,7 +221,7 @@ Markers:
 [^28]: A per-project catalog derived from the project's issues
     (`issuetap/docs/COMPATIBILITY.md:62`).
 
-[^29]: `GET /project/{key}/versions` (`internal/jira/write.go:186`).
+[^29]: `GET /project/{key}/versions` (`internal/jira/write.go:184`).
 
 [^30]: `ErrNoVersionCatalog` (`internal/origin/writer.go:142`); the columns
     stay empty (`internal/sync/linear.go:363`).
@@ -284,7 +285,7 @@ Markers:
     field-creation route (`issuetap/docs/COMPATIBILITY.md:73` — "fixture
     custom fields").
 
-[^38]: From create/edit metadata (`internal/jira/write.go:384`, `:358`).
+[^38]: From create/edit metadata (`internal/jira/write.go:382`, `:358`).
 
 [^39]: `issue_type` maps from nothing (`internal/linear/MAPPING.md:82`).
 
@@ -327,7 +328,7 @@ Markers:
     (`cmd/gadak/agent_issue.go:489`); the web has no origin link and copy-link
     pastes app links only.
 
-[^50]: `POST /issue` (`internal/jira/write.go:374`). A CLI (agent) create
+[^50]: `POST /issue` (`internal/jira/write.go:372`). A CLI (agent) create
     ends the description with the actor trailer `— via gadak · <actor>`
     (`internal/origin/trailer.go:50`, off with `actor.trailer false`); the web
     create does not (`internal/server/write_create.go:185`).
@@ -341,7 +342,7 @@ Markers:
     rule.
 
 [^53]: ADF body with optional visibility and internal flag
-    (`internal/jira/write.go:260`). A CLI (agent) comment carries the actor
+    (`internal/jira/write.go:258`). A CLI (agent) comment carries the actor
     trailer as its last paragraph (`internal/origin/trailer.go:115`); the web
     comment does not — the person is the author.
 
@@ -354,7 +355,7 @@ Markers:
     (`issuetap/docs/COMPATIBILITY.md:76`).
 
 [^56]: `POST /issue/{key}/transitions` with fields and comment
-    (`internal/jira/write.go:119`). A transition comment from the CLI carries
+    (`internal/jira/write.go:117`). A transition comment from the CLI carries
     the actor trailer (`internal/origin/trailer.go:119`); a transition without
     a comment gains none.
 
@@ -367,7 +368,7 @@ Markers:
     GDK-1347); a workspace seeded before 0.20.1 has none, and its screen 400 is
     reworded in gadak's terms (`cmd/gadak/agent_write.go:976`).
 
-[^59]: `PUT /issue/{key}/assignee` (`internal/jira/write.go:311`).
+[^59]: `PUT /issue/{key}/assignee` (`internal/jira/write.go:309`).
 
 [^60]: The fields path carries assign and unassign
     (`internal/origin/linearwriter.go:234`); refused only at create time
@@ -376,7 +377,7 @@ Markers:
 [^61]: `POST /issue/{key}/assignee` (`issuetap/docs/COMPATIBILITY.md:76`).
 
 [^62]: The two-part edit — `fields` replaces, `update` carries add/remove
-    operations (`internal/jira/write.go:326`).
+    operations (`internal/jira/write.go:324`).
 
 [^63]: The `update` half is refused outright (`internal/origin/linearwriter.go:259`)
     and any field outside the editable set is refused (`:246`); labels are
@@ -399,7 +400,7 @@ Markers:
     (`internal/origin/linearwriter.go:227`).
 
 [^70]: `fields.summary` / `fields.description` (`cmd/gadak/edit.go:297`,
-    `internal/jira/write.go:326`).
+    `internal/jira/write.go:324`).
 
 [^71]: The description is serialized back to markdown on write
     (`internal/origin/linearwriter.go:212`, create `:379`) — headings,
@@ -440,9 +441,9 @@ Markers:
 [^78]: Same `fields.parent`, with hierarchy validation and honest 400s
     (`issuetap/docs/COMPATIBILITY.md:76`).
 
-[^79]: `POST /issue/{key}/attachments` multipart (`internal/jira/write.go:576`),
+[^79]: `POST /issue/{key}/attachments` multipart (`internal/jira/write.go:553`),
     streamed through a pipe rather than buffered. The part declares its type
-    from the filename (`internal/jira/write.go:562`): Cloud sniffs
+    from the filename (`internal/atlhttp/filepart.go:44`): Cloud sniffs
     server-side, but an origin
     that keeps what it is told stored every screenshot as
     `application/octet-stream` and the app then had no thumbnail to show
@@ -452,13 +453,13 @@ Markers:
     (`internal/origin/linearwriter.go:431`).
 
 [^81]: `POST /issueLink`, `DELETE /issueLink/{id}`, catalog via
-    `GET /issueLinkType` (`internal/jira/write.go:226`, `:250`, `:215`).
+    `GET /issueLinkType` (`internal/jira/write.go:224`, `:250`, `:215`).
 
 [^82]: Same routes (`issuetap/docs/COMPATIBILITY.md:59`, `:76`).
 
 [^83]: `gadak page create|edit|comment` → Confluence REST through the wiki
-    client (`cmd/gadak/page.go:217`, `:448`, `:360`;
-    `internal/origin/origin.go:474`).
+    client (`cmd/gadak/page.go:219`, `:458`, `:366`;
+    `internal/origin/origin.go:501`).
 
 [^84]: `POST /wiki/rest/api/content`, `PUT …/{id}` with a version check
     (`issuetap/docs/COMPATIBILITY.md:84`).
@@ -583,7 +584,7 @@ Markers:
     Server, not `/rest/api/3/attachment/content` (`internal/jira/types.go:110`);
     `gadak attach get` streamed a 50-byte seed file back byte for byte.
     Uploads carry `X-Atlassian-Token: no-check` or Server answers 403
-    (`internal/jira/write.go:614`).
+    (`internal/jira/write.go:567`).
 
 [^120]: The changelog arrives through the v2 `expand` list and feeds the same
     derivations. Measured: an issue moved To Do → In Progress → Done → To Do
@@ -631,7 +632,7 @@ Markers:
     GDK-1663).
 
 [^127]: `gadak create` through the per-project createmeta route
-    (`internal/jira/write.go:445`, GDK-1636); the description goes out as
+    (`internal/jira/write.go:443`, GDK-1636); the description goes out as
     wiki markup and comes back byte for byte (`internal/origin/body.go:29`,
     GDK-1637). An Epic needs Epic Name (`gh-epic-label`) or Server answers
     400 — the lab seed sets it. Measured: a Bug with priority, label and a
@@ -649,7 +650,7 @@ Markers:
     passed through unchanged — the same as Cloud; a screen carrying one was
     not configured on the lab.
 
-[^130]: Server's assignee body is `{"name": …}` (`internal/jira/write.go:304`,
+[^130]: Server's assignee body is `{"name": …}` (`internal/jira/write.go:302`,
     GDK-1638); `gadak assign KEY dana` and `assign KEY -` measured, the row
     reading the username as `assignee_id`.
 
@@ -779,7 +780,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     mirrored row's source, never a fallback (`cmd/gadak/attach_get.go:148`).
 
 [^113]: Same multipart route as Jira ([^79]), streamed end to end: the CLI
-    builds the multipart body through a pipe (`internal/jira/write.go:582`)
+    builds the multipart body through a pipe (`internal/atlhttp/filepart.go:22`)
     and the origin writes it straight to a content-addressed file
     (`issuetap` `internal/store/store.go` `AddAttachmentStream`). The cap is
     settings, not a constant — `gadak config set attachmentMaxMB`, default
@@ -789,7 +790,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     reported as success.
 
 [^114]: `PUT` / `DELETE /rest/api/3/issue/{key}/comment/{id}`
-    (`internal/jira/write.go:283`, `:291`); an edit sends what a post sends,
+    (`internal/jira/write.go:281`, `:291`); an edit sends what a post sends,
     so a Jira Server origin's edit carries the wiki-markup string the post
     path already sends (`internal/origin/body.go:28`). The CLI verb is
     `gadak comment edit|rm` (`cmd/gadak/agent_write.go:423`), and an edited body
@@ -840,7 +841,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     `GET /wiki/rest/api/content/{pageId}/child/attachment`,
     `start`-paged 100 rows at a time — and mirrored into the same
     attachments table an issue's ride, keyed apart by `item_id`
-    (`internal/confluence/client.go:562`, `internal/sync/confluence.go:1544`,
+    (`internal/confluence/client.go:583`, `internal/sync/confluence.go:1544`,
     `internal/store/write.go:859`). The page detail carries them in the same
     wire shape the issue detail does (`internal/server/read.go:927`), and the
     bytes stream from `content/{attId}/download` through `origin.Wiki` on the
@@ -853,6 +854,13 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     live) with the cached set and re-fetches the page when they differ; a
     listing truncated at the expansion's limit is left uncompared
     (`internal/sync/confluence.go:768`).
+
+[^159]: `POST /wiki/rest/api/content/{pageId}/child/attachment`, one file per
+    request (`cmd/gadak/page_attach.go:27`,
+    `internal/confluence/client.go:719`), then the page is
+    re-read. A filename the page already carries is the site's 400, passed
+    through rather than turned into a new version. Covered against a stand-in
+    server, not yet a live site.
 
 [^148]: The built-in wiki serves the page surface (footnote 46) but not this
     one: `child/attachment` and `content/{id}/download` fall to

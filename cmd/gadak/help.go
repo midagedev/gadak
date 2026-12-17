@@ -741,10 +741,11 @@ var helps = map[string]cmdHelp{
 		seeAlso: []string{"gadak create", "gadak attach", "gadak comment", "gadak issue"},
 	},
 	"page": {
-		summary: "wiki pages — read from the mirror (get, list; no network), write through the origin (create, edit, comment; Confluence, or gadak's own wiki)",
+		summary: "wiki pages — read from the mirror (get, list; no network), write through the origin (create, edit, comment; Confluence, or gadak's own wiki; attach is Confluence only)",
 		usage: "gadak [--workspace <name>] page get <ID> [--json|--storage]\n" +
 			"| page list [--space K] [--limit N] [--json|--csv|--no-header]\n" +
 			"| page create|edit|comment [<ID>]\n" +
+			"| page attach <ID> <file>... [--json]\n" +
 			"[--space K] [--title T] [-m <text|->] [--adf-file F] [--storage-file F]\n" +
 			"[--parent ID] [--version N] [--force] [--json]",
 		options: []helpOption{
@@ -768,6 +769,7 @@ var helps = map[string]cmdHelp{
 			"gadak page edit 12345 --append -m \"follow-up paragraph, keeps the rest\"",
 			"gadak page edit 12345 --adf-file body.adf.json",
 			"gadak page comment 12345 -m \"question on the retention section\"",
+			"gadak page attach 12345 chart.png results.csv",
 		},
 		seeAlso: []string{"gadak search", "gadak open"},
 	},

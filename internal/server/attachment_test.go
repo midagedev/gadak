@@ -950,7 +950,7 @@ func TestPageArtifactRouteServesFromCacheAndRefusesNonHTML(t *testing.T) {
 
 // GDK-1897's measured premise: an .html upload through the real upload
 // handler on a built-in origin. The origin's own upload declares the part's
-// Content-Type from the filename (attachmentPartHeader, GDK-1617), and
+// Content-Type from the filename (atlhttp.FilePart, GDK-1617), and
 // issuetap keeps what it is told — so the mirror row the re-read writes
 // must name text/html, or every artifact uploaded to a built-in workspace
 // would 404 on the route that exists for it. Measured 2026-09-15: the row

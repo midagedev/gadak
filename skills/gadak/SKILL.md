@@ -817,6 +817,7 @@ gadak page get <ID> --json
 gadak page create --space LOC --title "Retention notes" -m "first draft"
 gadak page edit <ID> --title "Renamed"
 gadak page comment <ID> -m "a question"
+gadak page attach <ID> chart.png results.csv     # Confluence only; a name the page already carries is refused by the site
 ```
 
 To edit a rich page without losing its formatting (panels, layouts, embeds —

@@ -36,8 +36,10 @@ func cmdPage(args []string) error {
 		return cmdPageEdit(args[1:])
 	case "comment":
 		return cmdPageComment(args[1:])
+	case "attach":
+		return cmdPageAttach(args[1:])
 	default:
-		return fmt.Errorf("page: unknown subcommand %q (try `gadak page get|list|create|edit|comment`)", args[0])
+		return fmt.Errorf("page: unknown subcommand %q (try `gadak page get|list|create|edit|comment|attach`)", args[0])
 	}
 }
 

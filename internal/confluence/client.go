@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -711,6 +712,44 @@ func (c *Client) AddPageComment(ctx context.Context, pageID, adf string) (Commen
 	return created, nil
 }
 
+// UploadAttachment adds one new file to a page (GDK-2065). A name the page
+// already carries is Confluence's 400, passed through: replacing a file people
+// may be linking to is not what "attach" says. Not retried, because the body
+// is a stream.
+func (c *Client) UploadAttachment(ctx context.Context, pageID, filename string, file io.Reader) ([]Attachment, error) {
+	body, contentType := atlhttp.FilePart(filename, file)
+	defer body.Close()
+	p := fmt.Sprintf("%s/content/%s/child/attachment", apiPath, url.PathEscape(pageID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+p, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", c.auth)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", contentType)
+	// Atlassian's cross-site check refuses an upload without it.
+	req.Header.Set("X-Atlassian-Token", "no-check")
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("POST %s: %w", p, err)
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	if err != nil {
+		return nil, fmt.Errorf("POST %s: %w", p, err)
+	}
+	if res.StatusCode >= 300 {
+		return nil, statusError(http.MethodPost, p, res.StatusCode, data)
+	}
+	var out struct {
+		Results []Attachment `json:"results"`
+	}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil, fmt.Errorf("POST %s: %w", p, err)
+	}
+	return out.Results, nil
+}
+
 // Raw sends a request and returns the HTTP status and response body without
 // JSON decoding. Path is relative to the wiki origin (e.g. /rest/api/… or
 // /api/v2/… — not the /wiki prefix). Absolute URLs are rejected. mutating
@@ -739,22 +778,21 @@ func (c *Client) RawWithHeaders(ctx context.Context, method, path string, body [
 }
 
 // call is the JSON envelope over atlhttp.Call; the only Confluence-specific
-// half is how a non-2xx status maps to an error (404 → ErrNotFound with the
-// body snippet; anything else → APIError, the status line when the body is
-// empty).
+// half is statusError.
 func (c *Client) call(ctx context.Context, method, path string, body, out any, mutating bool) error {
 	return atlhttp.Call(ctx, c.transport(), method, path, body, out, mutating,
-		func(status int, data []byte) error {
-			statusLine := fmt.Sprintf("%d %s", status, http.StatusText(status))
-			switch {
-			case status == http.StatusNotFound:
-				return fmt.Errorf("%s %s: %w: %s", method, path, ErrNotFound, atlhttp.Snippet(data))
-			default:
-				body := atlhttp.Snippet(data)
-				if body == "" {
-					body = statusLine
-				}
-				return fmt.Errorf("%s %s: %w", method, path, &APIError{Status: status, Body: body})
-			}
-		})
+		func(status int, data []byte) error { return statusError(method, path, status, data) })
+}
+
+// statusError maps a non-2xx answer: 404 is ErrNotFound with the body snippet,
+// anything else an APIError, carrying the status line when the body is empty.
+func statusError(method, path string, status int, data []byte) error {
+	body := atlhttp.Snippet(data)
+	if status == http.StatusNotFound {
+		return fmt.Errorf("%s %s: %w: %s", method, path, ErrNotFound, body)
+	}
+	if body == "" {
+		body = fmt.Sprintf("%d %s", status, http.StatusText(status))
+	}
+	return fmt.Errorf("%s %s: %w", method, path, &APIError{Status: status, Body: body})
 }

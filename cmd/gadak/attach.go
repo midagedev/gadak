@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/midagedev/gadak/internal/fields"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,13 +64,16 @@ func cmdAttach(args []string) error {
 	if len(pos) < 2 {
 		return usageError("attach", attachUsage)
 	}
+	if isPageID(pos[0]) {
+		return fmt.Errorf("attach: %s is a wiki page id, not an issue key — use `gadak page attach %s <file>...`", pos[0], pos[0])
+	}
 	key := fields.CanonicalKey(pos[0])
 	paths := pos[1:]
 	if err := validateAttachPaths(paths); err != nil {
 		return err
 	}
 	return withKeyWriteSession(key, func(ctx context.Context, cfg *config.Config, db *store.DB, c origin.Writer, src string) error {
-		attached, err := uploadAttachPaths(ctx, c, key, paths)
+		attached, err := uploadAttachPaths(paths, issueUpload(ctx, c, key))
 		if err != nil {
 			return err
 		}
@@ -105,10 +109,20 @@ func validateAttachPaths(paths []string) error {
 	return fmt.Errorf("cannot attach: %s", strings.Join(errs, "; "))
 }
 
-// uploadAttachPaths sends each file through Client.Upload in order. Upload
-// itself buffers the bytes (see the ponytail on jira.Client.Upload); this
-// helper opens the path and does not ReadAll first.
-func uploadAttachPaths(ctx context.Context, c origin.Writer, key string, paths []string) ([]attachedFile, error) {
+func issueUpload(ctx context.Context, c origin.Writer, key string) func(string, io.Reader) ([]attachedFile, error) {
+	return func(name string, file io.Reader) ([]attachedFile, error) {
+		atts, err := c.Upload(ctx, key, name, file)
+		out := make([]attachedFile, 0, len(atts))
+		for _, a := range atts {
+			out = append(out, attachedFile{ID: a.ID, Filename: a.Filename})
+		}
+		return out, err
+	}
+}
+
+// uploadAttachPaths sends each file through upload in order, streaming it from
+// the open path. An issue and a wiki page differ only in that function.
+func uploadAttachPaths(paths []string, upload func(name string, file io.Reader) ([]attachedFile, error)) ([]attachedFile, error) {
 	attached := make([]attachedFile, 0, len(paths))
 	landed := make([]string, 0, len(paths))
 	for i, path := range paths {
@@ -118,7 +132,7 @@ func uploadAttachPaths(ctx context.Context, c origin.Writer, key string, paths [
 				landed: landed, failed: path, remaining: append([]string{}, paths[i+1:]...), err: err,
 			}
 		}
-		atts, err := c.Upload(ctx, key, filepath.Base(path), file)
+		atts, err := upload(filepath.Base(path), file)
 		_ = file.Close()
 		if err != nil {
 			return attached, &attachPartialError{
