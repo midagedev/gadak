@@ -41,7 +41,7 @@ func TestScrubCoversSecretscanPatterns(t *testing.T) {
 			t.Errorf("fixture for %q does not match its own pattern — fix the fixture, not the pattern", p.Name)
 			continue
 		}
-		got := string(scrub([]byte("prose " + fixture + " prose")))
+		got := string(Scrub([]byte("prose " + fixture + " prose")))
 		if strings.Contains(got, fixture) {
 			t.Errorf("scrub left the %q fixture intact: %q", p.Name, got)
 		}
@@ -74,7 +74,7 @@ func TestScrubCoversSecretscanPatterns(t *testing.T) {
 func TestScrubBearerKeepsHeaderShape(t *testing.T) {
 	in := "Authorization: Bearer " + strings.Repeat("t", 20)
 	want := "Authorization: Bearer <redacted>"
-	if got := string(scrub([]byte(in))); got != want {
-		t.Fatalf("scrub(bearer with header) = %q, want %q", got, want)
+	if got := string(Scrub([]byte(in))); got != want {
+		t.Fatalf("Scrub(bearer with header) = %q, want %q", got, want)
 	}
 }

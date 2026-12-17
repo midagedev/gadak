@@ -11,8 +11,9 @@ independent outside conversations genuinely do not fit an issue.
 
 1. **Paste `gadak doctor` output.** Run `gadak doctor` (or
    `gadak --workspace <name> doctor`) and attach the full text. It is safe to put
-   on a public tracker: counts and versions only — no API tokens, site
-   hostnames, emails, project keys, custom-field names, or raw error strings.
+   on a public tracker: counts, versions and your Jira's host name — no API
+   tokens, emails, issue keys or issue text. If a maintainer asks for the log,
+   `gadak doctor --bundle` writes both to one file; read it before attaching.
 2. gadak commit or version (`gadak version`)
 3. OS and architecture
 4. the command you ran, plus expected and actual behavior

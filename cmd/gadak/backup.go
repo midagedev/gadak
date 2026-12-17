@@ -102,12 +102,16 @@ func cmdBackup(args []string) error {
 // timestamped file inside it; anything else is the file itself. Absolute,
 // because the path is the command's whole stdout and scripts consume it.
 func backupTarget(to string) (string, error) {
+	return stampedTarget(to, "issuetap-"+workspaceJSONName(), "tar", time.Now())
+}
+
+// stampedTarget is the same rule for any command that writes one archive.
+func stampedTarget(to, name, ext string, now time.Time) (string, error) {
 	if to == "" {
 		to = "."
 	}
 	if st, err := os.Stat(to); err == nil && st.IsDir() {
-		name := fmt.Sprintf("issuetap-%s-%s.tar", workspaceJSONName(), time.Now().UTC().Format("20060102T150405Z"))
-		to = filepath.Join(to, name)
+		to = filepath.Join(to, fmt.Sprintf("%s-%s.%s", name, now.UTC().Format("20060102T150405Z"), ext))
 	}
 	return filepath.Abs(to)
 }

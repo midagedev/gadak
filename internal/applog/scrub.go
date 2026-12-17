@@ -32,7 +32,7 @@ var (
 // fetching the table per call would put a slice traversal on every line.
 var secretPatterns = secretscan.Patterns()
 
-func scrub(p []byte) []byte {
+func Scrub(p []byte) []byte {
 	s := string(p)
 	s = bearerRe.ReplaceAllString(s, "${1}<redacted>")
 	for _, pat := range secretPatterns {

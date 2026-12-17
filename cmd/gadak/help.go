@@ -243,10 +243,11 @@ var helps = map[string]cmdHelp{
 	},
 	"doctor": {
 		summary: "print redacted diagnostics safe to paste into a bug report",
-		usage:   "gadak [--workspace <name>] doctor [--json]",
+		usage:   "gadak [--workspace <name>] doctor [--json]\n  gadak doctor --bundle [<dir|file>]",
 		examples: []string{
 			"gadak doctor",
 			"gadak doctor --json",
+			"gadak doctor --bundle",
 			"gadak --workspace demo doctor",
 		},
 		seeAlso: []string{"gadak status", "gadak version"},

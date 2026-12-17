@@ -471,10 +471,36 @@ type doctorAPIUsage struct {
 func cmdDoctor(args []string) error {
 	fs := newFlagSet("doctor")
 	asJSON := fs.Bool("json", false, "emit the same document as JSON")
-	if err := fs.Parse(args); err != nil {
+	bundle := fs.Bool("bundle", false, "write the diagnostics and the log to one file to attach to a report; takes an optional directory or file path")
+	if wantsHelp(args) {
+		fmt.Fprint(os.Stdout, formatHelp("doctor", fs))
+		return nil
+	}
+	pos, err := parseAround(fs, args)
+	if err != nil {
 		return err
 	}
+	if len(pos) > 1 || (len(pos) == 1 && !*bundle) || (*bundle && *asJSON) {
+		return usageError("doctor", "usage: gadak doctor [--json] | gadak doctor --bundle [<dir|file>]")
+	}
 	rep := collectDoctor()
+	if *bundle {
+		to := ""
+		if len(pos) == 1 {
+			to = pos[0]
+		}
+		now := time.Now()
+		dst, err := stampedTarget(to, "gadak-doctor", "tar.gz", now)
+		if err != nil {
+			return err
+		}
+		if err := writeDoctorBundle(dst, rep, now); err != nil {
+			return fmt.Errorf("doctor bundle %s: %w", tildeHome(dst), err)
+		}
+		fmt.Fprintln(os.Stderr, "nothing was sent. Host, workspace and project names are still in it: read it before attaching it to a public issue")
+		_, err = fmt.Fprintln(os.Stdout, dst)
+		return err
+	}
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -1538,6 +1564,10 @@ func collectLogs() doctorLogs {
 		out.Recent = lines
 	} else {
 		out.Recent = errorishLogLines(applog.Recent(500), 10)
+	}
+	home, _ := os.UserHomeDir()
+	for i, l := range out.Recent {
+		out.Recent[i] = maskForReport(l, home)
 	}
 	return out
 }

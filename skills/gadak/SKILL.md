@@ -1214,7 +1214,9 @@ You cannot see the window, so a path is your whole diagnostic surface. In
 order:
 
 - `gadak doctor` — a redacted summary of this install. Safe to paste into a
-  report; it never contains a credential.
+  report; it never contains a credential. `gadak doctor --bundle` writes it
+  with the masked log to one file and prints the path; it sends nothing, and
+  host and project names stay in it, so let the user read it before posting.
 - `~/.gadak/logs/gadak.log` — the log file. It is local, never uploaded, and
   token values are stripped before anything is written; read the tail of it.
   `gadak doctor` prints the real path, which is what to trust if the home was

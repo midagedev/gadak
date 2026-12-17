@@ -449,6 +449,11 @@ running — symlink resolved — and the kind of signature on it, so a locally
 built binary that overwrote the installed app says so instead of wearing the
 release's version.
 
+For a report that needs the log too, `gadak doctor --bundle` writes both to one
+file and prints its path. Nothing is sent. Tokens, email addresses, issue keys
+and your home directory are masked; host, workspace and project names are not,
+so read it before attaching it somewhere public.
+
 ## Run it in a container
 
 ```bash

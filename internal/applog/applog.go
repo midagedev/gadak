@@ -116,7 +116,7 @@ func (st *state) Write(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
-	cleaned := scrub(p)
+	cleaned := Scrub(p)
 	stateMu.Lock()
 	st.feedRingLocked(cleaned)
 	if st.file != nil {
@@ -220,7 +220,7 @@ func Tail(dir string, n int) []string {
 			buf = buf[i+1:]
 		}
 	}
-	all := bytes.Split(bytes.TrimRight(scrub(buf), "\n"), []byte{'\n'})
+	all := bytes.Split(bytes.TrimRight(Scrub(buf), "\n"), []byte{'\n'})
 	if len(all) > n {
 		all = all[len(all)-n:]
 	}
