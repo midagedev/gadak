@@ -323,22 +323,31 @@ func VerifyPaired(ctx context.Context, endpoint, token string) (jira.User, error
 	return c.Myself(ctx)
 }
 
-// Describe answers doctor: which kind of workspace, and where the origin is.
-// Connected reports "jira" — "jira+linear" when the Linear source is on
-// (no hostname or key either way; doctor is safe to paste).
-// Built-in reports the persist path.
+// Describe answers doctor and the MCP status tool: which kind of workspace,
+// and where the origin is. An origin in this process reports its persist path.
+// Any other is named by OriginType, never by a hostname, an endpoint or a key
+// (doctor is safe to paste): "jira", "jira-server", "linear", "paired gadak
+// serve", and "+linear" behind a Jira site that carries the Linear source too.
+// "kind" alone cannot tell these apart — it says connected for all of them.
 func Describe(cfg *config.Config) (kind, origin string) {
-	if cfg == nil || !cfg.HasBuiltInOrigin() {
-		if cfg != nil && cfg.Linear != nil {
-			return config.KindConnected, "jira+linear"
+	if cfg == nil {
+		return config.KindConnected, config.OriginJira
+	}
+	if cfg.HasInProcessTracker() {
+		dir, err := profileDir(cfg)
+		if err != nil {
+			return config.KindStandalone, PersistRel
 		}
-		return config.KindConnected, "jira"
+		return config.KindStandalone, PersistPath(dir)
 	}
-	dir, err := profileDir(cfg)
-	if err != nil {
-		return config.KindStandalone, PersistRel
+	switch typ := cfg.OriginType(); {
+	case typ == config.OriginGadak:
+		return config.KindConnected, "paired gadak serve"
+	case typ != config.OriginLinear && cfg.Linear != nil:
+		return config.KindConnected, typ + "+linear"
+	default:
+		return config.KindConnected, typ
 	}
-	return config.KindStandalone, PersistPath(dir)
 }
 
 type session struct {
