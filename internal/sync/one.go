@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/confluence"
@@ -57,26 +58,19 @@ func SyncIssue(ctx context.Context, cfg *config.Config, db *store.DB, key string
 	if err := db.UpsertSource(ctx, store.Source{ID: SourceID, Kind: KindJira, BaseURL: c.BaseURL()}); err != nil {
 		return err
 	}
-	// ponytail: three metadata calls per write. They are what keeps
-	// reopen_count, priority_rank and open_blockers identical to a scheduled
-	// sync's; give them a TTL cache if writes ever get chatty enough to
-	// matter. The link-type catalog is deliberately not a fourth: the paged
-	// sync pass refreshes link_types once per run, open_blockers resolves
-	// through the cached rows (with the documented 'Blocks' fallback), and a
+	// Three catalog reads per write. They are what keeps reopen_count,
+	// priority_rank and open_blockers identical to a scheduled sync's. The
+	// link-type catalog is deliberately not a fourth: the paged sync pass
+	// refreshes link_types once per run, open_blockers resolves through the
+	// cached rows (with the documented 'Blocks' fallback), and a
 	// write-through's POST already knows the link type it just resolved.
-	cats, err := c.Statuses(ctx)
-	if err != nil {
-		return err
-	}
-	prios, err := c.Priorities(ctx)
-	if err != nil {
-		return err
-	}
-
 	if opts.sprintField == nil {
 		opts.sprintField = &sprintFieldCache{}
 	}
-	agile := opts.sprintField.resolve(ctx, c, opts)
+	cats, prios, agile, err := issueCatalogs(ctx, c, opts)
+	if err != nil {
+		return err
+	}
 	fieldIDs := appendSprintField(fieldList(cfg, false), agile)
 	found := false
 	upsert := func(issues []jira.Issue) error {
@@ -126,6 +120,32 @@ func SyncIssue(ctx context.Context, cfg *config.Config, db *store.DB, key string
 	}
 	opts.logf("sync: tombstone %s (%d rows)", key, n)
 	return fmt.Errorf("%s: %w", key, ErrNotFound)
+}
+
+// issueCatalogs reads the status, priority and field catalogs side by side:
+// none depends on another, and a person is waiting for the write they just
+// made. In a row they were three of the four round trips behind every write
+// (GDK-937).
+func issueCatalogs(ctx context.Context, c *jira.Client, opts Options) (cats map[string]string, prios []string, agile agileFields, err error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		var err error
+		if cats, err = c.Statuses(ctx); err != nil {
+			cancel(err)
+		}
+	})
+	wg.Go(func() {
+		var err error
+		if prios, err = c.Priorities(ctx); err != nil {
+			cancel(err)
+		}
+	})
+	wg.Go(func() { agile = opts.sprintField.resolve(ctx, c, opts) })
+	wg.Wait()
+	// The first failure, not the "context canceled" it caused in the others.
+	return cats, prios, agile, context.Cause(ctx)
 }
 
 // SyncPage re-reads one Confluence page and writes it to the mirror. Used when
