@@ -34,6 +34,10 @@ make phone
 test -f dist/phone/index.html
 require_clean "the bundle builds left tracked files changed:"
 
-goreleaser release --snapshot --clean --skip=publish
+# The tap's deploy key is a release-workflow secret. The formula's template
+# reads it before --skip=publish has a say, so stand in a value that is
+# never sent anywhere.
+TAP_DEPLOY_KEY="${TAP_DEPLOY_KEY:-dry-run-not-sent}" \
+  goreleaser release --snapshot --clean --skip=publish
 require_clean "GoReleaser's own hooks left tracked files changed:"
 echo "release-dryrun: ok — $(git describe --tags --always)"
