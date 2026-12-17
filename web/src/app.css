@@ -807,8 +807,8 @@
     set the grid resolves to exactly the pre-GDK-769 declaration — 1360px cap
     here, 1fr docked, the browse clamp under the pane — and no default paint
     moves. A pin (`gadak config set ui.tokens.layout.list 520px`, which lands
-    as a :root rule from user-tokens.ts) replaces the max at every one of
-    them, so the column is that wide whichever companion is open. The floor
+    as a :root rule from user-tokens.ts) replaces the max at every one
+    with a companion open, so the column is that wide in each. The floor
     stays --layout-list-min in the docked tracks: minmax() raises a max that
     fell below its own min, so a too-small pin degrades to the floor instead
     of clipping rows. A px value is deliberately never written here — CSS

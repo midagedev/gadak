@@ -72,7 +72,7 @@
   import { t } from './lib/i18n'
   import { bindPaletteOpener, bindShortcutsOpener } from './lib/unified-search'
   import { hasListSeam, isOverlayModal, layoutTokenStyle } from './lib/viewport-regime'
-  import { viewport } from './lib/viewport-regime.svelte'
+  import { browseDock, viewport } from './lib/viewport-regime.svelte'
   import { terminalChrome } from './lib/terminal/pane.svelte'
 
   const LAST_VIEW_KEY = STORAGE_KEYS.lastView
@@ -494,7 +494,9 @@
    * the module's own subscription rather than per-component copies.
    */
   const overlayModal = $derived(isOverlayModal(viewport.regime, panelOpen))
-  const listSeam = $derived(hasListSeam(viewport.regime, panelOpen, browse.paneOpen))
+  const listSeam = $derived(
+    hasListSeam(viewport.regime, panelOpen, browse.paneOpen, browseDock.current),
+  )
 
   /*
    * The sidebar is the one frame the detail-panel overlay cannot make inert

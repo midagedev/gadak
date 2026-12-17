@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
 import { blankBlockComments } from './source-scan'
 import {
+  BROWSE_DOCKED_MIN_PX,
   LAYOUT_DETAIL_MIN_PX,
   LAYOUT_LIST_MIN_PX,
   LAYOUT_SIDEBAR_PX,
@@ -228,7 +229,8 @@ test('converted declarations resolve to the exact pre-conversion geometry', () =
     expect(decl, `${selector} must declare ${prop}`).toBeTruthy()
     return (decl?.[1] ?? '').trim().replace(/\s+/g, ' ')
   }
-  const wide1600 = mediaBody('@media (min-width: 1600px)').body
+  const wide1600 = mediaBody(`@media (min-width: ${BROWSE_DOCKED_MIN_PX}px)`).body
+  expect(declOf(wide1600, '.browse-pane', 'grid-column'), 'the pane docks at this step').toBe('3')
 
   expect(resolve(declOf(CSS_CODE, '.issue-layout', 'grid-template-columns'))).toBe(
     '272px minmax(0, max(1360px, 1360px)) minmax(0, 1fr)',
@@ -265,6 +267,12 @@ test('converted declarations resolve to the exact pre-conversion geometry', () =
   expect(resolve(declOf(CSS_CODE, '.issue-layout', 'grid-template-columns'), pinned)).toBe(
     '272px minmax(0, max(1360px, 520px)) minmax(0, 1fr)',
   )
+  expect(
+    resolve(declOf(CSS_CODE, '.issue-layout', 'grid-template-columns'), {
+      ...pinned,
+      '--layout-list': '1500px',
+    }),
+  ).toBe('272px minmax(0, max(1360px, 1500px)) minmax(0, 1fr)')
   /*
    * GDK-2047: the two tracks that sit BESIDE a pinned list. Both used to be
    * inflexible, which is the defect in one line — --layout-list replaces the

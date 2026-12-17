@@ -11,6 +11,7 @@ import {
   VIEWPORT_DOCKED_MIN_PX,
   applyLayoutDimOverrides,
   effectiveLayout,
+  hasListSeam,
   layoutTokenStyle,
   readNarrowViewport,
   subscribeViewportNarrow,
@@ -26,6 +27,22 @@ describe('viewport docked floor (GDK-766)', () => {
       VIEWPORT_DOCKED_MIN_PX,
     )
     expect(VIEWPORT_DOCKED_MIN_PX).toBe(1100)
+  })
+})
+
+describe('the list seam exists only beside a docked column', () => {
+  test.each([
+    // regime, panelOpen, browseOpen, browseDocked, seam
+    ['docked', false, false, true, false],
+    ['docked', true, false, false, true],
+    ['docked', false, true, true, true],
+    ['docked', false, true, false, false],
+    // The floating pane covers the detail's seam too.
+    ['docked', true, true, false, false],
+    ['docked', true, true, true, true],
+    ['overlay', true, true, true, false],
+  ] as const)('%s, panel %s, browser %s (docked %s) → %s', (regime, panel, open, docked, seam) => {
+    expect(hasListSeam(regime, panel, open, docked)).toBe(seam)
   })
 })
 
