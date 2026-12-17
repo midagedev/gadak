@@ -89,6 +89,11 @@ jobs:
       - name: Go tests
         run: bash tools/sourcelint.sh
 
+      # GDK-1820: every enum value the MCP tool schemas publish has a Go
+      # source outside internal/mcp that emits it.
+      - name: MCP tool enums
+        run: bash tools/mcp-tool-enums.sh
+
       # Two shell gates that close defect classes rather than lines
       # (GDK-1670, GDK-1747): every e2e assertion whose expected value is
       # age-shaped must declare whether it is stubbed or a fixture constant,

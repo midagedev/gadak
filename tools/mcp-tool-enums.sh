@@ -7,17 +7,16 @@
 # nothing verifies (CLAUDE.md). A description that teaches a value the server
 # does not emit passes go build, go vet, sourcelint, doc-checks and every e2e —
 # and the only reader is a shell-less agent, who has no way to discover it was
-# lied to. internal/mcp/tools_uitokens_test.go is what actually enforces this
-# for the ui.tokens pair; THIS SCRIPT DOES NOT ENFORCE ANYTHING. It is the
-# standing aid that answers "what is the surface saying right now" in one
-# command, including for tools a future round adds.
+# lied to. A value found nowhere in the Go source outside internal/mcp, whose
+# schemas are the claim being checked, is exit 1 (GDK-1820); CI runs this
+# beside the Go tests.
 #
 # It prints, per tool, the argument names (required ones starred) and whether
 # the schema refuses extras, then every enum value with the Go file that emits
 # it — the whole published vocabulary of the surface in one command.
 #
 # Usage: bash tools/mcp-tool-enums.sh
-# Exit 0 always: it prints evidence for a human and makes no judgment.
+# Exit 1 when a published value has no emitter, or when no tool was listed.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -37,13 +36,15 @@ with open(listfile) as fh:
     doc = json.load(fh)
 tools = doc.get("result", {}).get("tools", [])
 print(f"{len(tools)} tools on the MCP surface\n")
+missing = []
 
 def emitted(value):
     """Does the Go source contain this literal outside the test files?"""
     r = subprocess.run(
         ["grep", "-rl", "--include=*.go", f'"{value}"', f"{root}/internal", f"{root}/cmd"],
         capture_output=True, text=True)
-    files = [f for f in r.stdout.split() if not f.endswith("_test.go")]
+    files = [f for f in r.stdout.split()
+             if not f.endswith("_test.go") and "/internal/mcp/" not in f]
     return files
 
 for t in tools:
@@ -62,10 +63,17 @@ for t in tools:
         found = True
         for v in enum:
             files = emitted(v)
+            if not files:
+                missing.append(f"{t['name']} {arg}={v!r}")
             where = files[0].replace(root + "/", "") if files else "NOT FOUND IN GO SOURCE"
             extra = f" (+{len(files)-1} more)" if len(files) > 1 else ""
             print(f"   {arg}.enum {v!r:<14} ← {where}{extra}")
     if not found:
         print("   (no enums in this tool's schema)")
     print()
+
+if not tools:
+    sys.exit("mcp-tool-enums: tools/list returned no tools")
+if missing:
+    sys.exit("mcp-tool-enums: no Go source emits: " + "; ".join(missing))
 PY
