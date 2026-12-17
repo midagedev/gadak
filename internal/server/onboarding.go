@@ -85,6 +85,9 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, err)
 		return
 	}
+	if in.Server {
+		site = originbind.SettleServerBase(r.Context(), site)
+	}
 	if err := originbind.RefuseSiteRebind(s.config(), site); err != nil {
 		var bound *originbind.SiteBoundError
 		if errors.As(err, &bound) {
@@ -125,7 +128,7 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	next := *s.config()
 	next.Site, next.Email, next.Token = site, email, token
 	next.TokenOwner, next.TokenVerifiedAt = me.DisplayName, store.Now()
-	next.AccountID = me.AccountID
+	next.AccountID = me.ID()
 	originbind.ClearBuiltIn(&next)
 	if in.Server {
 		next.Kind = config.OriginJiraServer

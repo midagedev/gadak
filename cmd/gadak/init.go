@@ -329,6 +329,9 @@ func cmdInit(args []string) error {
 	site, email, token := creds.site, creds.email, creds.token
 	projects := creds.projects
 
+	if *serverFlag || cfg.OriginType() == config.OriginJiraServer {
+		site = originbind.SettleServerBase(context.Background(), site)
+	}
 	if err := originbind.RefuseSiteRebind(cfg, site); err != nil {
 		return err
 	}
@@ -414,7 +417,7 @@ func cmdInit(args []string) error {
 		}
 		fmt.Fprintf(os.Stderr, "warning: credential check failed (%v); saved without account_id — re-run init when the site is reachable\n", err)
 	} else {
-		cfg.ApplyVerifiedIdentity(me.AccountID, me.DisplayName, store.Now())
+		cfg.ApplyVerifiedIdentity(me.ID(), me.DisplayName, store.Now())
 		name = me.DisplayName
 	}
 	userExpires := *tokenExpires

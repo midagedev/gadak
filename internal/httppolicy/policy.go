@@ -13,6 +13,8 @@ package httppolicy
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -102,4 +104,31 @@ func Snippet(b []byte) string {
 		return s[:400] + "…"
 	}
 	return s
+}
+
+// UploadTimeout bounds a request that carries a file. DefaultTimeout covers
+// sending the body too, so a large file on a slow link ran out of it.
+const UploadTimeout = 30 * time.Minute
+
+// UploadClient is hc with room for the body; everything else is hc's own.
+func UploadClient(hc *http.Client) *http.Client {
+	c := *hc
+	if c.Timeout > 0 {
+		c.Timeout = UploadTimeout
+	}
+	return &c
+}
+
+// KeepMethod is the origin clients' CheckRedirect. net/http follows a 301 or
+// 302 by turning a POST into a GET without its body, so behind an http://
+// address that redirects to https:// a write would answer 200 and write
+// nothing. The refusal names the address that works.
+func KeepMethod(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if req.Method != via[0].Method {
+		return fmt.Errorf("the site redirects to %s://%s and a %s does not survive a redirect — use that address as the site", req.URL.Scheme, req.URL.Host, via[0].Method)
+	}
+	return nil
 }

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -119,5 +120,28 @@ func TestConnectNamesTheOtherDeployment(t *testing.T) {
 		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"`+tc.code+`"`) {
 			t.Errorf("%s: %d %s, want 409 %s", tc.deployment, rec.Code, rec.Body.String(), tc.code)
 		}
+	}
+}
+
+// With no email the account id is who you are. An empty string read as nobody,
+// and My Issues asked a connected workspace for a credential.
+func TestMeOnSelfHostedJiraIsTheAccount(t *testing.T) {
+	_, h, _ := onboarding(t)
+	dc := newServerJira(t, "pat-1")
+	if rec := send(t, h, http.MethodPut, apiBase+"onboarding/connect/",
+		`{"site":"`+dc.URL+`/jira","server":true,"api_token":"pat-1"}`); rec.Code != http.StatusOK {
+		t.Fatalf("connect: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := send(t, h, http.MethodGet, "/api/v1/auth/me/", "")
+	var me struct {
+		Email     *string `json:"email"`
+		AccountID *string `json:"account_id"`
+		Name      string  `json:"name"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
+		t.Fatal(err)
+	}
+	if me.Email != nil || me.AccountID == nil || *me.AccountID == "" || me.Name != "Dana Whitfield" {
+		t.Errorf("auth/me = %s", rec.Body.String())
 	}
 }

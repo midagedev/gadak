@@ -101,3 +101,23 @@ describe('GDK-1066 feed load failure is recorded, not disguised as empty', () =>
     expect(me.feedLoaded).toBe(true)
   })
 })
+
+describe('a self-hosted Jira has no email', () => {
+  test('the account id alone identifies, and losing it clears', async () => {
+    me.email = null
+    expect(me.identified).toBe(false)
+    const answer = (doc: unknown) =>
+      vi.stubGlobal('fetch', async () => new Response(JSON.stringify(doc), { status: 200 }))
+    api.getFeed.mockResolvedValue({ items: [], unread_counts: { ...COUNTS } })
+
+    answer({ email: null, account_id: 'JIRAUSER10000', name: 'Dana Whitfield' })
+    await me.refreshIdentity()
+    expect([me.identified, me.email, me.name]).toEqual([true, null, 'Dana Whitfield'])
+    // The personal feed loads for this reader too.
+    expect(api.getFeed).toHaveBeenCalled()
+
+    answer({ email: null })
+    await me.refreshIdentity()
+    expect(me.identified).toBe(false)
+  })
+})

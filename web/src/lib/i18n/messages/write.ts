@@ -717,6 +717,11 @@ export const write = {
     ko: '선택. 적어 두면 토큰이 만료되기 전에 알려 줍니다.',
     ja: '任意です。入力しておくと、トークンが切れる前にお知らせします。',
   },
+  'onboarding.serverHttp': {
+    en: 'Over http:// the token travels unencrypted. Use https:// if the server has it.',
+    ko: 'http:// 주소로는 토큰이 암호화되지 않고 전송됩니다. 서버가 지원하면 https://를 쓰세요.',
+    ja: 'http://ではトークンが暗号化されずに送信されます。サーバーが対応していればhttps://を使ってください。',
+  },
   'onboarding.errServerSite': {
     en: 'Enter the address you open Jira at, for example https://jira.example.com',
     ko: 'Jira를 열 때 쓰는 주소를 입력하세요. 예: https://jira.example.com',

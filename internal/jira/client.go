@@ -118,7 +118,7 @@ func New(site, email, token string) *Client {
 		base:                strings.TrimRight(site, "/"),
 		auth:                "Basic " + base64.StdEncoding.EncodeToString([]byte(email+":"+token)),
 		apiBase:             apiV3,
-		HTTP:                &http.Client{Timeout: httppolicy.DefaultTimeout},
+		HTTP:                &http.Client{Timeout: httppolicy.DefaultTimeout, CheckRedirect: httppolicy.KeepMethod},
 		Retries:             DefaultRetries,
 		Backoff:             DefaultBackoff,
 		nameCreatedVersions: DefaultCreatesVersionsByName,
@@ -138,7 +138,7 @@ func NewServer(base, token string) *Client {
 		base:                strings.TrimRight(base, "/"),
 		auth:                "Bearer " + token,
 		apiBase:             apiV2,
-		HTTP:                &http.Client{Timeout: httppolicy.DefaultTimeout},
+		HTTP:                &http.Client{Timeout: httppolicy.DefaultTimeout, CheckRedirect: httppolicy.KeepMethod},
 		Retries:             DefaultRetries,
 		Backoff:             DefaultBackoff,
 		nameCreatedVersions: DefaultCreatesVersionsByName,
@@ -162,7 +162,7 @@ func NewAnonymous(base string) *Client {
 	return &Client{
 		base:    strings.TrimRight(base, "/"),
 		apiBase: apiV3,
-		HTTP:    &http.Client{Timeout: httppolicy.DefaultTimeout},
+		HTTP:    &http.Client{Timeout: httppolicy.DefaultTimeout, CheckRedirect: httppolicy.KeepMethod},
 		Retries: DefaultRetries,
 		Backoff: DefaultBackoff,
 	}

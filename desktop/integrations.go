@@ -146,6 +146,9 @@ func runInstallCLI(w http.ResponseWriter, cli string, args []string) {
 	// No request context: a dropped client must not kill the installer
 	// (a half-written raycast-extension is worse than a finished orphan).
 	cmd := exec.Command(cli, args...)
+	// The row found its tool on the login shell's PATH; the command it offers
+	// has to look there too.
+	cmd.Env = hostenv.Environ()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		writeInstallLine(w, nil, err.Error())

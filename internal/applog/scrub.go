@@ -26,6 +26,9 @@ var (
 	// length, not a hash. Offers are base64url of a JSON document;
 	// DecodeOffer is the authority for "this blob is a pairing code".
 	offerRe = regexp.MustCompile(`[A-Za-z0-9_-]{80,}`)
+	// A failed attachment download quotes the URL Jira redirected to, and that
+	// URL is signed: whoever holds it can read the file until it expires.
+	signedRe = regexp.MustCompile(`(?i)([?&](?:token|sig|signature|access_token|x-amz-[a-z-]+)=)[^&\s"]+`)
 )
 
 // secretPatterns is bound once at init: scrub runs on every log write, and
@@ -35,6 +38,7 @@ var secretPatterns = secretscan.Patterns()
 func Scrub(p []byte) []byte {
 	s := string(p)
 	s = bearerRe.ReplaceAllString(s, "${1}<redacted>")
+	s = signedRe.ReplaceAllString(s, "${1}<redacted>")
 	for _, pat := range secretPatterns {
 		s = pat.Re.ReplaceAllString(s, "<redacted>")
 	}

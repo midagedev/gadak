@@ -330,6 +330,8 @@ class WriteStore {
   /* ── Dialogs ── */
 
   openSettings(): void {
+    // The form this opens depends on which Jira it is (`server`).
+    if (!this.credentialLoaded && !isHostedDemo()) void this.loadCredential()
     this.settingsOpen = true
   }
   closeSettings(): void {

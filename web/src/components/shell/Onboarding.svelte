@@ -503,6 +503,9 @@
             placeholder={selfHosted ? 'https://jira.example.com' : t('onboarding.sitePlaceholder')}
             bind:value={site}
           />
+          {#if selfHosted && /^\s*http:\/\//i.test(site)}
+            <span class="text-micro text-status-stale" data-testid="onboarding-http-note">{t('onboarding.serverHttp')}</span>
+          {/if}
         </label>
         {#if !selfHosted}
           <label class="flex flex-col gap-1">

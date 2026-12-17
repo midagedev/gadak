@@ -663,8 +663,13 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name, dept, accountID := cfg.Email, "", cfg.AccountID
+	// A self-hosted Jira signs in with a token alone: no email, so the account
+	// id is who you are and the verified display name is what you are called.
+	if name == "" {
+		name = cfg.TokenOwner
+	}
 	for _, m := range cfg.Members {
-		if m.Email != cfg.Email {
+		if cfg.Email == "" || m.Email != cfg.Email {
 			continue
 		}
 		if m.DisplayName != "" {
@@ -679,7 +684,7 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		break
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"email":      cfg.Email,
+		"email":      nilIfEmpty(cfg.Email),
 		"account_id": nilIfEmpty(accountID),
 		"name":       name,
 		"department": nilIfEmpty(dept),

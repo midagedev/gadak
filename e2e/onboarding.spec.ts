@@ -410,7 +410,10 @@ test.describe('first-run onboarding', () => {
     await expect(form.getByText('ATATT')).toHaveCount(0)
     await expect(form.getByRole('link')).toHaveCount(0)
 
+    await form.locator('input[name="site"]').fill('http://jira.example.com/jira')
+    await expect(form.getByTestId('onboarding-http-note')).toBeVisible()
     await form.locator('input[name="site"]').fill('https://jira.example.com/jira')
+    await expect(form.getByTestId('onboarding-http-note')).toHaveCount(0)
     await form.locator('input[name="token"]').fill('a-personal-token')
     await form.getByRole('button', { name: 'Connect', exact: true }).click()
 

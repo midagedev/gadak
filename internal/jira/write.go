@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/midagedev/gadak/internal/atlhttp"
+	"github.com/midagedev/gadak/internal/httppolicy"
 )
 
 // This file is the only one that changes anything in Jira. Every call here is a
@@ -566,7 +567,7 @@ func (c *Client) Upload(ctx context.Context, key, filename string, file io.Reade
 	// stops a cross-site form post from uploading on the user's behalf.
 	req.Header.Set("X-Atlassian-Token", "no-check")
 
-	res, err := c.HTTP.Do(req)
+	res, err := httppolicy.UploadClient(c.HTTP).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("POST %s: %w", p, err)
 	}

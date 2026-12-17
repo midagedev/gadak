@@ -123,7 +123,7 @@ func New(site, email, token string) *Client {
 	return &Client{
 		base:         strings.TrimRight(site, "/") + "/wiki",
 		auth:         "Basic " + base64.StdEncoding.EncodeToString([]byte(email+":"+token)),
-		HTTP:         &http.Client{Timeout: httppolicy.DefaultTimeout},
+		HTTP:         &http.Client{Timeout: httppolicy.DefaultTimeout, CheckRedirect: httppolicy.KeepMethod},
 		Retries:      httppolicy.DefaultRetries,
 		Backoff:      httppolicy.DefaultBackoff,
 		PauseBetween: 100 * time.Millisecond,
@@ -729,7 +729,7 @@ func (c *Client) UploadAttachment(ctx context.Context, pageID, filename string, 
 	req.Header.Set("Content-Type", contentType)
 	// Atlassian's cross-site check refuses an upload without it.
 	req.Header.Set("X-Atlassian-Token", "no-check")
-	res, err := c.HTTP.Do(req)
+	res, err := httppolicy.UploadClient(c.HTTP).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("POST %s: %w", p, err)
 	}

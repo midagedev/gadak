@@ -516,6 +516,7 @@ var probeRun probeRunFunc = runProbeExec
 // unknown for an `exit 0` stub under go test ./... load).
 func runProbeExec(claudePath string) probeRunResult {
 	cmd := exec.Command(claudePath, "mcp", "get", "gadak")
+	cmd.Env = hostenv.Environ()
 	var out limitedBuf
 	cmd.Stdout = &out
 	cmd.Stderr = &out

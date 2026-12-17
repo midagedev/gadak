@@ -78,7 +78,7 @@ func (s *server) handlePutCredential(w http.ResponseWriter, r *http.Request) {
 	}
 	next.Email, next.Token = body.JiraEmail, body.APIToken
 	next.TokenOwner, next.TokenVerifiedAt = me.DisplayName, store.Now()
-	next.AccountID = me.AccountID
+	next.AccountID = me.ID()
 	if err := next.ApplyTokenExpiryIfNeeded(body.TokenExpiresAt, next.TokenVerifiedAt, tokenReplaced); err != nil {
 		fail(w, http.StatusBadRequest, "invalid_token_expires")
 		return

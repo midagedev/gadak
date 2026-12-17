@@ -12,7 +12,7 @@
  * (`watches.svelte`, `favorites.svelte`).
  *
  * Read-only features work with no credential. Personalization and writes need
- * a configured credential (`identified` === email !== null).
+ * an identity (`identified`: an email or an account id).
  *
  * Reactivity: use svelte/reactivity where needed for collection updates.
  */
@@ -183,11 +183,12 @@ class MeStore {
   )
 
   /**
-   * True when GET auth/me/ returned an email — synonymous with
-   * "a Jira credential is configured on the server".
+   * True when GET auth/me/ named someone. A self-hosted Jira signs in with a
+   * token alone, so there the account id is the whole identity; the phone
+   * reads it the same way (mobile/src/lib/domain.ts).
    */
   get identified(): boolean {
-    return this.email !== null
+    return this.email !== null || this.accountId !== null
   }
 
   /** My group (member directory email match). Used for smart defaults. */
@@ -271,9 +272,9 @@ class MeStore {
       name?: string
       department?: string
     }
-    if (data.email) {
-      const wasIdentified = this.email !== null
-      this.#setUser(data.email, data.account_id ?? null, data.name ?? null, data.department ?? null)
+    if (data.email || data.account_id) {
+      const wasIdentified = this.identified
+      this.#setUser(data.email || null, data.account_id ?? null, data.name ?? null, data.department ?? null)
       if (opts.loadPersonal && !wasIdentified) {
         await Promise.all([watches.load(), this.loadFeed()])
         this.#startFeedPolling()
@@ -286,13 +287,13 @@ class MeStore {
         const openKey = panel.keyOf('issue')
         if (openKey) void this.markIssueRead(openKey)
       }
-    } else if (this.email !== null) {
+    } else if (this.identified) {
       this.#clearIdentity()
     }
   }
 
   #setUser(
-    email: string,
+    email: string | null,
     accountId: string | null,
     name: string | null,
     department: string | null,

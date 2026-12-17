@@ -365,3 +365,10 @@ func LookPath(name string) (string, error) {
 	}
 	return p, err
 }
+
+// Environ is os.Environ as the login shell would have it, for a child process.
+// Finding a tool is half of running it: claude and npm are scripts that look
+// for node on the PATH they are given.
+func Environ() []string {
+	return Augment(runtime.GOOS, os.Environ(), Resolve(context.Background(), runtime.GOOS, ""))
+}

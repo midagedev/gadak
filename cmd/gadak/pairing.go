@@ -482,7 +482,7 @@ func initPaired(cfg *config.Config, code string, fromStdin bool, jsonOut bool) e
 	// A renewal replaces the credential and nothing else: whose workspace
 	// this is and what it syncs were settled when it was first paired.
 	if previous == nil {
-		cfg.ApplyVerifiedIdentity(me.AccountID, me.DisplayName, store.Now())
+		cfg.ApplyVerifiedIdentity(me.ID(), me.DisplayName, store.Now())
 		cfg.Confluence = origin.PairedConfluenceConfig()
 		if err := cfg.Save(); err != nil {
 			return err

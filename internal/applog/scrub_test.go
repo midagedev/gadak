@@ -78,3 +78,17 @@ func TestScrubBearerKeepsHeaderShape(t *testing.T) {
 		t.Fatalf("Scrub(bearer with header) = %q, want %q", got, want)
 	}
 }
+
+// A failed attachment download quotes the signed URL Jira redirected to.
+func TestScrubSignedURL(t *testing.T) {
+	in := `Get "https://api.media.example.com/file/1/binary?client=abc&token=eyJhbGci.x.y&name=a.png": EOF`
+	got := string(Scrub([]byte(in)))
+	if strings.Contains(got, "eyJhbGci") || !strings.Contains(got, "client=abc&token=<redacted>&name=a.png") {
+		t.Errorf("Scrub = %s", got)
+	}
+	for _, keep := range []string{"GET /rest/api/3/search?jql=token", "?tokens=3&jql=x"} {
+		if got := string(Scrub([]byte(keep))); got != keep {
+			t.Errorf("Scrub(%q) = %q", keep, got)
+		}
+	}
+}
