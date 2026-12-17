@@ -105,6 +105,11 @@ func cmdSync(args []string) error {
 	runLinear := (*source == "all" || *source == "linear") && cfg.Linear != nil
 	runConf := (*source == "all" || *source == "confluence") && cfg.Confluence != nil
 	if !cfg.HasAtlassianCredential() {
+		if *source == "jira" || *source == "confluence" && cfg.Confluence != nil {
+			// Asked for by name: running nothing and exiting 0 would read as
+			// a pass that found no changes (GDK-2045).
+			return fmt.Errorf("this workspace has no Jira site, so there is no %s source to sync — `gadak sync` runs what it has", *source)
+		}
 		// Linear-only profile: HasCredential admitted it; the Jira and
 		// Confluence passes still need the Atlassian credential.
 		runJira, runConf = false, false

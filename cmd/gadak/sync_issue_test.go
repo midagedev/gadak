@@ -105,3 +105,19 @@ func TestSyncIssueImportsFromLinear(t *testing.T) {
 		t.Fatalf("sources.base_url after the import: %q, %v", base, err)
 	}
 }
+
+// Named by the caller and not there: an exit 0 with no output would read as a
+// pass that found no changes (GDK-2045).
+func TestSyncSourceRefusesJiraWithoutASite(t *testing.T) {
+	meHome(t)
+	cfg := &config.Config{Linear: &config.LinearConfig{APIKey: "not-a-key"}, Confluence: &config.ConfluenceConfig{}}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []string{"jira", "confluence"} {
+		out, err := capture(t, func() error { return cmdSync([]string{"--source", source}) })
+		if err == nil || !strings.Contains(err.Error(), "no Jira site") {
+			t.Errorf("sync --source %s on a Linear-only workspace = %v (stdout %q), want a refusal", source, err, out)
+		}
+	}
+}
