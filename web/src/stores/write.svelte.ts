@@ -238,7 +238,10 @@ class WriteStore {
     const id = ++this.#toastId
     const next: Toast = { id, kind, message }
     if (action) next.action = action
-    this.toasts = [...this.toasts, next]
+    // Doing the same thing twice says the same thing twice: the new one takes
+    // the old one's place instead of stacking under it (GDK-2035). It is a new
+    // row, so it animates, is announced again, and gets its full time.
+    this.toasts = [...this.toasts.filter((t) => t.kind !== kind || t.message !== message), next]
     setTimeout(() => this.dismissToast(id), TOAST_MS[kind])
   }
 

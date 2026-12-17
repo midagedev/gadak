@@ -61,6 +61,14 @@ test.describe('toast kind without colour', () => {
     await expect(icon.locator('svg')).toBeVisible()
     await expect(icon).toHaveAttribute('data-icon', 'check-circle')
 
+    // The same action again says the same thing once, in a new row (GDK-2035).
+    const first = await success.elementHandle()
+    await box.click()
+    await box.fill('project = NMB AND statusCategory = "In Progress"')
+    await box.press('Enter')
+    await expect.poll(() => first!.evaluate((el) => el.isConnected)).toBe(false)
+    await expect(success).toHaveCount(1)
+
     expect(errors, `console errors:\n${errors.join('\n')}`).toEqual([])
   })
 
