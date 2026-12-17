@@ -191,6 +191,35 @@ func ConnectedServer(base, token string) *jira.Client {
 	return jira.NewServer(base, token)
 }
 
+// ProbeDeployment asks the origin which Jira it is, trying every credential
+// shape the typed secret could be (GDK-1635).
+//
+// One shape is not enough. A mismatched deployment makes the configured
+// shape fail authentication — a Cloud-shaped Basic email:token is rejected
+// by Server — so asking only the configured way lets the mismatch hide
+// behind the 401 it caused, which is the misdiagnosis this whole axis
+// exists to prevent. The anonymous attempt is last and often refused:
+// a Server instance need not grant anonymous browse.
+//
+// This is diagnosis, not routing. Nothing here decides which client the
+// workspace uses; it only decides what the error message may claim.
+func ProbeDeployment(ctx context.Context, site, email, token string) (string, error) {
+	attempts := []*jira.Client{
+		ConnectedServer(site, token),
+		Connected(site, email, token),
+		jira.NewAnonymous(site),
+	}
+	var lastErr error
+	for _, c := range attempts {
+		got, err := c.Deployment(ctx)
+		if err == nil {
+			return got, nil
+		}
+		lastErr = err
+	}
+	return "", lastErr
+}
+
 // PairedStatus is the single owner of "is this workspace paired with a
 // remote gadak serve?". status, doctor, profiles, and pairing list read
 // this instead of opening remote-origin.json themselves. Built-in is

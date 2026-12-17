@@ -207,11 +207,11 @@ test.describe('no-tracker onboarding (GDK-377)', () => {
     await expect(wizard).toBeVisible({ timeout: 30_000 })
     await expect(wizard).toHaveAttribute('data-onboarding-reason', 'no-credential')
 
-    // GDK-1287: step 1 opens on the source question with three answers at one
+    // GDK-1287: step 1 opens on the source question with its answers at one
     // layer. GDK-1345: none is preselected — a form open under one card read
     // as that card being required. Choosing Built-in reveals its door.
     const chooser = page.getByTestId('onboarding-source')
-    await expect(chooser.getByRole('radio')).toHaveCount(3)
+    await expect(chooser.getByRole('radio')).toHaveCount(4)
     await expect(chooser.getByRole('radio', { checked: true })).toHaveCount(0)
     await expect(page.getByTestId('onboarding-connect')).toHaveCount(0)
     await expect(page.getByTestId('onboarding-built-in')).toHaveCount(0)

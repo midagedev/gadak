@@ -15,7 +15,8 @@ as Jira": it means the Jira REST verb exists and the Built-in origin
 implements the route.
 
 Jira **Server / Data Center** is the fourth origin type (`gadak init
---server`, a base URL and a Personal Access Token; GDK-1635). Its column was
+--server`, a base URL and a Personal Access Token; GDK-1635;
+or the app's setup screen, `internal/server/onboarding.go:50`, GDK-1828). Its column was
 measured row by row on a Jira Software 11.3.11 Data Center instance seeded
 for exactly that: `tools/jira-server-lab/seed.sh` plants the data every row
 needs (an epic with epic links, a sub-task, components, versions, a blocking
@@ -301,7 +302,7 @@ Markers:
 [^43]: A parent must exist and sit exactly one hierarchy level above the child
     (`issuetap/docs/COMPATIBILITY.md:76`).
 
-[^44]: Confluence Cloud through the wiki client (`internal/origin/origin.go:474`,
+[^44]: Confluence Cloud through the wiki client (`internal/origin/origin.go:503`,
     `internal/sync/confluence.go`). A team-spaces fix landed on main after
     this table's base (17e48607).
 
@@ -364,7 +365,7 @@ Markers:
 
 [^58]: `fields.resolution` and `update.comment` are honored, screen-checked
     (`issuetap/docs/COMPATIBILITY.md:71`). The seeded workflow puts an optional
-    `resolution` on the done transition's screen (`internal/origin/origin.go:817`,
+    `resolution` on the done transition's screen (`internal/origin/origin.go:846`,
     GDK-1347); a workspace seeded before 0.20.1 has none, and its screen 400 is
     reworded in gadak's terms (`cmd/gadak/agent_write.go:976`).
 
@@ -459,7 +460,7 @@ Markers:
 
 [^83]: `gadak page create|edit|comment` → Confluence REST through the wiki
     client (`cmd/gadak/page.go:219`, `:458`, `:366`;
-    `internal/origin/origin.go:501`).
+    `internal/origin/origin.go:530`).
 
 [^84]: `POST /wiki/rest/api/content`, `PUT …/{id}` with a version check
     (`issuetap/docs/COMPATIBILITY.md:84`).
@@ -873,7 +874,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 
 [^150]: The seed YAML is the built-in tracker's own format — a Jira, Server,
     or Linear workspace has nothing to hand over in it, and the verb says so
-    instead of exporting an empty document (`internal/origin/origin.go:419`).
+    instead of exporting an empty document (`internal/origin/origin.go:437`).
 
 [^151]: `gadak workspace export [--out FILE]` writes the persist file's
     contents as the seed YAML `origin/issuetap.yaml` always was — the export

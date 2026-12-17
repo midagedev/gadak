@@ -39,6 +39,9 @@ type connectDoc struct {
 	APIToken       string `json:"api_token"`
 	TokenExpiresAt string `json:"token_expires_at"`
 	ReplaceBuiltIn bool   `json:"replace_standalone"`
+	// Server is a self-hosted Jira (Server / Data Center): a base URL and a
+	// personal access token, no email (GDK-1828).
+	Server bool `json:"server"`
 }
 
 // handleConnect verifies the credential against Jira /myself before storing it,
@@ -52,11 +55,18 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	site := normalizeSite(in.Site)
 	email, token := strings.TrimSpace(in.JiraEmail), strings.TrimSpace(in.APIToken)
+	if in.Server {
+		site, email = originbind.ServerBase(in.Site), ""
+	}
 	if site == "" {
 		fail(w, http.StatusBadRequest, "site_required")
 		return
 	}
-	if email == "" || token == "" {
+	if in.Server && token == "" {
+		fail(w, http.StatusBadRequest, "token_required")
+		return
+	}
+	if !in.Server && (email == "" || token == "") {
 		fail(w, http.StatusBadRequest, "email_and_token_required")
 		return
 	}
@@ -86,9 +96,25 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	// Snapshot before save: first credential may need to kick the serve Watch loop.
 	hadCredential := s.config().HasCredential()
-	me, err := origin.Connected(site, email, token).Myself(r.Context())
+	client, want := origin.Connected(site, email, token), config.OriginJira
+	if in.Server {
+		client, want = origin.ConnectedServer(site, token), config.OriginJiraServer
+	}
+	me, err := client.Myself(r.Context())
+	// The wrong kind of Jira answers a good token with a 401, so ask which one
+	// it is before blaming the credential. Same check as `gadak init`.
+	if err == nil || errors.Is(err, jira.ErrAuth) {
+		if got, derr := origin.ProbeDeployment(r.Context(), site, email, token); derr == nil && got != want {
+			fail(w, http.StatusConflict, deploymentMismatchCode(got))
+			return
+		}
+	}
 	if err != nil {
 		if errors.Is(err, jira.ErrAuth) {
+			if in.Server {
+				fail(w, http.StatusUnauthorized, "credential_rejected_server")
+				return
+			}
 			fail(w, http.StatusUnauthorized, rejectedCredentialCode(token))
 			return
 		}
@@ -100,11 +126,14 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	next.Site, next.Email, next.Token = site, email, token
 	next.TokenOwner, next.TokenVerifiedAt = me.DisplayName, store.Now()
 	next.AccountID = me.AccountID
+	originbind.ClearBuiltIn(&next)
+	if in.Server {
+		next.Kind = config.OriginJiraServer
+	}
 	if err := next.ApplyTokenExpiry(in.TokenExpiresAt, next.TokenVerifiedAt); err != nil {
 		fail(w, http.StatusBadRequest, "invalid_token_expires")
 		return
 	}
-	originbind.ClearBuiltIn(&next)
 	if wasBuiltIn {
 		reset, err := originbind.DropBuiltInProjection(&next, s.db)
 		if err != nil {
@@ -128,6 +157,14 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	s.fireSyncStarterIfNeeded(hadCredential)
 	// Same credential document the settings UI reads — never the token itself.
 	writeJSON(w, http.StatusOK, credential(&next))
+}
+
+// deploymentMismatchCode names the door the person should have used.
+func deploymentMismatchCode(got string) string {
+	if got == config.OriginJiraServer {
+		return "site_is_server"
+	}
+	return "site_is_cloud"
 }
 
 // orgKeyPrefix is the organization API key Atlassian issues from

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sort"
 )
 
 // Project is one row of the site's project list, as the onboarding picker needs
@@ -14,14 +15,26 @@ type Project struct {
 	TypeKey string `json:"projectTypeKey"`
 }
 
-// Projects lists the projects this credential can browse, newest API first
-// (`/project/search` is the only paged, permission-filtered listing).
+// Projects lists the projects this credential can browse. On Cloud that is
+// `/project/search`, the only paged, permission-filtered listing.
 //
 // It stops after limit projects and reports truncated=true, because a very large
 // site would otherwise turn a first-run picker into hundreds of requests.
 func (c *Client) Projects(ctx context.Context, limit int) (list []Project, truncated bool, err error) {
 	if limit <= 0 {
 		limit = 500
+	}
+	if c.serverDialect() {
+		// Server has no /project/search: it reads "search" as a project key
+		// and answers 404. /project is its whole visible list, unpaged.
+		if err := c.do(ctx, http.MethodGet, c.apiBase+"/project", nil, &list); err != nil {
+			return nil, false, err
+		}
+		sort.Slice(list, func(i, j int) bool { return list[i].Key < list[j].Key })
+		if len(list) > limit {
+			return list[:limit], true, nil
+		}
+		return list, false, nil
 	}
 	for startAt := 0; ; {
 		var page struct {

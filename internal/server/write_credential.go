@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/origin"
 	"github.com/midagedev/gadak/internal/store"
@@ -42,7 +43,16 @@ func (s *server) handlePutCredential(w http.ResponseWriter, r *http.Request) {
 	if body.JiraEmail == "" && cur.Email != "" {
 		body.JiraEmail = cur.Email
 	}
-	if body.JiraEmail == "" || body.APIToken == "" {
+	// A self-hosted Jira signs in with the token alone, and tokens expire: this
+	// is where one is replaced.
+	selfHosted := cur.OriginType() == config.OriginJiraServer
+	if selfHosted {
+		body.JiraEmail = ""
+		if body.APIToken == "" {
+			fail(w, http.StatusBadRequest, "token_required")
+			return
+		}
+	} else if body.JiraEmail == "" || body.APIToken == "" {
 		fail(w, http.StatusBadRequest, "email_and_token_required")
 		return
 	}
@@ -53,7 +63,11 @@ func (s *server) handlePutCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Verify before storing, so a typo never becomes the stored credential.
-	me, err := origin.Connected(next.Site, body.JiraEmail, body.APIToken).Myself(r.Context())
+	client := origin.Connected(next.Site, body.JiraEmail, body.APIToken)
+	if selfHosted {
+		client = origin.ConnectedServer(next.Site, body.APIToken)
+	}
+	me, err := client.Myself(r.Context())
 	if err != nil {
 		if errors.Is(err, jira.ErrAuth) {
 			fail(w, http.StatusUnauthorized, "credential_rejected")

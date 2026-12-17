@@ -362,6 +362,8 @@ type credentialDoc struct {
 	VerifiedAt  string `json:"verified_at"`
 	TokenHint   string `json:"token_hint"`
 	Linear      bool   `json:"linear"`
+	// Server: a self-hosted Jira, whose credential is a token with no email.
+	Server bool `json:"server"`
 }
 
 // credential never carries the token. The hint is the last four characters, which
@@ -373,6 +375,7 @@ func credential(cfg *config.Config) credentialDoc {
 		DisplayName: cfg.TokenOwner,
 		VerifiedAt:  cfg.TokenVerifiedAt,
 		Linear:      cfg.Linear != nil,
+		Server:      cfg.OriginType() == config.OriginJiraServer,
 	}
 	if n := len(cfg.Token); n > 4 {
 		d.TokenHint = "…" + cfg.Token[n-4:]

@@ -40,6 +40,25 @@ func CanonicalSite(raw string) string {
 	return u.Scheme + "://" + u.Host
 }
 
+// ServerBase normalizes a self-hosted Jira's base URL: CanonicalSite, plus the
+// path. A Data Center instance is often served under one (https://host/jira),
+// and dropping it asks whatever else lives on that host.
+func ServerBase(raw string) string {
+	site := CanonicalSite(raw)
+	if site == "" {
+		return ""
+	}
+	v := strings.TrimSpace(raw)
+	if !strings.Contains(v, "://") {
+		v = "https://" + v
+	}
+	u, err := url.Parse(v)
+	if err != nil {
+		return ""
+	}
+	return site + strings.TrimRight(u.Path, "/")
+}
+
 // RefuseSiteRebind stops a connected init / onboarding connect from silently
 // re-pointing a workspace at a different site. Empty cfg.Site is first bind
 // (or built-in/paired with no site) and is allowed. Same site after

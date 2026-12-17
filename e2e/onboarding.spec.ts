@@ -368,6 +368,7 @@ test.describe('first-run onboarding', () => {
     )
 
     const jira = wizard.getByTestId('onboarding-source-jira')
+    const server = wizard.getByTestId('onboarding-source-server')
     const builtin = wizard.getByTestId('onboarding-source-builtin')
     const paired = wizard.getByTestId('onboarding-source-paired')
     await expect(jira).toHaveAttribute('tabindex', '0')
@@ -375,6 +376,8 @@ test.describe('first-run onboarding', () => {
     await expect(paired).toHaveAttribute('tabindex', '-1')
 
     await jira.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(server).toBeFocused()
     await page.keyboard.press('ArrowRight')
     await expect(builtin).toBeFocused()
     await expect(builtin).toHaveAttribute('aria-checked', 'true')
@@ -389,6 +392,59 @@ test.describe('first-run onboarding', () => {
     await expect(jira).toBeFocused()
     await page.keyboard.press('ArrowLeft')
     await expect(paired).toBeFocused()
+  })
+
+  // GDK-1828: a self-hosted Jira is connected here too, not only from the CLI.
+  // It signs in with an address and a token, so the form asks for no email and
+  // gives none of the Cloud token advice.
+  test('Jira Server connects with a base URL and a token, no email', async ({ page }) => {
+    const errors = attachConsoleErrors(page)
+    const flow = await mockWizard(page)
+    await forceLocale(page, 'en')
+    await page.goto('/')
+
+    const wizard = page.getByTestId('onboarding')
+    await wizard.getByTestId('onboarding-source-server').click({ timeout: 30_000 })
+    const form = page.getByTestId('onboarding-connect')
+    await expect(form.locator('input[name="email"]')).toHaveCount(0)
+    await expect(form.getByText('ATATT')).toHaveCount(0)
+    await expect(form.getByRole('link')).toHaveCount(0)
+
+    await form.locator('input[name="site"]').fill('https://jira.example.com/jira')
+    await form.locator('input[name="token"]').fill('a-personal-token')
+    await form.getByRole('button', { name: 'Connect', exact: true }).click()
+
+    await expect(page.getByTestId('onboarding-projects')).toBeVisible()
+    expect(flow.connectBody).toMatchObject({
+      server: true,
+      site: 'https://jira.example.com/jira',
+      jira_email: '',
+      api_token: 'a-personal-token',
+    })
+    expect(errors, `console errors:\n${errors.join('\n')}`).toEqual([])
+  })
+
+  // The two kinds of Jira answer each other's credentials with a 401. The
+  // server tells them apart, and switching doors clears the sentence.
+  test('the wrong kind of Jira names the other door', async ({ page }) => {
+    await mockFirstRun(page)
+    await page.route(`${API}onboarding/connect/`, (route) =>
+      route.fulfill({ status: 409, json: { error: 'site_is_server' } }),
+    )
+    await forceLocale(page, 'en')
+    await page.goto('/')
+
+    const wizard = page.getByTestId('onboarding')
+    await wizard.getByTestId('onboarding-source-jira').click({ timeout: 30_000 })
+    await wizard.locator('input[name="site"]').fill('https://jira.example.com')
+    await wizard.locator('input[name="email"]').fill('dana@example.com')
+    await wizard.locator('input[name="token"]').fill('t')
+    await wizard.getByRole('button', { name: 'Connect', exact: true }).click()
+    await expect(page.getByTestId('onboarding-error')).toContainText(en['onboarding.errSiteIsServer'])
+
+    await wizard.getByTestId('onboarding-source-server').click()
+    await expect(page.getByTestId('onboarding-error')).toHaveCount(0)
+    await expect(wizard.locator('input[name="site"]')).toHaveValue('https://jira.example.com')
   })
 
   // Jira answers every bad credential with the same 401, and only one of the

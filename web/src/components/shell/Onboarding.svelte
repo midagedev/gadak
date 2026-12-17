@@ -84,13 +84,13 @@
   let step = $state<Step>(1)
 
   /*
-   * GDK-1287: step 1 opens on "Where do your issues live?" and the three
+   * GDK-1287: step 1 opens on "Where do your issues live?" and the
    * answers sit at one layer. Jira is preselected so the credential form is
    * on screen at once; the other two reveal their own door. A form mode, not
    * the server-owned workspace kind. Linear has no onboarding flow, so it is
    * not offered here.
    */
-  type Source = 'jira' | 'builtin' | 'paired'
+  type Source = 'jira' | 'server' | 'builtin' | 'paired'
   // GDK-1345: no answer is picked for the person. With Jira preselected and
   // its credential form open, the first screen read as "Jira required" and
   // the account-free card was the second thing seen.
@@ -98,6 +98,7 @@
   let tokenFocused = $state(false)
   const SOURCES: { id: Source; label: string; aux: string }[] = $derived([
     { id: 'jira', label: t('onboarding.sourceJira'), aux: t('onboarding.sourceJiraAux') },
+    { id: 'server', label: t('onboarding.sourceServer'), aux: t('onboarding.sourceServerAux') },
     { id: 'builtin', label: t('onboarding.sourceBuiltin'), aux: t('onboarding.sourceBuiltinAux') },
     { id: 'paired', label: t('onboarding.sourcePaired'), aux: t('onboarding.sourcePairedAux') },
   ])
@@ -116,7 +117,7 @@
   const sourceUid = $props.id()
   const sourceQuestionId = `onboarding-source-question-${sourceUid}`
   const sourceEls: Record<string, HTMLButtonElement | null> = {}
-  for (const id of ['jira', 'builtin', 'paired']) sourceEls[id] = null
+  for (const id of ['jira', 'server', 'builtin', 'paired']) sourceEls[id] = null
 
   function onSourceKeydown(e: KeyboardEvent): void {
     const dir =
@@ -137,8 +138,14 @@
       focused < 0
         ? SOURCES[dir > 0 ? 0 : SOURCES.length - 1]! // keys arrived with focus outside the radios
         : SOURCES[(focused + dir + SOURCES.length) % SOURCES.length]!
-    source = next.id
+    choose(next.id)
     sourceEls[next.id]?.focus()
+  }
+
+  /** Cloud and self-hosted share the form, so an error from one must not stay under the other. */
+  function choose(id: Source): void {
+    if (source !== id) connectError = null
+    source = id
   }
 
   /* ── 1. connect ── */
@@ -161,6 +168,7 @@
     try {
       const cred = await api.connectJira(site.trim(), email.trim(), token, tokenExpires, {
         replaceBuiltIn,
+        server: source === 'server',
       })
       owner = cred.display_name || cred.jira_email
       // The credential is the identity, so the rest of the app has to re-read it.
@@ -198,7 +206,13 @@
     if (code === 'credential_rejected') {
       return `${t('onboarding.errRejected')} ${t('onboarding.errRejectedScoped')}`
     }
-    if (code === 'site_required') return t('onboarding.errSite')
+    if (code === 'credential_rejected_server') return t('onboarding.errServerRejected')
+    if (code === 'site_is_server') return t('onboarding.errSiteIsServer')
+    if (code === 'site_is_cloud') return t('onboarding.errSiteIsCloud')
+    if (code === 'token_required') return t('onboarding.errServerToken')
+    if (code === 'site_required') {
+      return source === 'server' ? t('onboarding.errServerSite') : t('onboarding.errSite')
+    }
     if (code === 'email_and_token_required') return t('onboarding.errFields')
     if (code === 'invalid_token_expires') return t('onboarding.errExpires')
     if (code === 'standalone_data_present') return t('onboarding.builtInBlocked', { n: 0 })
@@ -450,7 +464,7 @@
            the group itself is not a tab stop — the radios rove — and the
            arrows arrive here by bubbling from whichever radio holds focus. -->
       <div
-        class="mt-2 grid grid-cols-3 gap-2"
+        class="mt-2 grid grid-cols-2 gap-2"
         role="radiogroup"
         aria-labelledby={sourceQuestionId}
         data-testid="onboarding-source"
@@ -468,7 +482,7 @@
             class="flex flex-col items-start gap-0.5 rounded-md border px-2.5 py-2 text-left transition-colors {source === s.id
               ? 'border-accent bg-bg-active'
               : 'border-border-subtle hover:bg-bg-hover'}"
-            onclick={() => (source = s.id)}
+            onclick={() => choose(s.id)}
           >
             <span class="text-body font-medium text-text-primary">{s.label}</span>
             <span class="text-micro text-text-muted">{s.aux}</span>
@@ -476,25 +490,28 @@
         {/each}
       </div>
 
-      {#if source === 'jira'}
+      {#if source === 'jira' || source === 'server'}
+      {@const selfHosted = source === 'server'}
       <form class="mt-4 flex flex-col gap-3" onsubmit={connect} data-testid="onboarding-connect">
         <label class="flex flex-col gap-1">
-          <span class="text-micro font-medium text-text-secondary">{t('onboarding.site')}</span>
+          <span class="text-micro font-medium text-text-secondary">{selfHosted ? t('onboarding.serverSite') : t('onboarding.site')}</span>
           <input
             class={INPUT}
             type="text"
             name="site"
             autocomplete="url"
-            placeholder={t('onboarding.sitePlaceholder')}
+            placeholder={selfHosted ? 'https://jira.example.com' : t('onboarding.sitePlaceholder')}
             bind:value={site}
           />
         </label>
+        {#if !selfHosted}
+          <label class="flex flex-col gap-1">
+            <span class="text-micro font-medium text-text-secondary">{t('onboarding.email')}</span>
+            <input class={INPUT} type="email" name="email" autocomplete="email" bind:value={email} />
+          </label>
+        {/if}
         <label class="flex flex-col gap-1">
-          <span class="text-micro font-medium text-text-secondary">{t('onboarding.email')}</span>
-          <input class={INPUT} type="email" name="email" autocomplete="email" bind:value={email} />
-        </label>
-        <label class="flex flex-col gap-1">
-          <span class="text-micro font-medium text-text-secondary">{t('onboarding.token')}</span>
+          <span class="text-micro font-medium text-text-secondary">{selfHosted ? t('onboarding.serverToken') : t('onboarding.token')}</span>
           <input
             bind:this={tokenEl}
             class={INPUT}
@@ -508,6 +525,9 @@
           <!-- GDK-1345: the three-sentence token guidance (ATATT/ATCTT/scoped)
                was the densest text on the first screen. It appears while the
                field is in use; the door to create a token is always there. -->
+          {#if selfHosted}
+            <span class="text-micro text-text-muted">{t('onboarding.serverTokenHint')}</span>
+          {:else}
           <span class="text-micro text-text-muted">
             {#if tokenFocused || token}{t('onboarding.tokenHint')}{/if}
             <a
@@ -526,11 +546,12 @@
               </a>
             {/if}
           </span>
+          {/if}
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-micro font-medium text-text-secondary">{t('onboarding.tokenExpires')}</span>
+          <span class="text-micro font-medium text-text-secondary">{selfHosted ? t('onboarding.serverTokenExpires') : t('onboarding.tokenExpires')}</span>
           <input class={INPUT} type="date" name="token_expires_at" bind:value={tokenExpires} />
-          <span class="text-micro text-text-muted">{t('onboarding.tokenExpiresHint')}</span>
+          <span class="text-micro text-text-muted">{selfHosted ? t('onboarding.serverTokenExpiresHint') : t('onboarding.tokenExpiresHint')}</span>
         </label>
 
         {#if builtInBlock}
@@ -557,6 +578,7 @@
         {#if connectError}
           <div class="flex flex-col gap-1" role="alert" data-testid="onboarding-error">
             <p class="text-body text-status-reopen">{connectError}</p>
+            {#if !selfHosted}
             <a
               class="text-micro text-accent hover:underline"
               href={TOKEN_URL}
@@ -566,6 +588,7 @@
             >
               {t('onboarding.tokenLink')}
             </a>
+            {/if}
           </div>
         {/if}
 

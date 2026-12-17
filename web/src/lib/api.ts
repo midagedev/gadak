@@ -794,18 +794,19 @@ export interface SyncProgress {
   }
 }
 
-/** Verify site+email+token via /myself, then store. Failures distinguished by ApiError.code. */
+/** Verify site+email+token (a self-hosted Jira: site+token) via /myself, then store. Failures distinguished by ApiError.code. */
 export async function connectJira(
   site: string,
   jiraEmail: string,
   apiToken: string,
   tokenExpiresAt?: string,
-  opts?: { replaceBuiltIn?: boolean },
+  opts?: { replaceBuiltIn?: boolean; server?: boolean },
 ): Promise<JiraCredential> {
   const body: Record<string, unknown> = { site, jira_email: jiraEmail, api_token: apiToken }
   const expires = tokenExpiresAt?.trim()
   if (expires) body.token_expires_at = expires
   if (opts?.replaceBuiltIn) body.replace_standalone = true
+  if (opts?.server) body.server = true
   const res = await raw('onboarding/connect/', {
     method: 'PUT',
     headers: JSON_HEADERS,

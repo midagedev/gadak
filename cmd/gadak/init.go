@@ -402,7 +402,7 @@ func cmdInit(args []string) error {
 	// value, so saving a wrong one produces failures that read as a bad token.
 	// An unreachable origin is not a mismatch — that is the offline case the
 	// /myself check below already tolerates.
-	if got, derr := probeDeployment(context.Background(), cfg); derr == nil && got != cfg.OriginType() {
+	if got, derr := origin.ProbeDeployment(context.Background(), cfg.Site, cfg.Email, cfg.Token); derr == nil && got != cfg.OriginType() {
 		return fmt.Errorf("this site is %s, but the workspace was created as %s — %s",
 			got, cfg.OriginType(), deploymentHint(got))
 	}
@@ -788,33 +788,4 @@ func deploymentHint(got string) string {
 		return "re-run init with --server"
 	}
 	return "re-run init without --server"
-}
-
-// probeDeployment asks the origin which Jira it is, trying every credential
-// shape the typed secret could be (GDK-1635).
-//
-// One shape is not enough. A mismatched deployment makes the configured
-// shape fail authentication — a Cloud-shaped Basic email:token is rejected
-// by Server — so asking only the configured way lets the mismatch hide
-// behind the 401 it caused, which is the misdiagnosis this whole axis
-// exists to prevent. The anonymous attempt is last and often refused:
-// a Server instance need not grant anonymous browse.
-//
-// This is diagnosis, not routing. Nothing here decides which client the
-// workspace uses; it only decides what the error message may claim.
-func probeDeployment(ctx context.Context, cfg *config.Config) (string, error) {
-	attempts := []*jira.Client{
-		origin.ConnectedServer(cfg.Site, cfg.Token),
-		origin.Connected(cfg.Site, cfg.Email, cfg.Token),
-		jira.NewAnonymous(cfg.Site),
-	}
-	var lastErr error
-	for _, c := range attempts {
-		got, err := c.Deployment(ctx)
-		if err == nil {
-			return got, nil
-		}
-		lastErr = err
-	}
-	return "", lastErr
 }

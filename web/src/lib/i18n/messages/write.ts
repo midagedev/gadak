@@ -574,6 +574,11 @@ export const write = {
     ko: '을 발급해 등록하세요.',
     ja: 'を発行して、ここに登録してください。',
   },
+  'jiraSettings.serverIntro': {
+    en: '. Create a personal access token in Jira and register it here.',
+    ko: '으로 수행됩니다. Jira에서 개인 액세스 토큰을 만들어 등록하세요.',
+    ja: 'として実行されます。Jiraで個人アクセストークンを作成して、ここに登録してください。',
+  },
   'jiraSettings.email': {
     en: 'Jira email',
     ko: 'Jira 이메일',
@@ -684,6 +689,58 @@ export const write = {
     en: 'Stored locally in ~/.gadak/config.json and sent only to your site. Use "Create API token" with no scopes — a user token (ATATT…). A scoped token, or an org key from admin.atlassian.com (ATCTT…), cannot sign in to a site URL.',
     ko: '~/.gadak/config.json에만 저장되고, 당신의 사이트로만 전송됩니다. "Create API token"으로 스코프 없이 만든 사용자 토큰(ATATT…)이 필요합니다. 스코프 토큰이나 admin.atlassian.com의 조직 키(ATCTT…)는 사이트 URL로 로그인할 수 없습니다.',
     ja: '~/.gadak/config.jsonにローカル保存され、あなたのサイトにだけ送られます。「Create API token」でスコープなしのユーザートークン（ATATT…）を使ってください。スコープ付きトークンやadmin.atlassian.comの組織キー（ATCTT…）ではサイトURLにサインインできません。',
+  },
+  // GDK-1828: the self-hosted form. Server signs in with a personal access
+  // token alone, so none of the Cloud token advice above applies to it.
+  'onboarding.serverSite': {
+    en: 'Jira base URL',
+    ko: 'Jira 주소',
+    ja: 'JiraのベースURL',
+  },
+  'onboarding.serverToken': {
+    en: 'Personal access token',
+    ko: '개인 액세스 토큰',
+    ja: '個人アクセストークン',
+  },
+  'onboarding.serverTokenHint': {
+    en: 'Stored locally in ~/.gadak/config.json and sent only to your Jira. Create one in Jira under your profile → Personal Access Tokens.',
+    ko: '~/.gadak/config.json에만 저장되고, 당신의 Jira로만 전송됩니다. Jira의 프로필 → Personal Access Tokens에서 만듭니다.',
+    ja: '~/.gadak/config.jsonにローカル保存され、あなたのJiraにだけ送られます。Jiraのプロフィール → Personal Access Tokensで作成します。',
+  },
+  'onboarding.serverTokenExpires': {
+    en: 'Expires (the date Jira shows for the token)',
+    ko: '만료일 (Jira가 토큰에 표시하는 날짜)',
+    ja: '有効期限（Jiraがトークンに表示する日付）',
+  },
+  'onboarding.serverTokenExpiresHint': {
+    en: 'Optional. With a date, gadak warns you before the token stops working.',
+    ko: '선택. 적어 두면 토큰이 만료되기 전에 알려 줍니다.',
+    ja: '任意です。入力しておくと、トークンが切れる前にお知らせします。',
+  },
+  'onboarding.errServerSite': {
+    en: 'Enter the address you open Jira at, for example https://jira.example.com',
+    ko: 'Jira를 열 때 쓰는 주소를 입력하세요. 예: https://jira.example.com',
+    ja: 'Jiraを開くときのアドレスを入力してください。例: https://jira.example.com',
+  },
+  'onboarding.errServerToken': {
+    en: 'A personal access token is required.',
+    ko: '개인 액세스 토큰이 필요합니다.',
+    ja: '個人アクセストークンが必要です。',
+  },
+  'onboarding.errServerRejected': {
+    en: 'Jira rejected that token. Check that it was copied whole and has not expired.',
+    ko: 'Jira가 토큰을 거부했습니다. 끝까지 복사됐는지, 만료되지 않았는지 확인하세요.',
+    ja: 'Jiraがそのトークンを拒否しました。最後までコピーされているか、期限が切れていないかを確認してください。',
+  },
+  'onboarding.errSiteIsServer': {
+    en: 'That address is a self-hosted Jira. Choose Jira Server above.',
+    ko: '이 주소는 직접 운영하는 Jira입니다. 위에서 Jira Server를 고르세요.',
+    ja: 'このアドレスは自社運用のJiraです。上でJira Serverを選んでください。',
+  },
+  'onboarding.errSiteIsCloud': {
+    en: 'That address is an Atlassian Cloud site. Choose Jira above.',
+    ko: '이 주소는 Atlassian Cloud 사이트입니다. 위에서 Jira를 고르세요.',
+    ja: 'このアドレスはAtlassian Cloudサイトです。上でJiraを選んでください。',
   },
   'onboarding.tokenExpires': {
     en: "Expires (from Atlassian's create dialog)",
@@ -981,6 +1038,16 @@ export const write = {
     en: 'Atlassian Cloud site',
     ko: 'Atlassian Cloud 사이트',
     ja: 'Atlassian Cloudサイト',
+  },
+  'onboarding.sourceServer': {
+    en: 'Jira Server',
+    ko: 'Jira Server',
+    ja: 'Jira Server',
+  },
+  'onboarding.sourceServerAux': {
+    en: 'Data Center, self-hosted',
+    ko: 'Data Center, 직접 운영',
+    ja: 'Data Center、自社運用',
   },
   'onboarding.sourceBuiltin': {
     en: 'Built-in tracker',

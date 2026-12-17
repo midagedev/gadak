@@ -188,6 +188,13 @@ func (c *Config) ApplyTokenExpiry(userRaw, verifiedAt string) error {
 		c.TokenExpirySource = TokenExpirySourceUser
 		return nil
 	}
+	if c.OriginType() == OriginJiraServer {
+		// One year is Atlassian Cloud's default. A self-hosted Jira's token
+		// lifetime is set there, so an unstated date stays unknown, and the
+		// replaced token's date is not carried over.
+		c.ClearTokenExpiry()
+		return nil
+	}
 	if strings.TrimSpace(verifiedAt) == "" {
 		return nil
 	}

@@ -691,6 +691,8 @@ describe('GDK-1704 ko/ja values are not the en value in disguise', () => {
     ['ja onboarding.sitePlaceholder', 'URL placeholder'],
     ['ko onboarding.sourceJira', 'brand/acronym/keycap-only (Jira)'],
     ['ja onboarding.sourceJira', 'brand/acronym/keycap-only (Jira)'],
+    ['ko onboarding.sourceServer', 'product name (Jira Server)'],
+    ['ja onboarding.sourceServer', 'product name (Jira Server)'],
     ['ko settings.confluenceTitle', 'brand/acronym/keycap-only (Confluence)'],
     ['ja settings.confluenceTitle', 'brand/acronym/keycap-only (Confluence)'],
     ['ko settings.localeEn', 'endonym — English names itself in English'],

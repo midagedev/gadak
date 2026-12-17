@@ -3,6 +3,7 @@
    * Personal Jira API token settings dialog (write).
    *  - Copy + Atlassian API-token issue link.
    *  - jira_email (default me.email) + api_token → server validates via /myself on save.
+   *  - A self-hosted Jira (write.server) has no email: the token is the whole form.
    *  - When already set: display_name / token_hint / verified_at + delete.
    *  Modal pattern: Esc / backdrop click closes.
    */
@@ -23,9 +24,10 @@
   let busy = $state(false)
   let deleteArmed = $state(false)
   let emailEl: HTMLInputElement | null = $state(null)
+  let tokenEl: HTMLInputElement | null = $state(null)
 
   $effect(() => {
-    emailEl?.focus()
+    ;(write.server ? tokenEl : emailEl)?.focus()
   })
 
   async function submit(e: Event) {
@@ -33,7 +35,7 @@
     if (busy) return
     error = null
     busy = true
-    const res = await write.saveCredential(jiraEmail.trim(), apiToken.trim(), tokenExpires)
+    const res = await write.saveCredential(write.server ? '' : jiraEmail.trim(), apiToken.trim(), tokenExpires)
     busy = false
     if (res.ok) {
       apiToken = ''
@@ -90,13 +92,13 @@
     <p class="text-body leading-relaxed text-text-muted">
       <!-- intro3 already ends in "Atlassian"; the line break below is the space
            before the link, so no literal belongs here. -->
-      {t('jiraSettings.intro1')} <span class="text-text-secondary">{t('jiraSettings.intro2')}</span>{t('jiraSettings.intro3')}
+      {t('jiraSettings.intro1')} <span class="text-text-secondary">{t('jiraSettings.intro2')}</span>{#if write.server}{t('jiraSettings.serverIntro')}{:else}{t('jiraSettings.intro3')}
       <a
         href={API_TOKEN_URL}
         target="_blank"
         rel="noopener noreferrer"
         class="text-accent-text hover:underline">{t('jiraSettings.intro4')}</a
-      >{t('jiraSettings.intro5')}
+      >{t('jiraSettings.intro5')}{/if}
     </p>
 
     {#if write.configured}
@@ -114,6 +116,7 @@
         </div>
       </div>
     {/if}
+      {#if !write.server}
       <label class="flex flex-col gap-1">
         <span class="text-micro text-text-secondary">{t('jiraSettings.email')}</span>
         <input
@@ -126,27 +129,29 @@
           placeholder="you@example.com"
         />
       </label>
+      {/if}
       <label class="flex flex-col gap-1">
         <span class="text-micro text-text-secondary">
-          {t('jiraSettings.intro4')} {#if write.configured}<span class="text-text-muted">{t('jiraSettings.tokenReplace')}</span>{/if}
+          {write.server ? t('onboarding.serverToken') : t('jiraSettings.intro4')} {#if write.configured}<span class="text-text-muted">{t('jiraSettings.tokenReplace')}</span>{/if}
         </span>
         <input
+          bind:this={tokenEl}
           bind:value={apiToken}
           type="password"
           autocomplete="off"
-          required={!write.configured}
+          required={!write.configured || write.server}
           class="h-control rounded-md border border-border-strong bg-bg-base px-2.5 font-mono text-body text-text-primary outline-none focus:border-accent"
-          placeholder="ATATT3x…"
+          placeholder={write.server ? '' : 'ATATT3x…'}
         />
       </label>
       <label class="flex flex-col gap-1">
-        <span class="text-micro text-text-secondary">{t('jiraSettings.tokenExpires')}</span>
+        <span class="text-micro text-text-secondary">{write.server ? t('onboarding.serverTokenExpires') : t('jiraSettings.tokenExpires')}</span>
         <input
           bind:value={tokenExpires}
           type="date"
           class="h-control rounded-md border border-border-strong bg-bg-base px-2.5 text-body text-text-primary outline-none focus:border-accent"
         />
-        <span class="text-micro text-text-muted">{t('jiraSettings.tokenExpiresHint')}</span>
+        <span class="text-micro text-text-muted">{write.server ? t('onboarding.serverTokenExpiresHint') : t('jiraSettings.tokenExpiresHint')}</span>
       </label>
 
       {#if error}

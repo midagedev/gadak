@@ -79,6 +79,8 @@ class WriteStore {
   verifiedAt = $state<string | null>(null)
   /** Profile has a Linear block (GET credential/.linear). */
   linear = $state(false)
+  /** Self-hosted Jira: the credential is a token with no email. */
+  server = $state(false)
   /** True after loadCredential has finished once (dedupe probes). */
   credentialLoaded = $state(false)
 
@@ -288,6 +290,7 @@ class WriteStore {
     this.verifiedAt = null
     this.tokenHint = ''
     this.linear = false
+    this.server = false
     this.credentialLoaded = false
   }
 
@@ -309,6 +312,7 @@ class WriteStore {
     verified_at: string | null
     token_hint: string
     linear?: boolean
+    server?: boolean
   }): void {
     this.configured = c.configured
     this.jiraEmail = c.jira_email
@@ -316,6 +320,7 @@ class WriteStore {
     this.verifiedAt = c.verified_at
     this.tokenHint = c.token_hint
     this.linear = Boolean(c.linear)
+    this.server = Boolean(c.server)
     this.credentialLoaded = true
   }
 

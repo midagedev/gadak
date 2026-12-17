@@ -1007,6 +1007,8 @@ export interface JiraCredential {
   token_hint: string
   /** True when the profile has a Linear block (cfg.Linear != nil). */
   linear?: boolean
+  /** True for a self-hosted Jira: the credential is a token with no email. */
+  server?: boolean
 }
 
 /** One required screen field on a transition (GET <key>/transitions/). */
