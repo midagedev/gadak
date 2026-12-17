@@ -84,6 +84,17 @@ async function openIssue(page: Page, key: string): Promise<void> {
   await page.locator('button.back').waitFor()
 }
 
+/**
+ * The pick itself, once writes are on. The screen starts from the shell's own
+ * answer and the routed credential probe replaces it; a pick made in between
+ * is dropped, because a writes-off screen takes none (GDK-1883).
+ */
+async function pickPhoto(page: Page): Promise<void> {
+  await expect(page.locator('.composer')).toHaveCount(1)
+  await expect(page.locator('.composer.off')).toHaveCount(0)
+  await page.locator('.composer-slab input[type="file"]').setInputFiles(pick())
+}
+
 test('the composer offers a picker at the touch floor, asking iOS for images', async ({
   page,
 }) => {
@@ -131,7 +142,7 @@ test('Send says it is uploading, then the refusal takes the one latch', async ({
 
   await openIssue(page, ISSUE)
   const send = page.locator('.composer button.send')
-  await page.locator('.composer-slab input[type="file"]').setInputFiles(pick())
+  await pickPhoto(page)
 
   // State in the pressed control (DESIGN.md §3.5) — no spinner anywhere.
   await expect(send).toHaveText('Uploading… (1)')
@@ -163,7 +174,7 @@ test('an upload that fails for another reason names the file and keeps writes on
   })
 
   await openIssue(page, ISSUE)
-  await page.locator('.composer-slab input[type="file"]').setInputFiles(pick())
+  await pickPhoto(page)
 
   // The catalog's own sentence, carrying the name of the file that did not
   // make it — the only place on this screen where a per-file failure can be
@@ -206,7 +217,7 @@ test('a chip carries the file, and its × leaves the comment alone', async ({ pa
   const slab = page.locator('.composer-slab')
   await settle(page)
   const bare = (await slab.boundingBox())!.height
-  await page.locator('.composer-slab input[type="file"]').setInputFiles(pick())
+  await pickPhoto(page)
 
   const chips = page.locator('[data-testid="composer-attachments"]')
   await expect(chips).toBeVisible()
@@ -266,7 +277,7 @@ test('an attachment alone does not arm Send — the server needs the text', asyn
   })
 
   await openIssue(page, ISSUE)
-  await page.locator('.composer-slab input[type="file"]').setInputFiles(pick())
+  await pickPhoto(page)
   await expect(page.locator('[data-testid="composer-attachments"]')).toBeVisible()
 
   const send = page.locator('.composer button.send')
