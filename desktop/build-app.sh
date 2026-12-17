@@ -157,6 +157,11 @@ if [[ "${1:-}" == "--dmg" ]]; then
       --wait
     xcrun stapler staple "$dmg"
     xcrun stapler staple "$app"
+    # What a Mac that has never seen this build will ask (GDK-2033): is the
+    # ticket attached, and does Gatekeeper let the app run.
+    xcrun stapler validate "$dmg"
+    xcrun stapler validate "$app"
+    spctl -a -vv -t exec "$app"
     echo "notarized and stapled $dmg"
   elif [[ -n "${GADAK_NOTARY_KEY:-}${GADAK_NOTARY_KEY_ID:-}${GADAK_NOTARY_ISSUER_ID:-}" ]]; then
     echo "partial GADAK_NOTARY_* set — need KEY (path), KEY_ID, and ISSUER_ID; skipping notarization" >&2
