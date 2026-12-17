@@ -66,6 +66,8 @@ const (
 type server struct {
 	db  *store.DB
 	cfg atomic.Pointer[config.Config]
+	// identityAsked: backfillServerIdentity has run (or is running) once.
+	identityAsked atomic.Bool
 	// gen moves when PUT settings/ replaces cfg, which invalidates everything
 	// derived from it.
 	gen atomic.Int64
@@ -656,6 +658,9 @@ func serverError(w http.ResponseWriter, r *http.Request, err error) {
 // /myself belongs to the credential endpoint (T4), not to every page load.
 func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
+	if cfg.OriginType() == config.OriginJiraServer && cfg.AccountID == "" && cfg.Token != "" {
+		cfg = s.backfillServerIdentity(r.Context(), cfg)
+	}
 	if !cfg.HasCredential() {
 		// Not an auth failure — a local tool with no credential simply has no
 		// identity yet. 200 keeps the boot-time probe out of the browser console.
@@ -689,6 +694,29 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		"name":       name,
 		"department": nilIfEmpty(dept),
 	})
+}
+
+// backfillServerIdentity asks /myself once per serve for a self-hosted Jira
+// workspace connected before its user id was stored. Server keys a user by
+// name, and the stored id was the Cloud accountId field, always empty there,
+// so my_open, the feed and My Issues had nobody to match.
+func (s *server) backfillServerIdentity(ctx context.Context, cfg *config.Config) *config.Config {
+	if !s.identityAsked.CompareAndSwap(false, true) {
+		return cfg
+	}
+	me, err := origin.ConnectedServer(cfg.Site, cfg.Token).Myself(ctx)
+	if err != nil || me.ID() == "" {
+		log.Printf("server: who the token belongs to is unknown: %v", err)
+		return cfg
+	}
+	next := *cfg
+	next.ApplyVerifiedIdentity(me.ID(), me.DisplayName, store.Now())
+	if err := next.Save(); err != nil {
+		log.Printf("server: save identity: %v", err)
+		return cfg
+	}
+	s.cfg.Store(&next)
+	return &next
 }
 
 func deref(p *string) string {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/midagedev/gadak/internal/config"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -143,5 +144,26 @@ func TestMeOnSelfHostedJiraIsTheAccount(t *testing.T) {
 	}
 	if me.Email != nil || me.AccountID == nil || *me.AccountID == "" || me.Name != "Dana Whitfield" {
 		t.Errorf("auth/me = %s", rec.Body.String())
+	}
+}
+
+// A workspace connected before the user id was stored gets it on the first
+// auth/me, and keeps it.
+func TestMeBackfillsAnOlderSelfHostedWorkspace(t *testing.T) {
+	t.Setenv("GADAK_HOME", t.TempDir())
+	db, cfg := fixture(t)
+	dc := newServerJira(t, "pat-1")
+	cfg.Kind, cfg.Site, cfg.Email, cfg.Token, cfg.AccountID = config.OriginJiraServer, dc.URL+"/jira", "", "pat-1", ""
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	h := New(db, cfg)
+	rec := send(t, h, http.MethodGet, "/api/v1/auth/me/", "")
+	if !strings.Contains(rec.Body.String(), `"account_id":"dana"`) {
+		t.Fatalf("auth/me = %s", rec.Body.String())
+	}
+	saved, err := config.LoadFor("")
+	if err != nil || saved.AccountID != "dana" || saved.TokenOwner != "Dana Whitfield" {
+		t.Fatalf("saved = %+v, %v", saved, err)
 	}
 }
