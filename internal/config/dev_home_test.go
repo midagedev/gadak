@@ -1,7 +1,9 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -50,5 +52,27 @@ func TestDevBuildHomeIsGadakDev(t *testing.T) {
 	}
 	if want := filepath.Join(root, DirName); got != want {
 		t.Fatalf("release homeRoot() = %q, want %q", got, want)
+	}
+}
+
+// GDK-1830: a workspace of the installed release is missing from a dev build's
+// home. The refusal names both homes instead of offering to init a second one.
+func TestMissingWorkspaceNamesTheReleaseHome(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	t.Setenv("USERPROFILE", root)
+	t.Setenv("GADAK_HOME", "")
+	t.Cleanup(func() { SetDevBuild(false) })
+	if err := os.MkdirAll(filepath.Join(root, DirName, "profiles", "work"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	SetDevBuild(true)
+	err := requireExistingProfile("work")
+	if err == nil || !strings.Contains(err.Error(), "GADAK_HOME=~/.gadak") || strings.Contains(err.Error(), "init") {
+		t.Fatalf("dev build: %v", err)
+	}
+	if err := requireExistingProfile("nowhere"); err == nil || !strings.Contains(err.Error(), "init") {
+		t.Fatalf("a name neither home has keeps the init hint: %v", err)
 	}
 }

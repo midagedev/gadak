@@ -717,10 +717,35 @@ func requireExistingProfile(name string) error {
 	// --workspace X` is rejected by init's own flag parse (GDK-451), so the
 	// recovery hint must be pasteable exactly as printed.
 	msg := fmt.Sprintf("workspace %q not found; run gadak --workspace %q init", name, name)
+	// A checkout build reads its own home, so a workspace of the installed
+	// release is "not found" while it sits untouched next door. Following the
+	// init hint there makes a second, empty one (GDK-1830).
+	if released := releaseHomeWorkspace(name); released != "" {
+		msg = fmt.Sprintf("workspace %q not found in %s, the home this dev build reads; it exists in %s — use the installed gadak, or set GADAK_HOME=%s to open it from here",
+			name, "~/"+DevDirName, "~/"+DirName, "~/"+DirName)
+	}
 	if len(names) > 0 {
 		msg += fmt.Sprintf(" (available: %s)", strings.Join(names, ", "))
 	}
 	return fmt.Errorf("%s", msg)
+}
+
+// releaseHomeWorkspace is the directory of workspace name in the installed
+// release's home, when this is a dev build reading its own and that directory
+// exists. Empty otherwise.
+func releaseHomeWorkspace(name string) string {
+	if !DevHome() {
+		return ""
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	dir := filepath.Join(home, DirName, "profiles", name)
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return dir
 }
 
 func storedWorkspacePath() (string, error) {
