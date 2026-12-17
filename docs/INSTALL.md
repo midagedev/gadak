@@ -239,9 +239,8 @@ asserts all of that in a throwaway Arch container, from any host with Docker.
 
 Upgrading is the one thing this costs you: `pacman -Syu` cannot update a
 package pacman did not get from a repository, so pull and run `makepkg -si`
-again. Gadak notices a new release on its own and shows the notes in Settings —
-it will not print an upgrade command there on Arch, because there is not an
-honest one to print yet.
+again. gadak does not check for new releases, so watch the repository's releases
+if you want to hear about them.
 
 ### Install script
 
@@ -261,7 +260,18 @@ Download the archive for your OS/arch from
 are `gadak_<version>_windows_amd64.zip` and `gadak_<version>_windows_arm64.zip`
 (goreleaser). The desktop pack is a different file —
 `Gadak-<version>-windows-x64.zip` / `windows-arm64` — and is not in
-`checksums.txt` (same as the macOS dmg).
+`checksums.txt` (same as the macOS dmg). GitHub publishes a sha256 for every
+release file, those two included; compare it with your download:
+
+```bash
+gh release view --repo midagedev/gadak --json assets \
+  --jq '.assets[] | select(.name | startswith("Gadak-")) | "\(.digest)  \(.name)"'
+shasum -a 256 Gadak-<version>-arm64.dmg
+```
+
+Without `gh`, the same value is the `digest` field in the Releases API —
+[WINDOWS-SIGNING.md](WINDOWS-SIGNING.md#verify-the-file-you-downloaded) has the
+PowerShell form.
 
 ### Build from source
 
