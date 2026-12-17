@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/midagedev/gadak/internal/clitool"
 )
 
 // The host policy (GDK-1966): the DNS names this serve answers by. The
@@ -211,8 +209,27 @@ func TailscaleDNSName() string {
 	return dns
 }
 
+// tailscaleFallbackPaths covers a serve started by launchd or a login item,
+// whose PATH has no brew directory, and the app-only macOS install, which puts
+// nothing on any PATH (GDK-2039). Off macOS the package lands in /usr/bin.
+var tailscaleFallbackPaths = []string{
+	"/opt/homebrew/bin/tailscale",
+	"/usr/local/bin/tailscale",
+	"/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+}
+
+// TailscalePath is the tailscale CLI on PATH, then in tailscaleFallbackPaths.
+func TailscalePath() (string, bool) {
+	for _, p := range append([]string{"tailscale"}, tailscaleFallbackPaths...) {
+		if found, err := exec.LookPath(p); err == nil {
+			return found, true
+		}
+	}
+	return "", false
+}
+
 func tailscaleSelf(timeout time.Duration) (dnsName, ownerLogin string) {
-	path, ok := clitool.ResolveTailscale(exec.LookPath)
+	path, ok := TailscalePath()
 	if !ok {
 		log.Printf("serve: no tailscale binary found — MagicDNS name not added to allowed hosts, tailnet owner not learned")
 		return "", ""

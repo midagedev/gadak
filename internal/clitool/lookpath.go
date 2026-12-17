@@ -41,24 +41,6 @@ func ResolveNPM(look func(string) (string, error), present func(string) bool) (s
 	return LookPathThen("npm", NPMFallbackPaths, look, present)
 }
 
-// TailscaleFallbackPaths covers a serve started by launchd or a login item,
-// whose PATH has no brew directory, and the app-only macOS install, which puts
-// nothing on any PATH. Off macOS the package lands in /usr/bin.
-var TailscaleFallbackPaths = []string{
-	"/opt/homebrew/bin/tailscale",
-	"/usr/local/bin/tailscale",
-	"/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-}
-
-// ResolveTailscale is LookPath("tailscale"), then TailscaleFallbackPaths.
-// look also answers for the absolute fallbacks, as exec.LookPath does.
-func ResolveTailscale(look func(string) (string, error)) (string, bool) {
-	return LookPathThen("tailscale", TailscaleFallbackPaths, look, func(p string) bool {
-		_, err := look(p)
-		return err == nil
-	})
-}
-
 // NPMNotFoundDetail names every place ResolveNPM looks. Generated from
 // NPMFallbackPaths so the wording cannot drift from the table.
 func NPMNotFoundDetail() string {

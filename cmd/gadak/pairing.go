@@ -31,12 +31,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/midagedev/gadak/internal/clitool"
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/origin"
 	"github.com/midagedev/gadak/internal/pairflow"
 	"github.com/midagedev/gadak/internal/pairing"
+	"github.com/midagedev/gadak/internal/server"
 	"github.com/midagedev/gadak/internal/store"
 )
 
@@ -184,7 +184,7 @@ func tailnetMintHint(label, scope string) string {
 // saturated by two Playwright suites and made the hint assertion flaky
 // (GDK-1306); the hint's wording is what the test owns, not the fork.
 var tailnetStatusJSON = func() ([]byte, error) {
-	path, ok := clitool.ResolveTailscale(exec.LookPath)
+	path, ok := server.TailscalePath()
 	if !ok {
 		return nil, exec.ErrNotFound
 	}
