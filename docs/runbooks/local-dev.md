@@ -20,6 +20,17 @@ go build -o gadak ./cmd/gadak
 `gadak serve` works before any sync exists: it serves the UI and `config.json`,
 and the UI reports that nothing is configured.
 
+## Putting your build where the installed one is
+
+Build straight to the destination: `go build -o ~/.local/bin/gadak ./cmd/gadak`.
+On Apple silicon, `cp` over an existing binary breaks its signature, and macOS
+then kills the process with no message; even `--version` exits 137. If you did
+copy it, `codesign --force --sign - <path>` repairs it.
+
+A build without a release version refuses to move a workspace's cache to a
+newer schema, because the installed release could no longer open it. Give your
+build its own `GADAK_HOME`.
+
 ## Frontend iteration
 
 ```bash

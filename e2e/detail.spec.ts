@@ -1,3 +1,9 @@
+/**
+ * The issue panel: everything the row only hints at (history, comments,
+ * fields) is there, the fields edit in place once a credential is stored,
+ * copy-link gives a link the other person can open, and Esc steps back one
+ * layer at a time.
+ */
 import { type Page } from '@playwright/test'
 import { test, expect } from './helpers'
 import { attachConsoleErrors, gotoApp, searchInput } from './helpers'

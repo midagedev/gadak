@@ -211,6 +211,13 @@ its own window with **no local server at all**: no port, no address, nothing
 new listening. First launch walks through setup in the window.
 [`DESKTOP.md`](DESKTOP.md) has the details.
 
+### Raycast (macOS)
+
+The [Gadak extension](https://www.raycast.com/midagedev/gadak) in the Raycast
+store searches issues and pages, opens saved views and looks people up, all
+from the copy on this computer. It drives the `gadak` you already installed, so
+install one of the above first.
+
 ### Arch Linux
 
 `gadak-bin` is **not in the AUR**. New AUR account registration has been closed

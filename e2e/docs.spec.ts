@@ -1,3 +1,9 @@
+/**
+ * What a reader can rely on when the wiki is in the cache: a space opens as a
+ * list or a tree, a page says where it sits and walks back up, search finds
+ * pages beside issues, and a page comment or attachment shows what the origin
+ * returned, or a sentence a person can act on when it refused.
+ */
 import { type Page, type Route } from '@playwright/test'
 import { test, expect } from './helpers'
 import { attachConsoleErrors, gotoApp, searchInput, walkRows } from './helpers'
