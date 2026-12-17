@@ -1362,7 +1362,7 @@ if [[ -f "$BACKLOG_ARCHIVE" ]] && command -v jq >/dev/null; then
   cited=$(grep -ohE 'GDK-[0-9]+' "${READER_DOCS[@]}" 2>/dev/null | sort -u)
   dangling=$(comm -23 <(printf '%s\n' "$cited") <(printf '%s\n' "$published") | tr '\n' ' ')
   if [[ -n "${dangling// /}" ]]; then
-    fail "reader-facing docs cite GDK keys that are not on the public backlog: $dangling"$'\n'"  label them public and re-run tools/backlog-snapshot.sh, or drop the citation"
+    fail "reader-facing docs cite GDK keys that are not on the public backlog: $dangling"$'\n'"  run tools/backlog-publish.sh KEY, then tools/backlog-snapshot.sh, or drop the citation"
   fi
   ok "every GDK key in reader-facing docs resolves on the public backlog"
 else
@@ -1470,7 +1470,7 @@ dangling=$(comm -23 <(printf '%s\n' "$cited" | sed '/^$/d') <(printf '%s\n' "$re
 if [[ -n "$dangling" ]]; then
   list=$(printf '%s\n' "$dangling" | tr '\n' ' ')
   list="${list%" "}"
-  fail "public surfaces cite GDK keys that are not on the public backlog: $list"$'\n'"  to publish a key: edit KEY --label +public, then tools/backlog-snapshot.sh"$'\n'"  to keep it private: add it to $BACKLOG_PRIVATE with a one-line reason"$'\n'"  the lead does both"
+  fail "public surfaces cite GDK keys that are not on the public backlog: $list"$'\n'"  to publish a key: tools/backlog-publish.sh KEY (it names what would leak), then tools/backlog-snapshot.sh"$'\n'"  already labelled? the last snapshot run failed on some other issue: run it again and read its error"$'\n'"  to keep it private: add it to $BACKLOG_PRIVATE with a one-line reason"$'\n'"  the lead does both"
 fi
 ok "every GDK key on a public surface resolves on the public backlog or the private-key allowlist"
 
