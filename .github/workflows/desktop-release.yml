@@ -297,10 +297,14 @@ jobs:
           cp /tmp/gadak.rb /tmp/tap/Casks/gadak.rb
           # Gate before pushing: a cask that does not pass style must fail the
           # job, not land in the tap. brew style rejects files outside a tap,
-          # so link the clone in as the real tap first (measured locally).
+          # so link the clone in as the real tap first (measured locally), and
+          # name the cask rather than its path: the macos-15 runner's Homebrew
+          # no longer loads a cask from a path and looked for it in
+          # homebrew/cask instead, which failed v0.24.4's publish (run
+          # 49960706583).
           mkdir -p "$(brew --repository)/Library/Taps/midagedev"
           ln -sfn /tmp/tap "$(brew --repository)/Library/Taps/midagedev/homebrew-tap"
-          brew style --cask "$(brew --repository)/Library/Taps/midagedev/homebrew-tap/Casks/gadak.rb"
+          brew style --cask midagedev/tap/gadak
           cd /tmp/tap
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
