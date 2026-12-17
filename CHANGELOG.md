@@ -2,6 +2,47 @@
 
 <sub>English · <a href="CHANGELOG.ko.md">한국어</a></sub>
 
+## v0.24.4 — 2026-12-17
+
+**What sync left out can be brought in.** `gadak sync --issue KEY` reads one
+issue into the cache, even from a project the workspace does not sync (#118,
+thanks @adamatti). It works on Jira and on Linear, and a read that misses with
+"outside this workspace's mirror" now names it. Later passes neither refresh nor
+remove such an issue; run it again for a newer copy. Web links on a Jira issue,
+such as the GitHub pull requests a bot records there, reach the cache when
+`gadak config set remoteLinks true` is on, and a pull request then shows in the
+issue's PR section. It is off by default because Jira answers one issue at a
+time ([GDK-2071]; #114, thanks @vlsi). An issue that Jira search has not indexed
+yet is now read directly, so one you have just created is in the cache at once.
+
+**Connections can be made and renewed in the app, and "me" is you.** The setup
+screen now connects a self-hosted Jira (Server or Data Center) with its address
+and a personal access token; before, only `gadak init --server` could
+([GDK-1828]). Settings can also replace that token. It used to ask for an email
+such a workspace does not have, so an expired token could not be changed there
+([GDK-2089]). A paired device's token lasts 90 days.
+When it ran out, gadak said to fetch a fresh offer from the home machine, and
+then `init --pairing-code-stdin` refused that offer because the workspace was
+already paired. An offer from the same home machine now renews the token and
+leaves the cache and settings alone ([GDK-2085]). The built-in tracker took the
+alphabetically first name as its default user, agents included, so after an
+agent's first write, anything that named nobody could be recorded as that
+agent's, and a newly paired workspace could treat the agent as "me". The default
+user is now always a person ([GDK-2086]). `gadak assign KEY me` assigns the issue
+to you; it used to search for people with "me" in their name.
+
+**Names, files and bug reports get through.** A field holding two
+people with the same display name left the whole issue panel loading forever
+([GDK-2084]; #117, thanks @dneez). `gadak attach get` finds a Korean or accented
+filename uploaded from a Mac, which looks identical to the one you type but is
+encoded differently. In SQL, `pages_full` gives a wiki page its title, dates and
+page ID in one relation. A file over the 64 MB upload limit is refused with that
+reason instead of "file required" ([GDK-1876]). `gadak page attach` puts files on
+a Confluence page ([GDK-2065]). `gadak doctor --bundle` writes the diagnostics
+and the log to one file for a bug report and sends nothing; the plain
+`gadak doctor` output, which quoted recent log lines as they were, now masks the
+issue keys and email addresses in them ([GDK-2037], [GDK-2090]).
+
 ## v0.24.3 — 2026-11-03
 
 **A large Jira Server site no longer costs minutes.** With `projects` set,
@@ -1836,6 +1877,7 @@ priority sorting keyed on `priority_rank`.
 [GDK-1798]: https://gadak.dev/backlog/#/?ks=GDK-1798
 [GDK-1822]: https://gadak.dev/backlog/#/?ks=GDK-1822
 [GDK-1827]: https://gadak.dev/backlog/#/?ks=GDK-1827
+[GDK-1828]: https://gadak.dev/backlog/#/?ks=GDK-1828
 [GDK-1833]: https://gadak.dev/backlog/#/?ks=GDK-1833
 [GDK-1837]: https://gadak.dev/backlog/#/?ks=GDK-1837
 [GDK-1839]: https://gadak.dev/backlog/#/?ks=GDK-1839
@@ -1854,6 +1896,7 @@ priority sorting keyed on `priority_rank`.
 [GDK-1872]: https://gadak.dev/backlog/#/?ks=GDK-1872
 [GDK-1873]: https://gadak.dev/backlog/#/?ks=GDK-1873
 [GDK-1874]: https://gadak.dev/backlog/#/?ks=GDK-1874
+[GDK-1876]: https://gadak.dev/backlog/#/?ks=GDK-1876
 [GDK-1879]: https://gadak.dev/backlog/#/?ks=GDK-1879
 [GDK-1882]: https://gadak.dev/backlog/#/?ks=GDK-1882
 [GDK-1884]: https://gadak.dev/backlog/#/?ks=GDK-1884
@@ -1900,6 +1943,7 @@ priority sorting keyed on `priority_rank`.
 [GDK-2031]: https://gadak.dev/backlog/#/?ks=GDK-2031
 [GDK-2032]: https://gadak.dev/backlog/#/?ks=GDK-2032
 [GDK-2034]: https://gadak.dev/backlog/#/?ks=GDK-2034
+[GDK-2037]: https://gadak.dev/backlog/#/?ks=GDK-2037
 [GDK-2042]: https://gadak.dev/backlog/#/?ks=GDK-2042
 [GDK-2047]: https://gadak.dev/backlog/#/?ks=GDK-2047
 [GDK-2048]: https://gadak.dev/backlog/#/?ks=GDK-2048
@@ -1912,9 +1956,16 @@ priority sorting keyed on `priority_rank`.
 [GDK-2058]: https://gadak.dev/backlog/#/?ks=GDK-2058
 [GDK-2062]: https://gadak.dev/backlog/#/?ks=GDK-2062
 [GDK-2063]: https://gadak.dev/backlog/#/?ks=GDK-2063
+[GDK-2065]: https://gadak.dev/backlog/#/?ks=GDK-2065
 [GDK-2068]: https://gadak.dev/backlog/#/?ks=GDK-2068
 [GDK-2069]: https://gadak.dev/backlog/#/?ks=GDK-2069
 [GDK-2070]: https://gadak.dev/backlog/#/?ks=GDK-2070
+[GDK-2071]: https://gadak.dev/backlog/#/?ks=GDK-2071
 [GDK-2072]: https://gadak.dev/backlog/#/?ks=GDK-2072
 [GDK-2073]: https://gadak.dev/backlog/#/?ks=GDK-2073
 [GDK-2075]: https://gadak.dev/backlog/#/?ks=GDK-2075
+[GDK-2084]: https://gadak.dev/backlog/#/?ks=GDK-2084
+[GDK-2085]: https://gadak.dev/backlog/#/?ks=GDK-2085
+[GDK-2086]: https://gadak.dev/backlog/#/?ks=GDK-2086
+[GDK-2089]: https://gadak.dev/backlog/#/?ks=GDK-2089
+[GDK-2090]: https://gadak.dev/backlog/#/?ks=GDK-2090

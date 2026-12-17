@@ -2,6 +2,45 @@
 
 <sub><a href="CHANGELOG.md">English</a> · 한국어. 영문판을 옮긴 것이고, 영문과 함께 갱신합니다(마지막 동기화 2026-09-09).</sub>
 
+## v0.24.4 — 2026-12-17
+
+**동기화가 가져오지 않은 것도 불러올 수 있습니다.** `gadak sync --issue KEY`는
+이슈 하나를 캐시로 읽어 옵니다. 워크스페이스가 동기화하지 않는 프로젝트의
+이슈도 됩니다(#118, 기여해 주신 @adamatti 님 감사합니다). Jira와 Linear에서 모두
+쓸 수 있고, 캐시 범위 밖이라 못 찾았다는 안내가 이제 이 명령을 알려 줍니다. 이렇게
+가져온 이슈는 이후 동기화가 갱신하지도 지우지도 않으니, 새로 보려면 다시
+실행하세요. Jira 이슈에 걸린 웹 링크(봇이 남기는 GitHub PR 등)는
+`gadak config set remoteLinks true`를 켜면 캐시에 들어오고, PR은 이슈의 PR 칸에
+보입니다. Jira가 이슈 하나씩만 답해 주기 때문에 기본값은 꺼짐입니다([GDK-2071];
+#114, 제보해 주신 @vlsi 님 감사합니다). Jira 검색에 아직 잡히지 않는 이슈는 직접
+읽으므로, 방금 만든 이슈가 바로 캐시에 있습니다.
+
+**연결과 갱신을 앱에서 하고, "나"는 나를 가리킵니다.** 직접 운영하는
+Jira(Server, Data Center)도 이제 설정 화면에서 주소와 개인 액세스 토큰만 넣으면
+연결됩니다. 전에는 `gadak init --server`로만 됐습니다([GDK-1828]). 그 토큰을 설정
+창에서 바꿀 수도 있습니다. 전에는 이런 워크스페이스에 없는 이메일을 요구해서,
+만료된 토큰을 화면에서 바꿀 방법이 없었습니다([GDK-2089]). 페어링한 기기의 토큰은
+90일 동안 유효합니다. 만료되면 gadak은 홈 컴퓨터에서 새 오퍼를 받아 오라고 안내했는데,
+정작 `init --pairing-code-stdin`은 이미 페어링된 워크스페이스라며 그 오퍼를
+거절했습니다. 이제 같은 홈 컴퓨터의 오퍼면 토큰만 갱신하고 캐시와 설정은 그대로
+둡니다([GDK-2085]). 내장 트래커는 에이전트까지 포함해 이름순 첫 사용자를 기본
+사용자로 삼았습니다. 그래서 에이전트가 한 번 쓰고 나면, 누구인지 밝히지 않은
+쓰기가 그 에이전트 이름으로 남거나 새로 페어링한 워크스페이스가 에이전트를 "나"로
+여길 수 있었습니다. 이제 기본 사용자는 언제나 사람입니다([GDK-2086]).
+`gadak assign KEY me`는 나에게 할당합니다. 전에는 이름에 "me"가 들어간 사람을
+찾았습니다.
+
+**이름, 파일, 버그 제보가 막히지 않습니다.** 표시 이름이 같은 사람 둘이 든
+필드가 있으면 이슈 패널 전체가 로딩 상태에서 멈췄습니다([GDK-2084]; #117, 제보해
+주신 @dneez 님 감사합니다). 맥에서 올린 한글 파일은 이름이 똑같아 보여도 인코딩이
+달라 `gadak attach get`이 찾지 못했는데, 이제 찾습니다. SQL에서는 `pages_full`
+하나로 위키 페이지의 제목, 날짜, 페이지 ID를 함께 읽습니다. 업로드 제한 64 MB를
+넘는 파일은 "파일이 없다"가 아니라 크기 때문이라고 알려 줍니다([GDK-1876]). `gadak page attach`는
+Confluence 페이지에 파일을 첨부합니다([GDK-2065]). `gadak doctor --bundle`은 버그
+제보에 붙일 진단 결과와 로그를 파일 하나로 만듭니다. 어디로도 보내지 않습니다.
+`gadak doctor` 출력은 최근 로그를 그대로 인용했는데, 이제 그 안의 이슈 키와
+이메일을 가립니다([GDK-2037], [GDK-2090]).
+
 ## v0.24.3 — 2026-11-03
 
 **큰 Jira Server 사이트에서 몇 분씩 걸리던 일이 사라졌습니다.**
@@ -1739,6 +1778,7 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-1798]: https://gadak.dev/backlog/#/?ks=GDK-1798
 [GDK-1822]: https://gadak.dev/backlog/#/?ks=GDK-1822
 [GDK-1827]: https://gadak.dev/backlog/#/?ks=GDK-1827
+[GDK-1828]: https://gadak.dev/backlog/#/?ks=GDK-1828
 [GDK-1833]: https://gadak.dev/backlog/#/?ks=GDK-1833
 [GDK-1837]: https://gadak.dev/backlog/#/?ks=GDK-1837
 [GDK-1839]: https://gadak.dev/backlog/#/?ks=GDK-1839
@@ -1757,6 +1797,7 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-1872]: https://gadak.dev/backlog/#/?ks=GDK-1872
 [GDK-1873]: https://gadak.dev/backlog/#/?ks=GDK-1873
 [GDK-1874]: https://gadak.dev/backlog/#/?ks=GDK-1874
+[GDK-1876]: https://gadak.dev/backlog/#/?ks=GDK-1876
 [GDK-1879]: https://gadak.dev/backlog/#/?ks=GDK-1879
 [GDK-1882]: https://gadak.dev/backlog/#/?ks=GDK-1882
 [GDK-1884]: https://gadak.dev/backlog/#/?ks=GDK-1884
@@ -1803,6 +1844,7 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-2031]: https://gadak.dev/backlog/#/?ks=GDK-2031
 [GDK-2032]: https://gadak.dev/backlog/#/?ks=GDK-2032
 [GDK-2034]: https://gadak.dev/backlog/#/?ks=GDK-2034
+[GDK-2037]: https://gadak.dev/backlog/#/?ks=GDK-2037
 [GDK-2042]: https://gadak.dev/backlog/#/?ks=GDK-2042
 [GDK-2047]: https://gadak.dev/backlog/#/?ks=GDK-2047
 [GDK-2048]: https://gadak.dev/backlog/#/?ks=GDK-2048
@@ -1815,9 +1857,16 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-2058]: https://gadak.dev/backlog/#/?ks=GDK-2058
 [GDK-2062]: https://gadak.dev/backlog/#/?ks=GDK-2062
 [GDK-2063]: https://gadak.dev/backlog/#/?ks=GDK-2063
+[GDK-2065]: https://gadak.dev/backlog/#/?ks=GDK-2065
 [GDK-2068]: https://gadak.dev/backlog/#/?ks=GDK-2068
 [GDK-2069]: https://gadak.dev/backlog/#/?ks=GDK-2069
 [GDK-2070]: https://gadak.dev/backlog/#/?ks=GDK-2070
+[GDK-2071]: https://gadak.dev/backlog/#/?ks=GDK-2071
 [GDK-2072]: https://gadak.dev/backlog/#/?ks=GDK-2072
 [GDK-2073]: https://gadak.dev/backlog/#/?ks=GDK-2073
 [GDK-2075]: https://gadak.dev/backlog/#/?ks=GDK-2075
+[GDK-2084]: https://gadak.dev/backlog/#/?ks=GDK-2084
+[GDK-2085]: https://gadak.dev/backlog/#/?ks=GDK-2085
+[GDK-2086]: https://gadak.dev/backlog/#/?ks=GDK-2086
+[GDK-2089]: https://gadak.dev/backlog/#/?ks=GDK-2089
+[GDK-2090]: https://gadak.dev/backlog/#/?ks=GDK-2090

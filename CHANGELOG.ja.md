@@ -2,6 +2,37 @@
 
 <sub><a href="CHANGELOG.md">English</a> · <a href="CHANGELOG.ko.md">한국어</a> ·日本語.英語版を訳したもので、英語版と一緒に更新します（最終同期2026-09-09）。</sub>
 
+## v0.24.4 — 2026-12-17
+
+**同期に含まれなかったものも取り込めます。**
+`gadak sync --issue KEY`は、イシュー一つをキャッシュに読み込みます。
+ワークスペースが同期していないプロジェクトのイシューでも使えます(#118、@adamattiさんに感謝します)。
+JiraでもLinearでも動き、キャッシュの範囲外で見つからなかったときの案内がこのコマンドを示すようになりました。
+こうして取り込んだイシューは、その後の同期で更新も削除もされません。新しい内容が必要ならもう一度実行してください。
+Jiraのイシューに付いたWebリンク(ボットが残すGitHubのプルリクエストなど)は、`gadak config set remoteLinks true`でキャッシュに入り、プルリクエストはイシューのPR欄に表示されます。
+Jiraはイシュー一件ずつしか答えないため、既定ではオフです([GDK-2071]、#114、@vlsiさんに感謝します)。
+Jiraの検索にまだ現れないイシューは直接読むので、作成したばかりのイシューがすぐキャッシュに入ります。
+
+**接続も更新もアプリでできるようになり、「me」は自分を指します。**
+自社で運用するJira(Server、Data Center)も、セットアップ画面でアドレスと個人アクセストークンを入力すれば接続できます。以前は`gadak init --server`だけでした([GDK-1828])。
+そのトークンは設定画面で交換できます。以前はこの種のワークスペースにはないメールアドレスを求めていたため、期限切れのトークンを画面から交換できませんでした([GDK-2089])。
+ペアリングしたデバイスのトークンは90日有効です。
+切れるとgadakはホームのマシンで新しいオファーを取得するよう案内しましたが、`init --pairing-code-stdin`は、すでにペアリング済みだとしてそのオファーを拒否していました。
+いまは同じホームのマシンのオファーならトークンだけを更新し、キャッシュと設定はそのまま残します([GDK-2085])。
+内蔵トラッカーは、エージェントも含めた名前順で最初のユーザーを既定のユーザーにしていました。
+そのためエージェントが一度書き込むと、名乗らない書き込みがそのエージェントの名前で残ったり、新しくペアリングしたワークスペースがエージェントを自分とみなしたりすることがありました。
+いまは既定のユーザーが必ず人になります([GDK-2086])。
+`gadak assign KEY me`は自分に割り当てます。以前は名前に「me」を含む人を探していました。
+
+**名前、ファイル、不具合の報告で止まりません。**
+表示名が同じ人が二人入ったフィールドがあると、イシューのパネル全体が読み込み中のまま止まっていました([GDK-2084]、#117、@dneezさんに感謝します)。
+Macからアップロードした日本語のファイル名は、見た目が同じでもエンコードが違うため`gadak attach get`が見つけられませんでしたが、見つかるようになりました。
+SQLでは`pages_full`一つで、Wikiページのタイトル、日付、ページIDをまとめて読めます。
+アップロード上限の64MBを超えるファイルは、「ファイルがない」ではなく大きさが理由だと伝えて拒否します([GDK-1876])。
+`gadak page attach`はConfluenceのページにファイルを添付します([GDK-2065])。
+`gadak doctor --bundle`は、不具合の報告に添える診断結果とログを一つのファイルにまとめます。どこにも送信しません。
+`gadak doctor`の出力は最近のログをそのまま引用していましたが、その中のイシューキーとメールアドレスを伏せるようになりました([GDK-2037]、[GDK-2090])。
+
 ## v0.24.3 — 2026-11-03
 
 **大きなJira Serverサイトで数分かかっていた処理がなくなりました。**
@@ -1831,6 +1862,7 @@ Jiraサイトでも同じ意味になる軸をキーにします。解決の判�
 [GDK-1798]: https://gadak.dev/backlog/#/?ks=GDK-1798
 [GDK-1822]: https://gadak.dev/backlog/#/?ks=GDK-1822
 [GDK-1827]: https://gadak.dev/backlog/#/?ks=GDK-1827
+[GDK-1828]: https://gadak.dev/backlog/#/?ks=GDK-1828
 [GDK-1833]: https://gadak.dev/backlog/#/?ks=GDK-1833
 [GDK-1837]: https://gadak.dev/backlog/#/?ks=GDK-1837
 [GDK-1839]: https://gadak.dev/backlog/#/?ks=GDK-1839
@@ -1849,6 +1881,7 @@ Jiraサイトでも同じ意味になる軸をキーにします。解決の判�
 [GDK-1872]: https://gadak.dev/backlog/#/?ks=GDK-1872
 [GDK-1873]: https://gadak.dev/backlog/#/?ks=GDK-1873
 [GDK-1874]: https://gadak.dev/backlog/#/?ks=GDK-1874
+[GDK-1876]: https://gadak.dev/backlog/#/?ks=GDK-1876
 [GDK-1879]: https://gadak.dev/backlog/#/?ks=GDK-1879
 [GDK-1882]: https://gadak.dev/backlog/#/?ks=GDK-1882
 [GDK-1884]: https://gadak.dev/backlog/#/?ks=GDK-1884
@@ -1895,6 +1928,7 @@ Jiraサイトでも同じ意味になる軸をキーにします。解決の判�
 [GDK-2031]: https://gadak.dev/backlog/#/?ks=GDK-2031
 [GDK-2032]: https://gadak.dev/backlog/#/?ks=GDK-2032
 [GDK-2034]: https://gadak.dev/backlog/#/?ks=GDK-2034
+[GDK-2037]: https://gadak.dev/backlog/#/?ks=GDK-2037
 [GDK-2042]: https://gadak.dev/backlog/#/?ks=GDK-2042
 [GDK-2047]: https://gadak.dev/backlog/#/?ks=GDK-2047
 [GDK-2048]: https://gadak.dev/backlog/#/?ks=GDK-2048
@@ -1907,9 +1941,16 @@ Jiraサイトでも同じ意味になる軸をキーにします。解決の判�
 [GDK-2058]: https://gadak.dev/backlog/#/?ks=GDK-2058
 [GDK-2062]: https://gadak.dev/backlog/#/?ks=GDK-2062
 [GDK-2063]: https://gadak.dev/backlog/#/?ks=GDK-2063
+[GDK-2065]: https://gadak.dev/backlog/#/?ks=GDK-2065
 [GDK-2068]: https://gadak.dev/backlog/#/?ks=GDK-2068
 [GDK-2069]: https://gadak.dev/backlog/#/?ks=GDK-2069
 [GDK-2070]: https://gadak.dev/backlog/#/?ks=GDK-2070
+[GDK-2071]: https://gadak.dev/backlog/#/?ks=GDK-2071
 [GDK-2072]: https://gadak.dev/backlog/#/?ks=GDK-2072
 [GDK-2073]: https://gadak.dev/backlog/#/?ks=GDK-2073
 [GDK-2075]: https://gadak.dev/backlog/#/?ks=GDK-2075
+[GDK-2084]: https://gadak.dev/backlog/#/?ks=GDK-2084
+[GDK-2085]: https://gadak.dev/backlog/#/?ks=GDK-2085
+[GDK-2086]: https://gadak.dev/backlog/#/?ks=GDK-2086
+[GDK-2089]: https://gadak.dev/backlog/#/?ks=GDK-2089
+[GDK-2090]: https://gadak.dev/backlog/#/?ks=GDK-2090
