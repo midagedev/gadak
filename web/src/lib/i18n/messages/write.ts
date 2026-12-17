@@ -705,7 +705,7 @@ export const write = {
   'onboarding.serverTokenHint': {
     en: 'Stored locally in ~/.gadak/config.json and sent only to your Jira. Create one in Jira under your profile → Personal Access Tokens.',
     ko: '~/.gadak/config.json에만 저장되고, 당신의 Jira로만 전송됩니다. Jira의 프로필 → Personal Access Tokens에서 만듭니다.',
-    ja: '~/.gadak/config.jsonにローカル保存され、あなたのJiraにだけ送られます。Jiraのプロフィール → Personal Access Tokensで作成します。',
+    ja: '~/.gadak/config.jsonにローカル保存され、あなたのJiraにだけ送られます。Jiraのプロフィール→ Personal Access Tokensで作成します。',
   },
   'onboarding.serverTokenExpires': {
     en: 'Expires (the date Jira shows for the token)',
