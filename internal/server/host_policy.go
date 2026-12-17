@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/midagedev/gadak/internal/clitool"
 )
 
 // The host policy (GDK-1966): the DNS names this serve answers by. The
@@ -210,9 +212,9 @@ func TailscaleDNSName() string {
 }
 
 func tailscaleSelf(timeout time.Duration) (dnsName, ownerLogin string) {
-	path, err := exec.LookPath("tailscale")
-	if err != nil {
-		log.Printf("serve: no tailscale binary on PATH — MagicDNS name not added to allowed hosts, tailnet owner not learned")
+	path, ok := clitool.ResolveTailscale(exec.LookPath)
+	if !ok {
+		log.Printf("serve: no tailscale binary found — MagicDNS name not added to allowed hosts, tailnet owner not learned")
 		return "", ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/midagedev/gadak/internal/hostenv"
 	"github.com/midagedev/gadak/internal/integrations"
 )
 
@@ -83,7 +84,7 @@ func endInstall(id string) {
 // Order: GADAK_DESKTOP_CLI (test override, exclusive), then the
 // candidates next to this executable (macOS app-bundle Resources/bin,
 // Windows portable sibling gadak.exe), LookPath("gadak"),
-// /opt/homebrew/bin/gadak, /usr/local/bin/gadak.
+// /opt/homebrew/bin/gadak, /usr/local/bin/gadak, the login shell's PATH.
 func resolveDesktopCLI() (string, error) {
 	if p := os.Getenv("GADAK_DESKTOP_CLI"); p != "" {
 		if desktopCLIOK(p) {
@@ -105,6 +106,10 @@ func resolveDesktopCLI() (string, error) {
 		if desktopCLIOK(p) {
 			return p, nil
 		}
+	}
+	// Last, because it may run the login shell: asdf, nix, ~/.local/bin.
+	if p, err := hostenv.LookPath("gadak"); err == nil && p != "" {
+		return p, nil
 	}
 	return "", fmt.Errorf("gadak CLI not found")
 }

@@ -17,6 +17,7 @@ import (
 	gadak "github.com/midagedev/gadak"
 	"github.com/midagedev/gadak/internal/clitool"
 	"github.com/midagedev/gadak/internal/config"
+	"github.com/midagedev/gadak/internal/hostenv"
 	"github.com/midagedev/gadak/internal/skillinstall"
 )
 
@@ -61,8 +62,9 @@ var skillContent = gadak.SkillMarkdown
 // shorter value and restore it with t.Cleanup.
 var mcpProbeTimeout = 3 * time.Second
 
-// lookPath is exec.LookPath; tests inject a stub.
-var lookPath = exec.LookPath
+// lookPath finds a tool the way the user's terminal would, not only on the
+// short PATH the Dock hands the desktop app; tests inject a stub.
+var lookPath = hostenv.LookPath
 
 // fileIsExec reports a path exists and has an execute bit. Tests inject a stub.
 var fileIsExec = isExecutable

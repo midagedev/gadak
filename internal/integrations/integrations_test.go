@@ -14,6 +14,7 @@ import (
 
 	gadak "github.com/midagedev/gadak"
 	"github.com/midagedev/gadak/internal/clitool"
+	"github.com/midagedev/gadak/internal/hostenv"
 	"github.com/midagedev/gadak/internal/skillinstall"
 )
 
@@ -528,6 +529,7 @@ func TestCommandLineToolDetectFlip(t *testing.T) {
 	// must not leak into this row.
 	empty := t.TempDir()
 	t.Setenv("PATH", empty)
+	t.Setenv(hostenv.GuardEnv, "1") // nor the developer's login-shell PATH
 	fileIsExec = func(string) bool { return false }
 
 	item := itemByID(t, List(), idCommandLineTool)

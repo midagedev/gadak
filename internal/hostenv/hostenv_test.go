@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -315,5 +316,35 @@ func TestResolveDropsAnUnframedDump(t *testing.T) {
 	}
 	if len(login.Env) != 0 {
 		t.Errorf("login env = %v; want nothing from an unframed dump", login.Env)
+	}
+}
+
+// A tool the login shell can see and this process cannot is found, and the
+// login shell is not asked when the process PATH already answers (GDK-2039).
+func TestLookPathFallsBackToTheLoginShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no login shell on windows")
+	}
+	tools, near := t.TempDir(), t.TempDir()
+	for dir, name := range map[string]string{tools: "only-in-login", near: "on-path"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	counter := filepath.Join(t.TempDir(), "runs")
+	t.Setenv("SHELL", fakeShell(t, fmt.Sprintf("echo run >> %s\nprintf '"+dumpMarker+"\\0PATH=relative:%s\\0'", counter, tools)))
+	t.Setenv("PATH", near)
+
+	if p, err := LookPath("on-path"); err != nil || p != filepath.Join(near, "on-path") {
+		t.Fatalf("on-path: %q %v", p, err)
+	}
+	if _, err := os.Stat(counter); err == nil {
+		t.Fatal("the login shell ran for a tool already on PATH")
+	}
+	if p, err := LookPath("only-in-login"); err != nil || p != filepath.Join(tools, "only-in-login") {
+		t.Fatalf("only-in-login: %q %v", p, err)
+	}
+	if p, err := LookPath("nowhere"); err == nil {
+		t.Fatalf("nowhere resolved to %q", p)
 	}
 }

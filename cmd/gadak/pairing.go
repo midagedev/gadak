@@ -31,6 +31,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/midagedev/gadak/internal/clitool"
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/origin"
@@ -183,15 +184,16 @@ func tailnetMintHint(label, scope string) string {
 // saturated by two Playwright suites and made the hint assertion flaky
 // (GDK-1306); the hint's wording is what the test owns, not the fork.
 var tailnetStatusJSON = func() ([]byte, error) {
-	if _, err := exec.LookPath("tailscale"); err != nil {
-		return nil, err
+	path, ok := clitool.ResolveTailscale(exec.LookPath)
+	if !ok {
+		return nil, exec.ErrNotFound
 	}
 	// 5s: tailscale answers in milliseconds when its daemon is up; the
 	// bound is for a wedged daemon, and macOS's first exec of a fresh
 	// binary can itself take a second or two.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return execCommandContext(ctx, "tailscale", "status", "--json").Output()
+	return execCommandContext(ctx, path, "status", "--json").Output()
 }
 
 // writePairingMintOutput is the device-mint output contract (GDK-456).

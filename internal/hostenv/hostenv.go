@@ -28,6 +28,8 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -341,4 +343,25 @@ func hasLocaleValue(env []string) bool {
 		}
 	}
 	return false
+}
+
+// LookPath is exec.LookPath, then the login shell's PATH (GDK-2039). A process
+// the Dock or launchd started sees four directories, so a tool installed by
+// brew, asdf, nix or into ~/.local/bin reads as missing there. The login shell
+// is asked only on a miss, and once per process.
+func LookPath(name string) (string, error) {
+	p, err := exec.LookPath(name)
+	if err == nil || strings.ContainsRune(name, filepath.Separator) {
+		return p, err
+	}
+	login := Resolve(context.Background(), runtime.GOOS, "")
+	for _, dir := range filepath.SplitList(envValue(login.Env, "PATH")) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		if found, ferr := exec.LookPath(filepath.Join(dir, name)); ferr == nil {
+			return found, nil
+		}
+	}
+	return p, err
 }
