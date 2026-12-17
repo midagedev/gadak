@@ -65,7 +65,7 @@ func TestSettleServerBaseFollowsTheRedirect(t *testing.T) {
 		auth = r.Header.Get("Authorization")
 		http.Redirect(w, r, "/jira/rest/api/2/serverInfo", http.StatusMovedPermanently)
 	})
-	mux.HandleFunc("/jira/rest/api/2/serverInfo", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "", 401) })
+	mux.HandleFunc("/jira/rest/api/2/serverInfo", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "", http.StatusUnauthorized) })
 	mux.HandleFunc("/away/rest/api/2/serverInfo", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusFound)
 	})
