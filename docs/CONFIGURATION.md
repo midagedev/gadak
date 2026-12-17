@@ -233,7 +233,7 @@ pairs, unitless one-or-two-decimal numbers (`"1.4"`).
 | Axis | Tokens (default) | CSS var |
 | --- | --- | --- |
 | `spacing` | `row` (36px), `row-excerpt` (59px), `control` (32px), `control-sm` (24px) | `--spacing-*` |
-| `layout` | `sidebar` (272px), `sidebar-narrow` (208px), `list` (unset; pins the list column beside an open detail or browser pane; with nothing open the list fills up to 1360px, or up to the pin if that is wider), `list-min` (390px), `detail-min` (438px), `detail-max` (720px), `overlay-max` (560px), `shell-max` (2200px) | `--layout-*` |
+| `layout` | `sidebar` (272px), `sidebar-narrow` (208px), `list` (unset; pins the list column beside a docked detail or browser pane; with nothing docked the list fills up to 1360px, or up to the pin if that is wider), `list-min` (390px), `detail-min` (438px), `detail-max` (720px), `overlay-max` (560px), `shell-max` (2200px) | `--layout-*` |
 | `type` | `micro` (11px), `body` (13px), `title` (15px), `heading` (22px), each with a matching `…-line-height` (1.3 / 1.4 / 1.35 / 1.22), plus `terminal` (13px, range 9–24) | `--text-*` |
 
 **`layout.sidebar` and `layout.list` are also draggable** (GDK-759): the
@@ -242,7 +242,7 @@ the arrow keys (8px a press, Shift for 1px). Tab reaches a grip only after
 the column it follows, so the palette is the short road: its "Resize the
 sidebar" / "Resize the issue list" rows put you straight on the grip with
 the arrow keys live ([GDK-1796]). The
-list's grip is there only while something is open beside the list. The
+list's grip is there only while something is docked beside the list. The
 drag writes these
 same two tokens, so a width set with the pointer and one set with `gadak
 config set ui.tokens.layout.sidebar 300px` are the same value in the same

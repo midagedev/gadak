@@ -808,13 +808,13 @@
     here, 1fr docked, the browse clamp under the pane — and no default paint
     moves. A pin (`gadak config set ui.tokens.layout.list 520px`, which lands
     as a :root rule from user-tokens.ts) replaces the max at every one
-    with a companion open, so the column is that wide in each. The floor
+    with a docked companion, so the column is that wide in each. The floor
     stays --layout-list-min in the docked tracks: minmax() raises a max that
     fell below its own min, so a too-small pin degrades to the floor instead
     of clipping rows. A px value is deliberately never written here — CSS
     consumes this token and never defines it (layout-tokens.test.ts).
 
-    With nothing open there is no companion to give the width to, so here a
+    With nothing docked there is no companion to give the width to, so here a
     pin can only widen the list past its cap, never narrow it: a narrow pin
     left a strip of nothing beside the list once the detail was closed.
   */

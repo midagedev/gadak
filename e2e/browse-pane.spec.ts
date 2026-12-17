@@ -235,12 +235,28 @@ test.describe('in-app browser pane', () => {
     const mock = await mockBrowseRoutes(page)
     await gotoApp(page)
 
+    const palette = page.getByRole('dialog', { name: 'Command palette' })
+    const grip = page.getByTestId('layout-resize-list')
+    const listRow = palette.getByTestId('palette-action-resize-list')
+    const sidebarRow = palette.getByTestId('palette-action-resize-sidebar')
+
+    // The docked detail is a seam: the grip is there and "resize the" finds
+    // its row. That is what makes the two absences below mean something.
     await openIssue(page, 'NMB-110')
+    await expect(grip).toHaveCount(1)
+    await page.keyboard.press('ControlOrMeta+k')
+    await palette.getByRole('combobox').fill('resize the')
+    await expect(sidebarRow).toBeVisible()
+    await expect(listRow).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(palette).toBeHidden()
+
     await openInApp(page, 'NMB-110')
     await expect(page.getByTestId('browse-pane')).toBeVisible()
     await expect.poll(() => mock.active()).toBe('1')
+    // Under 1600px the pane floats over that seam, so the grip goes.
+    await expect(grip).toHaveCount(0)
 
-    const palette = page.getByRole('dialog', { name: 'Command palette' })
     await page.keyboard.press('ControlOrMeta+k')
     await expect(palette).toBeVisible()
     await expect.poll(() => mock.active()).toBe('')
@@ -259,6 +275,12 @@ test.describe('in-app browser pane', () => {
     expect(hit, 'palette must be the frontmost surface at the shipped window size').toBe(
       'Command palette',
     )
+
+    // Same query, same sidebar row: only the list's row is gone.
+    await palette.getByRole('combobox').fill('resize the')
+    await expect(sidebarRow).toBeVisible()
+    await expect(listRow).toHaveCount(0)
+    await palette.getByRole('combobox').fill('')
 
     await palette.getByRole('combobox').click()
     await page.keyboard.type('NMB-110')
