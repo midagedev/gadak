@@ -476,6 +476,15 @@ procedure above absorbs it):
   `internal/archlint`'s five consumers are all test imports; a fan-in table
   built from `Imports` alone calls it dead (v0.22 census).
 
+## Rehearse the release before the tag
+
+`bash tools/release-dryrun.sh` on the commit about to be tagged. It builds both
+bundles, checks that they left the tree clean, and runs GoReleaser with
+`--snapshot --skip=publish`. No other gate walks that path before the tag is
+public (v0.23.0's first tag failed there). For the desktop packages, push a
+throwaway branch and run `gh workflow run desktop-release.yml --ref <branch>`:
+signing and notarization happen only on the runner.
+
 ## Version pins at tag time
 
 The version owner is `git describe --tags --abbrev=0`. After a tag,
