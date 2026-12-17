@@ -671,8 +671,14 @@ func mutateStore(dir string, fn func(*storeDoc) error) error {
 	return nil
 }
 
+// tokenPrefix marks a minted token so the log scrubber and the repository
+// scanner can recognise one on its own (GDK-1819): 43 base64url characters
+// look like anything. Tokens are compared by hash, so ones minted before the
+// prefix keep working until they expire.
+const tokenPrefix = "gdkp_"
+
 func encodeToken(raw []byte) string {
-	return base64.RawURLEncoding.EncodeToString(raw)
+	return tokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
 }
 
 func hashToken(token string) string {

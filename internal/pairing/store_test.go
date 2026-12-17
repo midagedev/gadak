@@ -17,8 +17,8 @@ func TestMintListRevokeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(token) != 43 { // 32 bytes, base64url, unpadded
-		t.Fatalf("token length %d, want 43", len(token))
+	if len(token) != 5+43 || !strings.HasPrefix(token, "gdkp_") { // 32 bytes, base64url, unpadded
+		t.Fatalf("token length %d, want gdkp_ and 43", len(token))
 	}
 	if meta.Hash == "" || strings.Contains(meta.Hash, token) {
 		t.Fatalf("meta hash must be a digest, not the token")

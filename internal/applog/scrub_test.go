@@ -21,6 +21,7 @@ var corpusFixtures = map[string]string{
 	"slack_token":         "xoxb-" + strings.Repeat("1", 10),
 	"github_token":        "ghp_" + strings.Repeat("a", 20),
 	"linear_api_key":      "lin_api_" + strings.Repeat("d", 32),
+	"gadak_pairing_token": "gdkp_" + strings.Repeat("e", 43),
 	"private_key_pem":     "-----BEGIN PRIVATE KEY-----",
 }
 

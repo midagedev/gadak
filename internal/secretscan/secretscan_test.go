@@ -34,6 +34,7 @@ func TestMatch(t *testing.T) {
 		{"github oauth token", "gho_" + strings.Repeat("b", 20), "github_token"},
 		{"github fine-grained pat", "github_pat_" + strings.Repeat("c", 20), "github_token"},
 		{"linear personal api key", "lin_api_" + strings.Repeat("d", 32), "linear_api_key"},
+		{"gadak pairing token", "gdkp_" + strings.Repeat("e", 43), "gadak_pairing_token"},
 		{"pem private key", "-----BEGIN PRIVATE KEY-----", "private_key_pem"},
 		{"pem rsa private key", "-----BEGIN RSA PRIVATE KEY-----", "private_key_pem"},
 		{"pem ec private key", "-----BEGIN EC PRIVATE KEY-----", "private_key_pem"},
@@ -45,6 +46,7 @@ func TestMatch(t *testing.T) {
 		{"basic too short", "Authorization: Basic ABCDEFG", ""},
 		{"bearer too short", "Authorization: Bearer " + strings.Repeat("t", 19), ""},
 		{"github too short", "ghp_" + strings.Repeat("a", 19), ""},
+		{"pairing too short", "gdkp_" + strings.Repeat("e", 19), ""},
 		{"linear too short", "lin_api_" + strings.Repeat("d", 19), ""},
 		{"slack too short", "xoxb-" + strings.Repeat("1", 9), ""},
 
@@ -87,6 +89,7 @@ func TestMatchNamesAreOnlyDeclaredPatterns(t *testing.T) {
 		"slack_token":         true,
 		"github_token":        true,
 		"linear_api_key":      true,
+		"gadak_pairing_token": true,
 		"private_key_pem":     true,
 	}
 	for _, p := range patterns {
@@ -106,6 +109,7 @@ func TestAtlassianPatternAgreesWithRepoScanner(t *testing.T) {
 
 func TestLinearPatternAgreesWithRepoScanner(t *testing.T) {
 	assertScriptVarMatchesPattern(t, "PAT_LINEAR", "linear_api_key")
+	assertScriptVarMatchesPattern(t, "PAT_PAIRING", "gadak_pairing_token")
 }
 
 // assertScriptVarMatchesPattern is the shared body of the two agreement tests:
@@ -164,6 +168,7 @@ var treeScanned = map[string]struct {
 }{
 	"atlassian_api_token": {"ATATT" + strings.Repeat("A", 24), true},
 	"linear_api_key":      {"lin_api_" + strings.Repeat("d", 32), true},
+	"gadak_pairing_token": {"gdkp_" + strings.Repeat("e", 43), true},
 	"slack_token":         {"xoxb-" + strings.Repeat("1", 14), true},
 	"github_token":        {"ghp_" + strings.Repeat("a", 24), true},
 	"http_basic_auth":     {"Authorization: Basic " + strings.Repeat("Q", 12), true},

@@ -30,6 +30,8 @@ var patterns = []Pattern{
 	// gadak may one day mirror is exactly the kind of credential that ends up
 	// pasted into a fixture, and the scanners had no shape for it.
 	{"linear_api_key", regexp.MustCompile(`lin_api_[A-Za-z0-9]{20,}`)},
+	// A device token minted by internal/pairing (GDK-1819).
+	{"gadak_pairing_token", regexp.MustCompile(`gdkp_[A-Za-z0-9_-]{20,}`)},
 	{"private_key_pem", regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----`)},
 }
 

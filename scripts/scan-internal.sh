@@ -73,6 +73,8 @@ PAT_TOKEN='ATATT[A-Za-z0-9+/=_-]{20,}|ATCTT[A-Za-z0-9+/=_-]{20,}'
 # PAT_TOKEN, because internal/secretscan asserts PAT_TOKEN equals its
 # atlassian_api_token regex exactly.
 PAT_LINEAR='lin_api_[A-Za-z0-9]{20,}'
+# A device token minted by gadak pairing (GDK-1819).
+PAT_PAIRING='gdkp_[A-Za-z0-9_-]{20,}'
 # Slack tokens. Byte-identical to internal/secretscan's slack_token regex
 # (valid ERE as written), and pinned to it by the agreement test.
 PAT_SLACK='xox[baprs]-[A-Za-z0-9-]{10,}'
@@ -339,6 +341,8 @@ if [[ -s "$text_list" ]]; then
   # shellcheck disable=SC2046
   grep -nIHE "$PAT_LINEAR" -- $(cat "$text_list") 2>/dev/null \
       | label_hits linear_api_key >>"$hits_file" || true
+  grep -nIHE "$PAT_PAIRING" -- $(cat "$text_list") 2>/dev/null \
+      | label_hits gadak_pairing_token >>"$hits_file" || true
   # shellcheck disable=SC2046
   grep -nIHE "$PAT_SLACK" -- $(cat "$text_list") 2>/dev/null \
       | label_hits slack_token >>"$hits_file" || true
@@ -393,7 +397,7 @@ if [[ -z "$SCAN_DIR" ]]; then
     # The PEM shape runs here too (GDK-1797): a mirrored issue body can carry
     # a pasted key header, and a fixture is real data, not a test vector —
     # the exemption list never applies to this sweep.
-    grep -nE "$PAT_TOKEN|$PAT_LINEAR|$PAT_SLACK|$PAT_GITHUB|$PAT_PEM" "$tmp_strings" 2>/dev/null \
+    grep -nE "$PAT_TOKEN|$PAT_LINEAR|$PAT_PAIRING|$PAT_SLACK|$PAT_GITHUB|$PAT_PEM" "$tmp_strings" 2>/dev/null \
         | sed "s|^|$db:strings:|" >>"$hits_file" || true
     grep -niE "$PAT_BASIC|$PAT_BEARER" "$tmp_strings" 2>/dev/null \
         | sed "s|^|$db:strings:|" >>"$hits_file" || true
