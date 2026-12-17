@@ -279,7 +279,12 @@
   // Checkbox hit = toggle select (separate from opening the row). Shift = range.
   function onCheckClick(e: MouseEvent) {
     e.stopPropagation()
-    if (e.shiftKey) bulk.selectRange(issue.issue_key)
+    select(e.shiftKey)
+  }
+
+  /** What a press does to the selection: shift = range, else toggle. */
+  function select(shiftKey: boolean): void {
+    if (shiftKey) bulk.selectRange(issue.issue_key)
     else bulk.toggle(issue.issue_key)
   }
 
@@ -289,12 +294,8 @@
   // keyboard-only user could not start a bulk selection at all. Click and
   // keydown both call this; only the instrumentation source differs.
   function activateRow(source: 'list-row' | 'list-row-key', shiftKey: boolean): void {
-    if (shiftKey) {
-      bulk.selectRange(issue.issue_key)
-      return
-    }
-    if (bulk.count > 0) {
-      bulk.toggle(issue.issue_key)
+    if (shiftKey || bulk.count > 0) {
+      select(shiftKey)
       return
     }
     selection.toggle(issue.issue_key, source)

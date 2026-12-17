@@ -256,7 +256,11 @@ func (m *Manager) Create(opts Options) (*Session, error) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
+		// No session means no pump, and the pump is what reaps: end the
+		// child here, or it stays a zombie holding its PTY (GDK-2045).
 		_ = proc.kill()
+		_ = proc.closePTY()
+		_, _ = proc.wait()
 		return nil, ErrSessionClosed
 	}
 	m.seq++

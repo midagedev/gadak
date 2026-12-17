@@ -138,8 +138,8 @@ for row in contract_rows:
     for f in surfaces:
         if f == target:
             continue
-        for ln in lines[f]:
-            if string in ln:
+        for ln, dln in zip(lines[f], dlines[f]):
+            if string in ln or string in dln:
                 n += 1
                 break
     disp = row if len(row) <= 70 else row[:67] + '…'

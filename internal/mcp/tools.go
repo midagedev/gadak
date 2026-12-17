@@ -144,7 +144,8 @@ middles still miss ('ency' ≠ 'idempotency'). Latin runs glued straight to CJK
 Do NOT use this for counts, grouping, "who is loaded", "what is stuck",
 "what was reopened", time windows, or epic rollups. Those are gadak_query.
 
-Returns {total, issues:[{key,summary,status}], pages, matches}.
+Returns {total, issues:[{key,summary,status}], pages, matches}. matches maps a
+hit's key to {field, snippet}: the field that matched and the text around it.
 Hydrate an issue key with gadak_issue, or present issue keys with gadak_show.
 A pages[].key is a numeric wiki page id, not an issue key: gadak_issue and
 gadak_show reject it and gadak sync will not help — read the page back with

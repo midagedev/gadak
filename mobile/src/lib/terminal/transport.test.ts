@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   applyServerTextFrame,
@@ -507,5 +508,17 @@ describe('assertAllowedShellEndpoint', () => {
     ]) {
       expect(() => assertAllowedShellEndpoint(bad), bad).toThrow()
     }
+  })
+})
+
+// The refusal is spelled twice, once on each side of the IPC, and the screen
+// matches on the text (GDK-2045).
+describe('the out-of-scope sentence', () => {
+  it('is the same string in shell.rs and transport.ts', () => {
+    const rust = readFileSync(new URL('../../../src-tauri/src/shell.rs', import.meta.url), 'utf8')
+    const ts = readFileSync(new URL('./transport.ts', import.meta.url), 'utf8')
+    const sentence = /const OUT_OF_SCOPE: &str = "([^"]+)";/.exec(rust)?.[1]
+    expect(sentence).toBeTruthy()
+    expect(ts).toContain(`const ENDPOINT_OUT_OF_SCOPE = '${sentence}'`)
   })
 })

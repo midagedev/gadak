@@ -6,7 +6,7 @@
  */
 
 /** Effective status buckets. Server `status_category` is Jira's raw value; UI colors by these 3. */
-export type StatusCategory = 'new' | 'inprogress' | 'done'
+export type { StatusCategory } from './status-category'
 
 type QaImpactState = 'blocking' | 'retest' | 'verified' | 'linked' | ''
 

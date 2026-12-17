@@ -512,7 +512,7 @@ To put the human on a view, do not describe the filters — set them:
 gadak views                         # Jira filters (after sync) + saved views
 gadak views open "the name"         # focuses the running desktop app or serve tab
 gadak views save "Night triage" --jql '…'   # keep a named view in local.db (survives deleting the mirror)
-gadak views save "Triage board" --jql '…' --layout board   # board|list (default list); views open takes --layout with --jql/--keys
+gadak views save "Triage board" --jql '…' --layout board   # board = one column per status, list = rows (default); views open takes --layout with --jql/--keys
 ```
 
 `views open` writes a one-shot hash the UI applies (`ks=` for `--keys`,

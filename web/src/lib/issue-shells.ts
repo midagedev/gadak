@@ -25,7 +25,7 @@
  */
 
 import type { IssueLite } from './types'
-import { categoryFallbackSeen, effectiveCategory, type StatusCategory } from './view-config'
+import { knownCategory } from './status-category'
 import { terminalBase } from './terminal/session'
 import { sessionState, type TerminalSessionInfo, type TerminalSessionState } from './terminal/strip'
 
@@ -61,27 +61,6 @@ export function shellForIssue(
 }
 
 /**
- * The category, only when the app's mapper actually recognized the string.
- *
- * effectiveCategory (view-config.ts) folds through the one owner
- * (status-category.ts, GDK-2042) and its fallback for an unknown key is
- * 'new' (GDK-2004) — safe for *filtering* (it can only miss a reopen,
- * never invent one), but *accusing* may not borrow a fold answer at all:
- * it would judge every row whose status gadak failed to mirror, and every
- * string that is not a category, by the bucket the fallback parked it in.
- *
- * Rather than copy the mapper's key list here — two lists that drift is how
- * "keyed by display name" comes back — this reads the fallback counter the
- * mapper already keeps. A value that moved the counter is one it did not
- * know, and this returns null for it.
- */
-function recognizedCategory(raw: string): StatusCategory | null {
-  const before = categoryFallbackSeen()
-  const cat = effectiveCategory(raw)
-  return categoryFallbackSeen() === before ? cat : null
-}
-
-/**
  * In progress here, with no live shell on it.
  *
  * Keyed on status_category, never on a display name: `status === 'In
@@ -98,7 +77,9 @@ export function isUnattendedInProgress(
 ): boolean {
   if (!issue) return false
   if (!issue.status_category || issue.status_category.trim() === '') return false
-  if (recognizedCategory(issue.status_category) !== 'inprogress') return false
+  // knownCategory and not the fold: a fold parks an unknown string in 'new',
+  // which is safe for filtering and wrong for accusing a row of anything.
+  if (knownCategory(issue.status_category) !== 'inprogress') return false
   return shellForIssue(sessions, issue.issue_key) === null
 }
 

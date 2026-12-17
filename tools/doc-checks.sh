@@ -210,7 +210,7 @@ python3 - "$FILE_CENSUS" <<'CENSUSPY'
 import os
 import sys
 
-PRUNE = {".git", "node_modules", "dist"}
+PRUNE = {".git", "node_modules", "dist", "test-results"}
 rows = []
 for dirpath, dirnames, filenames in os.walk("."):
     dirnames[:] = [d for d in dirnames if d not in PRUNE]
