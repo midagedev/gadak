@@ -348,3 +348,24 @@ func TestLookPathFallsBackToTheLoginShell(t *testing.T) {
 		t.Fatalf("nowhere resolved to %q", p)
 	}
 }
+
+// Environ hands a child the process's own variables with the login shell's
+// PATH entries after them: claude and npm are scripts that look for node on
+// the PATH they are given, so finding them (LookPath) is only half of it.
+func TestEnvironCarriesTheLoginPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no login shell on windows")
+	}
+	tools, near := t.TempDir(), t.TempDir()
+	t.Setenv("SHELL", fakeShell(t, fmt.Sprintf("printf '"+dumpMarker+"\\0PATH=%s\\0GADAK_WORKSPACE=from-rc\\0'", tools)))
+	t.Setenv("PATH", near)
+	t.Setenv("GADAK_WORKSPACE", "this-window")
+
+	env := Environ()
+	if got := pathEntries(envValue(env, "PATH")); len(got) != 2 || got[0] != near || got[1] != tools {
+		t.Errorf("PATH = %v; want [%s %s] — the process's entries, then the login shell's", got, near, tools)
+	}
+	if got := envValue(env, "GADAK_WORKSPACE"); got != "this-window" {
+		t.Errorf("GADAK_WORKSPACE = %q; the process's own identity must survive the merge", got)
+	}
+}
