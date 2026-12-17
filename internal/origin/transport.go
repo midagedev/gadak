@@ -422,7 +422,12 @@ func PairedServerVersion(endpoint string) string {
 func foldPairedRoundTrip(t *serveOriginTransport, resp *http.Response, err error) (*http.Response, error) {
 	ep := t.endpointURL()
 	if err != nil {
-		if isUnreachable(err) {
+		// A connection closed before any response is a bare EOF, never a
+		// *net.OpError: a serve quitting or restarting answers that way, and
+		// create then blamed a missing --project (GDK-1829). It is decided
+		// here and not in isUnreachable, because past this point an EOF can
+		// also be a JSON decoder reading an empty body.
+		if isUnreachable(err) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return nil, unreachableError(ep)
 		}
 		return nil, err

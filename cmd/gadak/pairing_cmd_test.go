@@ -855,6 +855,31 @@ func TestCreatePairedUnreachableIsNotPassProject(t *testing.T) {
 	}
 }
 
+// GDK-1829: a serve that closes the connection without answering reaches the
+// client as EOF. The RST helper above meets it only when the runner is slow,
+// so this server produces it every time: it reads the request, then closes.
+func TestCreatePairedClosedWithoutAnswerIsUnreachable(t *testing.T) {
+	dir := emptyHome(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		_ = conn.Close()
+	}))
+	t.Cleanup(srv.Close)
+	if err := pairing.SaveRemote(dir, pairing.Remote{Endpoint: srv.URL, Token: "pair-token", Label: "laptop"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := capture(t, func() error {
+		return cmdCreate([]string{"hello from a paired workspace"})
+	})
+	if err == nil || !strings.Contains(err.Error(), "cannot reach the home serve") {
+		t.Fatalf("want pairing unreachable sentence, got %v", err)
+	}
+}
+
 func TestCreatePairedRevokedTokenNamesRevoke(t *testing.T) {
 	dir := emptyHome(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
