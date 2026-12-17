@@ -55,6 +55,19 @@ async function measureRows(
 ): Promise<Metrics> {
   const body = page.frameLocator('[data-testid="dashboard-frame"]').locator('body')
   await expect(body.locator(rowSel).first()).toBeVisible()
+  // The wall refits on its own resize event, and a sandboxed frame hears of a
+  // new size after the host has laid it out. Measuring in between reads the
+  // old fold against the new edge.
+  const host = page.getByTestId('dashboard-frame')
+  await expect
+    .poll(async () => {
+      const inner = await body.evaluate(() => window.innerHeight)
+      return inner - (await host.evaluate((el) => el.clientHeight))
+    })
+    .toBe(0)
+  await body.evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+  )
   return await body.evaluate(
     (_body, [rowSel, scrollSel]) => {
       const legend = document.querySelector(scrollSel) as HTMLElement
