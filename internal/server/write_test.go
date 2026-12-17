@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	gosync "sync"
 	"testing"
 
 	"context"
@@ -43,6 +44,9 @@ import (
 type fakeJira struct {
 	*httptest.Server
 	t *testing.T
+	// mu serializes route: a write reads its catalogs side by side (GDK-937),
+	// so requests arrive concurrently and the fields below are shared.
+	mu gosync.Mutex
 
 	calls              []string                   // "METHOD /path"
 	bodies             map[string]json.RawMessage // last body per "METHOD /path"
@@ -75,7 +79,11 @@ func newFakeJira(t *testing.T) *fakeJira {
 			"allowedValues":[{"id":"v1","name":"1.2.0"}]},
 		"customfield_20000": {"schema":{"type":"user"},"operations":["set"]}
 	}`
-	f.Server = httptest.NewServer(http.HandlerFunc(f.route))
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.route(w, r)
+	}))
 	t.Cleanup(f.Close)
 	return f
 }
@@ -258,6 +266,8 @@ func (f *fakeJira) route(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *fakeJira) called(tag string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, c := range f.calls {
 		if c == tag {
 			return true
