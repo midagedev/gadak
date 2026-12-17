@@ -71,8 +71,8 @@
   import { mediaViewer } from './stores/media-viewer.svelte'
   import { t } from './lib/i18n'
   import { bindPaletteOpener, bindShortcutsOpener } from './lib/unified-search'
-  import { isOverlayModal, layoutTokenStyle } from './lib/viewport-regime'
-  import { viewport } from './lib/viewport-regime.svelte'
+  import { hasListSeam, isOverlayModal, layoutTokenStyle } from './lib/viewport-regime'
+  import { browseDock, viewport } from './lib/viewport-regime.svelte'
   import { terminalChrome } from './lib/terminal/pane.svelte'
 
   const LAST_VIEW_KEY = STORAGE_KEYS.lastView
@@ -494,6 +494,9 @@
    * the module's own subscription rather than per-component copies.
    */
   const overlayModal = $derived(isOverlayModal(viewport.regime, panelOpen))
+  const listSeam = $derived(
+    hasListSeam(viewport.regime, panelOpen, browse.paneOpen, browseDock.current),
+  )
 
   /*
    * The sidebar is the one frame the detail-panel overlay cannot make inert
@@ -757,9 +760,12 @@
            rides its seam without a fixed position to keep in sync. Docked
            only: in the overlay regime the panel covers the list and the
            sidebar is a narrow rail at its stepped width, so there is no
-           two-column seam to pull. -->
+           two-column seam to pull. The list's grip also needs a column on
+           its other side (hasListSeam). -->
       {#if viewport.regime === 'docked'}
         <LayoutResizeHandle axis="sidebar" />
+      {/if}
+      {#if listSeam}
         <LayoutResizeHandle axis="list" />
       {/if}
 

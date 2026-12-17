@@ -22,7 +22,9 @@
  * Importers use the explicit `.svelte` suffix, the store convention
  * (panel.svelte).
  */
+import { MediaQuery } from 'svelte/reactivity'
 import {
+  BROWSE_DOCKED_MIN_PX,
   readNarrowViewport,
   readViewportRegime,
   subscribeViewportNarrow,
@@ -30,6 +32,9 @@ import {
 } from './viewport-regime'
 
 export const viewport = $state({ regime: readViewportRegime(), narrow: readNarrowViewport() })
+
+/** Whether the window is wide enough for an open browser pane to dock. */
+export const browseDock = new MediaQuery(`min-width: ${BROWSE_DOCKED_MIN_PX}px`)
 
 // Module-lifetime on purpose: the regime is an app-lifetime value and the
 // underlying matchMedia singleton (viewport-regime.ts) already persists the

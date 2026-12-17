@@ -57,6 +57,8 @@ export const VIEWPORT_DOCKED_MIN_PX =
 export const LAYOUT_SIDEBAR_NARROW_PX = 208
 /** The last viewport px the narrow step paints at — under 900, shared with the terminal overlay sheet. */
 export const LAYOUT_NARROW_MAX_PX = 899
+/** From here up app.css docks the browser pane in column 3; below, it floats. Pinned to the CSS by layout-tokens.test.ts. */
+export const BROWSE_DOCKED_MIN_PX = 1600
 
 export type ViewportRegime = 'docked' | 'overlay'
 
@@ -183,6 +185,21 @@ export function subscribeViewportRegime(onChange: RegimeListener): () => void {
 
 export function isOverlayModal(regime: ViewportRegime, panelOpen: boolean): boolean {
   return regime === 'overlay' && panelOpen
+}
+
+/**
+ * Whether the list's right edge is a seam that can be dragged: only when a
+ * docked column sits on the other side of it. With nothing open the closed
+ * grid does not narrow to the pinned width, so a grip there would move nothing.
+ * A floating browser pane covers the seam, whatever is open underneath it.
+ */
+export function hasListSeam(
+  regime: ViewportRegime,
+  panelOpen: boolean,
+  browseOpen: boolean,
+  browseDocked: boolean,
+): boolean {
+  return regime === 'docked' && (browseOpen ? browseDocked : panelOpen)
 }
 
 type NarrowListener = (narrow: boolean) => void

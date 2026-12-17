@@ -14,8 +14,9 @@
  * axis, because "up" and "bigger" only coincide on a grip that is on the TOP
  * edge of the thing it sizes.
  *
- * The two vi.mock lines mirror layout-resize.test.ts: importing
- * lib/layout-resize pulls settings-write, which pulls the write store.
+ * The first two vi.mock lines mirror layout-resize.test.ts: importing
+ * lib/layout-resize pulls settings-write, which pulls the write store. The
+ * third is for command-palette, which reaches the issues store.
  */
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
@@ -24,7 +25,9 @@ vi.mock('./config', async (importOriginal) => {
   return { ...actual, isHostedDemo: () => false }
 })
 vi.mock('../stores/write.svelte', () => ({ write: { toast: vi.fn() } }))
+vi.mock('../stores/issues.svelte', () => ({ issues: {} }))
 
+import { paletteActionItems, type PaletteActionInput } from './command-palette'
 import {
   KEY_COMMIT_DELAY_MS,
   RESIZE_STEP_FINE_PX,
@@ -169,4 +172,17 @@ describe('a grip paints many and saves once (GDK-1815)', () => {
     expect(handleGripKey(g, 'Tab', false)).toBe(false)
     expect(g.value, 'nothing painted').toBe(272)
   })
+})
+
+test('the palette offers the list grip only while the list has a seam', () => {
+  const ids = (listSeam: boolean): string[] =>
+    paletteActionItems({
+      docked: true,
+      listSeam,
+      query: '',
+      host: {},
+    } as PaletteActionInput).map((item) => item.id)
+  expect(ids(true)).toContain('a:resize-list')
+  expect(ids(false)).not.toContain('a:resize-list')
+  expect(ids(false), 'the sidebar row does not depend on it').toContain('a:resize-sidebar')
 })
