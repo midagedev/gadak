@@ -3,7 +3,7 @@ package store
 // migrations are applied in order and the index+1 is the schema version. A
 // released migration is never edited; a schema change is a new entry at the end
 // plus a documented row in specs/000-product/data-model.md.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49, schemaV50, schemaV51, schemaV52, schemaV53, schemaV54, schemaV55}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49, schemaV50, schemaV51, schemaV52, schemaV53, schemaV54, schemaV55, schemaV56}
 
 // MirrorSchemaVersion is the mirror schema level this build writes
 // (len(migrations)) — the head of a have/head pair. `gadak doctor` prints it
@@ -1196,4 +1196,23 @@ INSERT INTO deleted_items_v55 (key, source_id, deleted_at)
 DROP TABLE deleted_items;
 ALTER TABLE deleted_items_v55 RENAME TO deleted_items;
 CREATE INDEX deleted_items_at ON deleted_items(deleted_at);
+`
+
+// schemaV56 indexes the two hierarchy columns. parent_key and
+// epic_key had none, so every "children of X" read walked the whole issue
+// table — and the sync write path asks exactly that on every batch
+// (affectedEpicKeys: the batch's children and grandchildren, three walks).
+// Measured on an 80,000-issue mirror: that one query took up to 1.8s per
+// 100-issue batch, 800 batches in a first sync. Indexes only; no row
+// changes, nothing the origin would need to regenerate.
+//
+// issues_status covers the status id -> category map (StatusCategories),
+// which every single-issue read builds — `gadak issue` and the issue detail
+// route — by asking for the distinct pairs across all issues. Without it
+// that was a walk of the table: 62ms of a 120ms `gadak issue` on the same
+// mirror, 7ms with it.
+const schemaV56 = `
+CREATE INDEX IF NOT EXISTS issues_parent ON issues_raw(parent_key) WHERE parent_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS issues_epic ON issues_raw(epic_key) WHERE epic_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS issues_status ON issues_raw(status_id, status_category);
 `

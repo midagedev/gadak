@@ -170,7 +170,7 @@ func (db *DB) TableCount(ctx context.Context, table string) (int, error) {
 // the number the settings UI has always shown (GDK-610).
 func (db *DB) IssueCommentCount(ctx context.Context) (int, error) {
 	var n int
-	err := db.sql.QueryRowContext(ctx, "SELECT COALESCE(SUM(comment_count), 0) FROM issues").Scan(&n)
+	err := db.sql.QueryRowContext(ctx, "SELECT COALESCE(SUM(comment_count), 0) FROM issues_raw").Scan(&n)
 	return n, err
 }
 

@@ -155,7 +155,10 @@ func FormatDuration(d time.Duration) string {
 func (db *DB) StatusCategories(ctx context.Context) (map[string]string, error) {
 	out := map[string]string{}
 	rows, err := db.sql.QueryContext(ctx,
-		`SELECT DISTINCT status_id, status_category FROM issues
+		// issues_raw, not the issues view: the view joins every row to its
+		// item, which this map has no use for and which keeps the planner
+		// off the covering index (issues_status).
+		`SELECT DISTINCT status_id, status_category FROM issues_raw
 		 WHERE status_id IS NOT NULL AND status_id <> ''
 		   AND status_category IS NOT NULL AND status_category <> ''`)
 	if err != nil {

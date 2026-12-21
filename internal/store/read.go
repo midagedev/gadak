@@ -255,7 +255,7 @@ func (db *DB) ProjectSource(ctx context.Context, projectKey string) (string, err
 func (db *DB) ProjectIssueCounts(ctx context.Context, sourceID string) (map[string]int, error) {
 	rows, err := db.sql.QueryContext(ctx, `
 		SELECT i.project_key, COUNT(*)
-		FROM issues i JOIN items it ON it.id = i.item_id
+		FROM issues_raw i JOIN items it ON it.id = i.item_id
 		WHERE it.source_id = ? AND i.project_key IS NOT NULL AND i.project_key != ''
 		GROUP BY i.project_key`, sourceID)
 	if err != nil {

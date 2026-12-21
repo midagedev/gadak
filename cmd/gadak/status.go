@@ -292,7 +292,7 @@ func mirrorProjectKeys(db *store.DB) ([]string, error) {
 	if db == nil {
 		return nil, fmt.Errorf("nil db")
 	}
-	rows, err := db.Query(`SELECT DISTINCT project_key FROM issues WHERE project_key IS NOT NULL AND project_key != '' ORDER BY 1`)
+	rows, err := db.Query(`SELECT DISTINCT project_key FROM issues_raw WHERE project_key IS NOT NULL AND project_key != '' ORDER BY 1`)
 	if err != nil {
 		return nil, err
 	}
