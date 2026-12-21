@@ -237,7 +237,7 @@ Markers:
     bean — both are read, and the state is lowercased so `active` means the
     same thing on either (`internal/sync/sprint.go:196`, GDK-1650). The
     state on an issue row is re-derived from the `sprints` table on every
-    tick (`internal/store/write.go:1954`, GDK-1661): a sprint closing moves
+    tick (`internal/store/write.go:1974`, GDK-1661): a sprint closing moves
     no `updated` on the done issues that stay in it, so the projection
     alone went stale.
 

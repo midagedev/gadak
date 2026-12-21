@@ -93,10 +93,9 @@ func TestSchemaV55DeletedItemsShapeAndRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	head.Close()
-	raw, err := sql.Open("sqlite", "file:"+old)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Back through v57 first (it is not replayable over a head file), then
+	// the v54 tombstone shape.
+	raw := rewindToV56(t, old)
 	for _, stmt := range []string{
 		`DROP TABLE deleted_items`,
 		`CREATE TABLE deleted_items (key TEXT PRIMARY KEY, source_id TEXT NOT NULL, deleted_at TEXT NOT NULL)`,

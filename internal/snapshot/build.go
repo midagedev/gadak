@@ -314,6 +314,17 @@ func loadIssues(src *sql.DB) ([]issueRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Since schema 57 the two documents live beside the row and the issues
+	// view answers them; an older source still has them in issues_raw.
+	viewCols, err := columnNames(src, "issues")
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range []string{"description_adf", "raw"} {
+		if !slices.Contains(issueCols, c) && slices.Contains(viewCols, c) {
+			issueCols = append(issueCols, c)
+		}
+	}
 
 	// Join items ↔ issues on item_id = id.
 	q := fmt.Sprintf(`
@@ -491,7 +502,10 @@ func insertPageBundle(tx *sql.Tx, p pageRow, ch children) error {
 	if err := insertRow(tx, "items", itemColumns, item); err != nil {
 		return err
 	}
-	if err := insertRow(tx, "pages", pageColumns, page); err != nil {
+	if err := insertRow(tx, "pages_raw", pageColumns, page); err != nil {
+		return err
+	}
+	if err := insertRow(tx, "page_bodies", pageBodyColumns, page); err != nil {
 		return err
 	}
 
@@ -705,7 +719,7 @@ func copyDevLinks(src *sql.DB, tx *sql.Tx, planned []plannedIssue) error {
 func tableExists(db *sql.DB, name string) (bool, error) {
 	var n int
 	err := db.QueryRow(
-		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, name,
+		`SELECT COUNT(*) FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?`, name,
 	).Scan(&n)
 	return n > 0, err
 }
@@ -781,6 +795,9 @@ func insertIssueBundle(tx *sql.Tx, p plannedIssue, itemID, key string, ch childr
 		return err
 	}
 	if err := insertRow(tx, "issues_raw", issueColumns, issue); err != nil {
+		return err
+	}
+	if err := insertRow(tx, "issue_bodies", issueBodyColumns, issue); err != nil {
 		return err
 	}
 
@@ -907,14 +924,17 @@ var (
 		"parent_key", "labels", "components", "fix_versions", "affects_versions",
 		"environment_text", "duedate", "resolution", "created_at", "updated_at",
 		"status_changed_at", "resolved_at", "reopen_count", "reopened_at",
-		"assignee_changed_at", "comment_count", "description_adf", "custom", "raw",
+		"assignee_changed_at", "comment_count", "custom",
 		"reopen_reason", "cloned_from", "hierarchy_level", "epic_key",
 	}
-	pageColumns = []string{
+	// The documents live beside their rows since schema 57.
+	issueBodyColumns = []string{"item_id", "description_adf", "raw"}
+	pageColumns      = []string{
 		"item_id", "space_key", "parent_id", "version", "status",
-		"body_adf", "labels", "excerpt",
+		"labels", "excerpt",
 	}
-	commentColumns = []string{
+	pageBodyColumns = []string{"item_id", "body_adf"}
+	commentColumns  = []string{
 		"id", "item_id", "external_id", "author", "author_id",
 		"body_adf", "body_text", "created_at", "updated_at",
 		// parent_id is the wiki thread shape. Absent from this list it meant
@@ -940,10 +960,11 @@ var notNullDefaults = map[string]map[string]any{
 		"priority_rank": 0, "reopen_count": 0, "comment_count": 0,
 		"reopen_reason": "", "cloned_from": "", "priority_id": "",
 	},
-	"pages": {
+	"pages_raw": {
 		"version": 1, "parent_id": "", "status": "current",
-		"body_adf": "", "labels": "[]", "excerpt": "",
+		"labels": "[]", "excerpt": "",
 	},
+	"page_bodies": {"body_adf": ""},
 }
 
 // cloneChildRows copies one child table's rows onto a planned issue. Every

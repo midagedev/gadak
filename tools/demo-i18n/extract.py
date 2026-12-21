@@ -67,7 +67,7 @@ def extract(db: Path) -> dict:
     s = {}
     # Document order groups a document's nodes under adjacent ids.
     for key, title, desc in con.execute(
-        "SELECT i.key, it.title, i.description_adf FROM issues_raw i JOIN items it ON it.id = i.item_id ORDER BY i.key"):
+        "SELECT i.key, it.title, i.description_adf FROM issues i JOIN items it ON it.id = i.item_id ORDER BY i.key"):
         s[f"issue:{key}:title"] = title or ""
         for n, t in enumerate(text_nodes(desc)):
             s[f"issue:{key}:desc:{n}"] = t

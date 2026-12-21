@@ -196,7 +196,7 @@ func TestPageGetStorageNoBodySaysSo(t *testing.T) {
 		t.Fatalf("open mirror: %v", err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`UPDATE pages SET body_adf = '' WHERE item_id = (SELECT id FROM items WHERE key = ?)`, id); err != nil {
+	if _, err := db.Exec(`UPDATE page_bodies SET body_adf = '' WHERE item_id = (SELECT id FROM items WHERE key = ?)`, id); err != nil {
 		t.Fatalf("empty body_adf: %v", err)
 	}
 	_, err = capture(t, func() error { return cmdPage([]string{"get", id, "--storage"}) })

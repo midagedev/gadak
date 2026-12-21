@@ -56,7 +56,7 @@ func seedFinishedBench(b *testing.B, db *DB, n int, end time.Time) {
 			at := end.Add(-time.Duration(i%90*24) * time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")
 			items = append(items, "(?, 'jira', 'issue', ?, ?, ?, '2026-01-01', ?, '2026-01-02')")
 			itemArgs = append(itemArgs, id, fmt.Sprintf("%d", i), key, fmt.Sprintf("issue %d", i), at)
-			issues = append(issues, "(?, ?, 'NMB', 'done', 'done', 1, 0, 0, '{}', ?, ?)")
+			issues = append(issues, "(?, ?, 'NMB', 'done', 'done', 1, 0, 0, ?, ?)")
 			issueArgs = append(issueArgs, id, key, at, fmt.Sprintf("%d.5", i%720+1))
 		}
 		if _, err := tx.ExecContext(ctx,
@@ -65,7 +65,7 @@ func seedFinishedBench(b *testing.B, db *DB, n int, end time.Time) {
 			b.Fatal(err)
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO issues_raw (item_id, key, project_key, status_id, status_category, priority_rank, reopen_count, comment_count, raw, resolved_at, cycle_hours) VALUES `+strings.Join(issues, ","),
+			`INSERT INTO issues_raw (item_id, key, project_key, status_id, status_category, priority_rank, reopen_count, comment_count, resolved_at, cycle_hours) VALUES `+strings.Join(issues, ","),
 			issueArgs...); err != nil {
 			b.Fatal(err)
 		}

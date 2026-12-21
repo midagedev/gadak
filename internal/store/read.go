@@ -177,7 +177,7 @@ const issueLiteSelect = `
 	       i.security_level_id, i.security_level, COALESCE(it.url, ''),
 	       i.started_at, i.last_activity_at, i.cycle_hours, i.open_blockers,
 	       i.carryover_count, i.blocked_hours, i.blocked_since
-	FROM issues i JOIN items it ON it.id = i.item_id`
+	FROM issues_raw i JOIN items it ON it.id = i.item_id`
 
 // ErrKeyAmbiguous means one key exists under more than one source (a Jira
 // project ENG and a Linear team key ENG both mint ENG-1). A write routed by

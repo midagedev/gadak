@@ -131,8 +131,8 @@ func seedIdentityIssue(t *testing.T, db *DB, sourceID, key, statusCat, assigneeI
 		t.Fatalf("seed item %s: %v", key, err)
 	}
 	if _, err := db.sql.Exec(`
-		INSERT INTO issues_raw (item_id, key, project_key, status_category, assignee_id, assignee_email, reporter_id, reporter_email, priority_rank, reopen_count, comment_count, raw)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, '{}')`,
+		INSERT INTO issues_raw (item_id, key, project_key, status_category, assignee_id, assignee_email, reporter_id, reporter_email, priority_rank, reopen_count, comment_count)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0)`,
 		itemID, key, key[:strings.Index(key, "-")], statusCat, assigneeID, assigneeEmail, reporterID, reporterEmail); err != nil {
 		t.Fatalf("seed issue %s: %v", key, err)
 	}

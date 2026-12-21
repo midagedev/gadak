@@ -1455,20 +1455,23 @@ func TestInsertRowNotNullDefaults(t *testing.T) {
 			priority_rank INTEGER NOT NULL, reopen_count INTEGER NOT NULL,
 			comment_count INTEGER NOT NULL, reopen_reason TEXT NOT NULL,
 			cloned_from TEXT NOT NULL, priority_id TEXT NOT NULL)`,
-		"pages": `CREATE TABLE pages (
+		// Since schema 57 the page row and its document are two tables.
+		"pages_raw": `CREATE TABLE pages_raw (
 			version INTEGER NOT NULL, parent_id TEXT NOT NULL,
-			status TEXT NOT NULL, body_adf TEXT NOT NULL,
+			status TEXT NOT NULL,
 			labels TEXT NOT NULL, excerpt TEXT NOT NULL)`,
+		"page_bodies": `CREATE TABLE page_bodies (body_adf TEXT NOT NULL)`,
 	}
 	want := map[string]map[string]any{
 		"issues_raw": {
 			"priority_rank": 0, "reopen_count": 0, "comment_count": 0,
 			"reopen_reason": "", "cloned_from": "", "priority_id": "",
 		},
-		"pages": {
+		"pages_raw": {
 			"version": 1, "parent_id": "", "status": "current",
-			"body_adf": "", "labels": "[]", "excerpt": "",
+			"labels": "[]", "excerpt": "",
 		},
+		"page_bodies": {"body_adf": ""},
 	}
 	for table, ddl := range schema {
 		if _, err := db.Exec(ddl); err != nil {

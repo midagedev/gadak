@@ -136,9 +136,7 @@ WIRE = {
         # than as realism. A component is no less data than a label. The
         # census now checks this column, which is what closes the axis the
         # GDK-1847 gate was blind to.
-        "description_adf": "ADF payload; body_text beside it is generated from the same tree",
         "custom": "custom field map, JSON",
-        "raw": "origin JSON blob",
         "created_at": "timestamp",
         "updated_at": "timestamp",
         "resolved_at": "timestamp",
@@ -150,6 +148,12 @@ WIRE = {
         "first_sprint_at": "timestamp",
         "blocked_since": "timestamp",
     },
+    # The two documents an issue carries, beside the row since schema 57.
+    "issue_bodies": {
+        "item_id": "row id into items",
+        "description_adf": "ADF payload; body_text beside it is generated from the same tree",
+        "raw": "origin JSON blob",
+    },
     "comments": {
         "id": "comment id",
         "item_id": "row id into items",
@@ -160,12 +164,15 @@ WIRE = {
     },
     # pages.status is the Confluence lifecycle enum ("current"/"draft"), not a
     # word the reader sees.
-    "pages": {
+    "pages_raw": {
         "item_id": "row id into items",
         "space_key": "space key",
         # labels: see issues_raw above — checked since 2026-09-18 (GDK-1976).
-        "body_adf": "ADF payload; excerpt beside it is generated from the same tree",
         "status": "lifecycle enum (current/draft)",
+    },
+    "page_bodies": {
+        "item_id": "row id into items",
+        "body_adf": "ADF payload; excerpt beside it is generated from the same tree",
     },
     "sprints": {
         "source_id": "source id",
@@ -348,7 +355,7 @@ PEOPLE_REASON = "person name — Latin on purpose in every locale"
 # file's ko/ja passes were both green throughout, because a translation that
 # is complete against a Korean "English" source is complete.
 #
-# `issues_raw.raw` stays exempt (it is WIRE above): that column is the
+# `issue_bodies.raw` stays exempt (it is WIRE above): that column is the
 # origin's own payload, and this fixture's origin was a Korean-locale Jira
 # account, so its issuetype/status display names are Korean by construction
 # while the projection beside them is English. That pair is worth keeping —

@@ -389,13 +389,13 @@ func upsertRecord(tx *sql.Tx, b Batch, r IssueRecord) (upsertResult, error) {
 			labels, components, fix_versions, fix_version_ids, affects_versions, environment_text,
 			duedate, resolution, resolution_id, created_at, updated_at,
 			status_changed_at, resolved_at, reopen_count, reopened_at, reopen_reason,
-			assignee_changed_at, comment_count, description_adf, custom, raw, cloned_from,
+			assignee_changed_at, comment_count, custom, cloned_from,
 			hierarchy_level, sprint_id, sprint_name, sprint_state,
 			security_level_id, security_level,
 			started_at, cycle_hours, last_activity_at, open_blockers,
 			carryover_count, first_sprint_id, first_sprint_at,
 			blocked_hours, blocked_since)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		it.ID, it.Key, nz(is.ProjectKey), nz(is.IssueType), nz(is.IssueTypeID),
 		nz(is.Status), nz(is.StatusID), nz(is.StatusCategory), nz(is.Priority), is.PriorityID, d.PriorityRank,
 		nz(is.Assignee), nz(is.AssigneeID), nz(is.AssigneeEmail), nz(is.Reporter),
@@ -404,13 +404,22 @@ func upsertRecord(tx *sql.Tx, b Batch, r IssueRecord) (upsertResult, error) {
 		jsonArray(is.AffectsVersions), nz(is.EnvironmentText),
 		nz(is.Duedate), nz(is.Resolution), is.ResolutionID, nz(it.CreatedAt), nz(it.UpdatedAt),
 		d.StatusChangedAt, d.ResolvedAt, d.ReopenCount, d.ReopenedAt, d.ReopenReason,
-		d.AssigneeChangedAt, d.CommentCount, jsonRaw(is.DescriptionADF),
-		jsonObject(is.Custom), jsonRaw(is.Raw), d.ClonedFrom,
+		d.AssigneeChangedAt, d.CommentCount,
+		jsonObject(is.Custom), d.ClonedFrom,
 		is.HierarchyLevel, nzInt64(is.SprintID), nz(is.SprintName), nz(is.SprintState),
 		nz(is.SecurityLevelID), nz(is.SecurityLevel),
 		d.StartedAt, d.CycleHours, d.LastActivityAt, 0,
 		d.CarryoverCount, d.FirstSprintID, d.FirstSprintAt,
 		d.BlockedHours, d.BlockedSince,
+	); err != nil {
+		return upsertResult{}, err
+	}
+	// The two large documents live beside the row, not in it (schemaV57):
+	// a scan of issues_raw must never walk through them.
+	if _, err := tx.Exec(`
+		INSERT INTO issue_bodies (item_id, description_adf, raw) VALUES (?,?,?)
+		ON CONFLICT(item_id) DO UPDATE SET description_adf = excluded.description_adf, raw = excluded.raw`,
+		it.ID, jsonRaw(is.DescriptionADF), jsonRaw(is.Raw),
 	); err != nil {
 		return upsertResult{}, err
 	}
@@ -857,7 +866,7 @@ func upsertPageRecord(tx *sql.Tx, r PageRecord, knownProjects map[string]bool) (
 	if pg.Version <= 0 {
 		pg.Version = 1
 	}
-	if _, err := tx.Exec(`DELETE FROM pages WHERE item_id = ?`, it.ID); err != nil {
+	if _, err := tx.Exec(`DELETE FROM pages_raw WHERE item_id = ?`, it.ID); err != nil {
 		return false, err
 	}
 	bodyADF := ""
@@ -866,11 +875,19 @@ func upsertPageRecord(tx *sql.Tx, r PageRecord, knownProjects map[string]bool) (
 	}
 	excerpt := pageExcerptFromADF(bodyADF)
 	if _, err := tx.Exec(`
-		INSERT INTO pages (item_id, space_key, parent_id, version, status, body_adf, labels, excerpt)
-		VALUES (?,?,?,?,?,?,?,?)`,
-		// parent_id/space_key/status/body_adf/excerpt are NOT NULL — empty string, never nil.
+		INSERT INTO pages_raw (item_id, space_key, parent_id, version, status, labels, excerpt)
+		VALUES (?,?,?,?,?,?,?)`,
+		// parent_id/space_key/status/excerpt are NOT NULL — empty string, never nil.
 		// labels is a JSON array string ("[]" when absent), matching issues.labels.
-		it.ID, pg.SpaceKey, pg.ParentID, pg.Version, pg.Status, bodyADF, jsonArray(pg.Labels), excerpt,
+		it.ID, pg.SpaceKey, pg.ParentID, pg.Version, pg.Status, jsonArray(pg.Labels), excerpt,
+	); err != nil {
+		return false, err
+	}
+	// The document lives beside the row (schemaV57), as issue bodies do.
+	if _, err := tx.Exec(`
+		INSERT INTO page_bodies (item_id, body_adf) VALUES (?,?)
+		ON CONFLICT(item_id) DO UPDATE SET body_adf = excluded.body_adf`,
+		it.ID, bodyADF,
 	); err != nil {
 		return false, err
 	}

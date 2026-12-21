@@ -35,7 +35,13 @@ writing a batch no longer walks the whole issue table to find its children: an
 load of that cache is 1.3 MB on the wire instead of 10.4 MB — nothing on the
 same machine, most of the wait over a tailnet or on a phone. Reading one issue
 no longer scans the table for its status map: 25 ms instead of 120 on an
-80,000-issue cache.
+80,000-issue cache. And the cache no longer keeps an issue's source payload or
+a page's body inside the row every list walks (schema 57), so a read that does
+not ask for them never touches them: on that 80,000-issue cache `gadak retro`
+takes 0.78 seconds instead of 1.09 and `gadak search --jql` 0.64 instead of
+0.93. The first run after upgrading reorganises the file once — 14 seconds for
+a 740 MB cache — says so, and other gadak commands started meanwhile wait for
+it instead of failing.
 
 ## v0.24.4 — 2026-12-17
 

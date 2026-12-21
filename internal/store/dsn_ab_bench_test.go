@@ -62,7 +62,7 @@ func seedCensusBench(b *testing.B, db *DB, n int) {
 			case 2:
 				cat = "done"
 			}
-			issues = append(issues, "(?, ?, 'NMB', ?, ?, 0, 0, '{}')")
+			issues = append(issues, "(?, ?, 'NMB', ?, ?, 0, 0)")
 			issueArgs = append(issueArgs, id, key, cat, i%6)
 		}
 		if _, err := tx.ExecContext(ctx,
@@ -71,7 +71,7 @@ func seedCensusBench(b *testing.B, db *DB, n int) {
 			b.Fatal(err)
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO issues_raw (item_id, key, project_key, status_category, priority_rank, reopen_count, comment_count, raw) VALUES `+strings.Join(issues, ","),
+			`INSERT INTO issues_raw (item_id, key, project_key, status_category, priority_rank, reopen_count, comment_count) VALUES `+strings.Join(issues, ","),
 			issueArgs...); err != nil {
 			b.Fatal(err)
 		}

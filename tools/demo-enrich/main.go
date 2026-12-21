@@ -240,7 +240,7 @@ func seedPageRefComment(tx *sql.Tx) error {
 	// itself uses — issue|text refs from bare keys are left untouched.
 	var bodyADF, bodyText string
 	if err := tx.QueryRow(
-		`SELECT r.description_adf, i.body_text FROM issues_raw r JOIN items i ON i.id = r.item_id WHERE r.item_id = ?`,
+		`SELECT r.description_adf, i.body_text FROM issues r JOIN items i ON i.id = r.item_id WHERE r.item_id = ?`,
 		id,
 	).Scan(&bodyADF, &bodyText); err != nil {
 		return err

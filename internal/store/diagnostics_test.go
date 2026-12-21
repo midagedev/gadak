@@ -97,8 +97,8 @@ func seedCensusIssue(t *testing.T, db *DB, ext string, category any, rank int) {
 		t.Fatal(err)
 	}
 	if _, err := db.sql.Exec(`
-		INSERT INTO issues_raw (item_id, key, project_key, status_category, priority_rank, reopen_count, comment_count, raw)
-		VALUES (?, ?, 'NMB', ?, ?, 0, 0, '{}')`,
+		INSERT INTO issues_raw (item_id, key, project_key, status_category, priority_rank, reopen_count, comment_count)
+		VALUES (?, ?, 'NMB', ?, ?, 0, 0)`,
 		"jira:"+ext, key, category, rank); err != nil {
 		t.Fatal(err)
 	}

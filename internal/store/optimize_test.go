@@ -71,17 +71,27 @@ func TestOptimizePlannerStatsCostAtScale(t *testing.T) {
 		}
 		defer stItem.Close()
 		stRaw, err := tx.PrepareContext(context.Background(),
-			`INSERT INTO issues_raw (item_id, key, raw) VALUES (?, ?, ?)`)
+			`INSERT INTO issues_raw (item_id, key) VALUES (?, ?)`)
 		if err != nil {
 			return err
 		}
 		defer stRaw.Close()
+		// The payload lives beside the row since schema 57.
+		stBody, err := tx.PrepareContext(context.Background(),
+			`INSERT INTO issue_bodies (item_id, raw) VALUES (?, ?)`)
+		if err != nil {
+			return err
+		}
+		defer stBody.Close()
 		for i := 1; i <= nItems; i++ {
 			key := fmt.Sprintf("NMB-%d", i)
 			if _, err := stItem.ExecContext(context.Background(), "jira:"+key, key, "issue "+key); err != nil {
 				return err
 			}
-			if _, err := stRaw.ExecContext(context.Background(), "jira:"+key, key, raw); err != nil {
+			if _, err := stRaw.ExecContext(context.Background(), "jira:"+key, key); err != nil {
+				return err
+			}
+			if _, err := stBody.ExecContext(context.Background(), "jira:"+key, raw); err != nil {
 				return err
 			}
 		}

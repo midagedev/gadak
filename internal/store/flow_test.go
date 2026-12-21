@@ -156,8 +156,8 @@ func seedFlowV42(t *testing.T) string {
 			t.Fatal(err)
 		}
 		if _, err := raw.Exec(`
-			INSERT INTO issues_raw (item_id, key, project_key, status_id, status_category, priority_rank, reopen_count, comment_count, raw)
-			VALUES (?, ?, 'STD', ?, ?, 0, 0, 0, '{}')`,
+			INSERT INTO issues_raw (item_id, key, project_key, status_id, status_category, priority_rank, reopen_count, comment_count)
+			VALUES (?, ?, 'STD', ?, ?, 0, 0, 0)`,
 			itemID, key, statusID, category); err != nil {
 			raw.Close()
 			t.Fatal(err)
@@ -410,8 +410,8 @@ func TestRecomputeOpenBlockersResolvesCatalogNames(t *testing.T) {
 				return err
 			}
 			_, err := tx.Exec(`
-				INSERT INTO issues_raw (item_id, key, project_key, status_category, priority_rank, reopen_count, comment_count, raw)
-				VALUES (?, ?, 'STD', ?, 0, 0, 0, '{}')`, itemID, key, category)
+				INSERT INTO issues_raw (item_id, key, project_key, status_category, priority_rank, reopen_count, comment_count)
+				VALUES (?, ?, 'STD', ?, 0, 0, 0)`, itemID, key, category)
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -755,8 +755,8 @@ func TestMigrateV49RecomputesReopenCount(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := raw.Exec(`
-			INSERT INTO issues_raw (item_id, key, project_key, status_id, status_category, priority_rank, reopen_count, comment_count, raw)
-			VALUES (?, ?, 'STD', ?, ?, 0, 0, 0, '{}')`,
+			INSERT INTO issues_raw (item_id, key, project_key, status_id, status_category, priority_rank, reopen_count, comment_count)
+			VALUES (?, ?, 'STD', ?, ?, 0, 0, 0)`,
 			itemID, key, statusID, category); err != nil {
 			raw.Close()
 			t.Fatal(err)

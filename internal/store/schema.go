@@ -3,7 +3,7 @@ package store
 // migrations are applied in order and the index+1 is the schema version. A
 // released migration is never edited; a schema change is a new entry at the end
 // plus a documented row in specs/000-product/data-model.md.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49, schemaV50, schemaV51, schemaV52, schemaV53, schemaV54, schemaV55, schemaV56}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49, schemaV50, schemaV51, schemaV52, schemaV53, schemaV54, schemaV55, schemaV56, schemaV57}
 
 // MirrorSchemaVersion is the mirror schema level this build writes
 // (len(migrations)) — the head of a have/head pair. `gadak doctor` prints it
@@ -1215,4 +1215,94 @@ const schemaV56 = `
 CREATE INDEX IF NOT EXISTS issues_parent ON issues_raw(parent_key) WHERE parent_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS issues_epic ON issues_raw(epic_key) WHERE epic_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS issues_status ON issues_raw(status_id, status_category);
+`
+
+// schemaV57 moves the three large documents out of the rows that are scanned.
+//
+// issues_raw carried description_adf and raw (the origin's JSON for the issue,
+// tens of kilobytes on a real Jira site) in the middle of the row, and every
+// column added since v32 sits after them. SQLite reads a row front to back:
+// reaching epic_key, sprint_name or last_activity_at meant walking raw's
+// overflow chain first, for every row. pages had the same shape — body_adf
+// ahead of labels and excerpt, which every document list reads.
+//
+// The documents go to side tables keyed by item_id, so no later ALTER TABLE
+// ADD COLUMN can put a column behind them again. The views keep every column
+// name and its position: `issues` and `issues_full` still answer raw and
+// description_adf, and `pages` becomes a view over pages_raw with body_adf
+// where it was. Writes go to the tables — issues_raw
+// and issue_bodies, pages_raw and page_bodies — never to the views.
+//
+// The views reach a document with a scalar subquery, not a join. SQLite
+// drops an unused LEFT JOIN for a plain read but keeps it for an aggregate,
+// and a view that contains one is materialised whole when it is the right
+// side of someone else's LEFT JOIN (the search recipe joins pages that way).
+// A subquery in the select list has neither problem: it runs only for a row
+// whose document was asked for, and pages stays a one-table view the planner
+// can flatten anywhere. schema_v57_test pins this with query plans.
+//
+// The copies join items: foreign keys are on, and one orphan projection row
+// (possible in a file an older build wrote with them off) would otherwise
+// fail the INSERT and lock that mirror out of every later open.
+//
+// The column list is spelled out, not i.*: a view expands * when it is
+// created (the v32 rule), and the two joined columns have to land in the
+// middle. An ALTER TABLE issues_raw ADD COLUMN must still rebuild the view,
+// as before.
+//
+// This is the one migration that rewrites most of the file; migrate checks
+// the disk before it starts, says so on stderr, and compacts the file after.
+const schemaV57 = `
+CREATE TABLE issue_bodies (
+  item_id         TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  description_adf TEXT,
+  raw             TEXT
+);
+INSERT INTO issue_bodies (item_id, description_adf, raw)
+  SELECT r.item_id, r.description_adf, r.raw
+  FROM issues_raw r JOIN items it ON it.id = r.item_id;
+
+CREATE TABLE page_bodies (
+  item_id  TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  body_adf TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO page_bodies (item_id, body_adf)
+  SELECT p.item_id, p.body_adf FROM pages p JOIN items it ON it.id = p.item_id;
+
+DROP VIEW issues_full;
+DROP VIEW issues;
+ALTER TABLE issues_raw DROP COLUMN raw;
+ALTER TABLE issues_raw DROP COLUMN description_adf;
+ALTER TABLE pages DROP COLUMN body_adf;
+ALTER TABLE pages RENAME TO pages_raw;
+
+CREATE VIEW pages AS
+  SELECT p.item_id, p.space_key, p.parent_id, p.version, p.status,
+         COALESCE((SELECT b.body_adf FROM page_bodies b WHERE b.item_id = p.item_id), '') AS body_adf,
+         p.labels, p.excerpt
+  FROM pages_raw p;
+
+CREATE VIEW issues AS
+  SELECT it.title AS summary,
+         i.item_id, i.key, i.project_key, i.issue_type, i.issue_type_id,
+         i.status, i.status_id, i.status_category, i.priority,
+         i.priority_rank, i.assignee, i.assignee_id, i.assignee_email,
+         i.reporter, i.reporter_id, i.reporter_email, i.parent_key, i.labels,
+         i.components, i.fix_versions, i.affects_versions,
+         i.environment_text, i.duedate, i.resolution, i.created_at,
+         i.updated_at, i.status_changed_at, i.resolved_at, i.reopen_count,
+         i.reopened_at, i.assignee_changed_at, i.comment_count,
+         (SELECT b.description_adf FROM issue_bodies b WHERE b.item_id = i.item_id) AS description_adf,
+         i.custom,
+         (SELECT b.raw FROM issue_bodies b WHERE b.item_id = i.item_id) AS raw,
+         i.reopen_reason, i.cloned_from,
+         i.hierarchy_level, i.epic_key, i.priority_id, i.resolution_id,
+         i.sprint_id, i.sprint_name, i.sprint_state, i.fix_version_ids,
+         i.security_level_id, i.security_level, i.started_at, i.cycle_hours,
+         i.last_activity_at, i.open_blockers, i.carryover_count,
+         i.first_sprint_id, i.first_sprint_at, i.blocked_hours,
+         i.blocked_since,
+         COALESCE(it.body_text, '') AS description_text
+  FROM issues_raw i JOIN items it ON it.id = i.item_id;
+CREATE VIEW issues_full AS SELECT * FROM issues;
 `

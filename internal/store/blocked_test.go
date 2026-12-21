@@ -174,8 +174,8 @@ func TestMigrateV50DerivesBlockedColumns(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := raw.Exec(`
-			INSERT INTO issues_raw (item_id, key, project_key, status_id, status_category, priority_rank, reopen_count, comment_count, raw)
-			VALUES (?, ?, 'STD', '3', 'inprogress', 0, 0, 0, '{}')`, itemID, key); err != nil {
+			INSERT INTO issues_raw (item_id, key, project_key, status_id, status_category, priority_rank, reopen_count, comment_count)
+			VALUES (?, ?, 'STD', '3', 'inprogress', 0, 0, 0)`, itemID, key); err != nil {
 			raw.Close()
 			t.Fatal(err)
 		}
@@ -354,8 +354,8 @@ func TestMigrateV50DoesNotClaimNeverFlagged(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := raw.Exec(`
-			INSERT INTO issues_raw (item_id, key, project_key, status_id, status_category, priority_rank, reopen_count, comment_count, raw)
-			VALUES (?, ?, 'FLG', '3', 'inprogress', 0, 0, 0, '{}')`, id, key); err != nil {
+			INSERT INTO issues_raw (item_id, key, project_key, status_id, status_category, priority_rank, reopen_count, comment_count)
+			VALUES (?, ?, 'FLG', '3', 'inprogress', 0, 0, 0)`, id, key); err != nil {
 			raw.Close()
 			t.Fatal(err)
 		}

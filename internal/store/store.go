@@ -449,7 +449,147 @@ func (db *DB) migrate() error {
 	if have == want {
 		return nil
 	}
-	return db.write(ctx, func(tx *sql.Tx) error {
+	rewrote, err := db.migrateTx(ctx, have, want)
+	if err != nil {
+		return err
+	}
+	if rewrote {
+		db.compactAfterRewrite(ctx)
+	}
+	return nil
+}
+
+// rewriteVersion is the one migration that rewrites most of the file
+// (schemaV57 moves the large documents out of issues_raw and pages).
+// rewriteNoticeBytes is the size below which that is too quick to mention.
+const rewriteVersion = 57
+
+var rewriteNoticeBytes int64 = 256 << 20 // var: a test crosses it with a small file
+
+// planRewrite reports whether this open carries an existing mirror across
+// rewriteVersion and is large enough for a person to notice. It is called
+// under the write lock with the level read there, so a process that only
+// waited for another's migration plans nothing: it neither announces work it
+// will not do, nor measures a volume the other's WAL has filled, nor
+// compacts a second time. It refuses
+// before anything is written when the volume cannot hold the rewrite: an
+// out-of-space failure halfway would roll back cleanly and then fail the
+// same way on every later open, with nothing saying why. Measured on a
+// 2.06 GB mirror: 1.58 GB of WAL at the peak and a file 1.45 GB larger
+// before compaction, so the floor is 1.5 times the file.
+func (db *DB) planRewrite(have, want int) (bool, error) {
+	if have == 0 || have >= rewriteVersion || want < rewriteVersion {
+		return false, nil
+	}
+	fi, err := os.Stat(db.path)
+	if err != nil || fi.Size() < rewriteNoticeBytes {
+		return false, nil
+	}
+	size := uint64(fi.Size())
+	need := size + size/2
+	if free, ok := volumeFree(filepath.Dir(db.path)); ok && free < need {
+		return false, fmt.Errorf("store: %s: this version reorganises the cache once and needs about %s free on its volume to do it; %s is free. "+
+			"Free the space and run gadak again, or delete the cache file and let the next sync refill it — nothing is lost, the origin has every row",
+			db.path, humanBytes(need), humanBytes(free))
+	}
+	log.Printf("store: %s: reorganising the cache for this version (%s, one time) — this can take a minute; other gadak commands wait for it",
+		db.path, humanBytes(size))
+	return true, nil
+}
+
+// compactAfterRewrite hands the pages the rewrite freed back to the volume.
+// Best effort: a mirror that is not compacted is correct, only larger, and
+// the free pages are reused as it grows. VACUUM builds a second copy and
+// replays it through the WAL, so it is skipped when the volume is short, and
+// its failure (another process holding the file) is a log line.
+func (db *DB) compactAfterRewrite(ctx context.Context) {
+	start := time.Now()
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	if _, err := db.sql.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		log.Printf("store: %s: checkpoint after reorganising: %v", db.path, err)
+	}
+	fi, err := os.Stat(db.path)
+	if err != nil {
+		return
+	}
+	size := uint64(fi.Size())
+	if free, ok := volumeFree(filepath.Dir(db.path)); ok && free < 2*size {
+		log.Printf("store: %s: reorganised; not compacting (%s free, %s needed) — the file stays %s and reuses the space as it grows",
+			db.path, humanBytes(free), humanBytes(2*size), humanBytes(size))
+		return
+	}
+	if _, err := db.sql.ExecContext(ctx, `VACUUM`); err != nil {
+		log.Printf("store: %s: reorganised; compacting skipped: %v", db.path, err)
+		return
+	}
+	if _, err := db.sql.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		log.Printf("store: %s: checkpoint after compacting: %v", db.path, err)
+	}
+	after := size
+	if fi, err := os.Stat(db.path); err == nil {
+		after = uint64(fi.Size())
+	}
+	log.Printf("store: %s: cache reorganised (%s -> %s, compacted in %s)",
+		db.path, humanBytes(size), humanBytes(after), time.Since(start).Round(time.Second))
+}
+
+// volumeFree is diskFree behind a seam, so a test can stand in a short volume.
+var volumeFree = diskFree
+
+func humanBytes(n uint64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%d MB", n>>20)
+	}
+	return fmt.Sprintf("%d KB", n>>10)
+}
+
+// migrationWait bounds how long an open waits for another process's
+// migration. The rewrite holds the write lock for tens of seconds on a large
+// mirror; busy_timeout alone (5s) made every gadak command started meanwhile
+// fail with "database is locked".
+const migrationWait = 5 * time.Minute
+
+// migrateTx reports whether this process carried the file across the
+// rewrite (and so owes it the compaction).
+func (db *DB) migrateTx(ctx context.Context, have, want int) (rewrote bool, err error) {
+	deadline := time.Now().Add(migrationWait)
+	said := false
+	for {
+		rewrote, err = db.migrateOnce(ctx, want)
+		if err == nil || !sqliteBusy(err) || time.Now().After(deadline) {
+			return rewrote, err
+		}
+		if !said {
+			log.Printf("store: %s: another gadak process is upgrading this cache (schema %d -> %d) — waiting for it", db.path, have, want)
+			said = true
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+func (db *DB) migrateOnce(ctx context.Context, want int) (rewrote bool, err error) {
+	err = db.write(ctx, func(tx *sql.Tx) error {
+		rewrote = false // a retried attempt starts over
+		// Read the level again under the write lock: the read in migrate
+		// was taken before it, and a second process that migrated in
+		// between left nothing to do. Replaying from the stale number ran
+		// a migration twice ("table already exists").
+		var have int
+		if err := tx.QueryRow("PRAGMA user_version").Scan(&have); err != nil {
+			return err
+		}
+		if have >= want {
+			return nil
+		}
+		plan, err := db.planRewrite(have, want)
+		if err != nil {
+			return err
+		}
+		rewrote = plan
 		// The identity temp views read issues_full, which several migrations
 		// drop and rebuild; a temp view outliving its table fails the whole
 		// migration (GDK-1438, whoami.go). Down for the duration, back up on
@@ -518,6 +658,10 @@ func (db *DB) migrate() error {
 		}
 		return createIdentityViewsTx(tx)
 	})
+	if err != nil {
+		rewrote = false
+	}
+	return rewrote, err
 }
 
 // mirrorDSN is the Open DSN. _txlock=immediate makes BeginTx take the write

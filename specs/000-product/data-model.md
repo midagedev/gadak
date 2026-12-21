@@ -123,6 +123,10 @@ of the three 0.x promises above.
 The columns below are the storage columns (`issues_raw`, and therefore also
 part of the `issues` view). Joined to `items` on `item_id`.
 
+Two of them are not stored in `issues_raw` since v57: `description_adf` and
+`raw` live in `issue_bodies` (below), and the views read them from there. They
+keep their names and their positions in `issues` / `issues_full`.
+
 | Column | Type | Notes |
 | --- | --- | --- |
 | `item_id` | TEXT PK | FK to `items.id` |
@@ -167,10 +171,10 @@ part of the `issues` view). Joined to `items` on `item_id`.
 | `reopened_at` | TEXT | Derived: most recent reopen |
 | `assignee_changed_at` | TEXT | Derived |
 | `comment_count` | INTEGER | Derived |
-| `description_adf` | TEXT (JSON) | Raw ADF, rendered by the UI |
+| `description_adf` | TEXT (JSON) | Raw ADF, rendered by the UI. View column since v57 (stored in `issue_bodies`) |
 | `description_text` | TEXT | Flattened plain text, same flattening as `environment_text`. View column on `issues`/`issues_full` (`items.body_text`; NULL → `''`). Not stored on `issues_raw` |
 | `custom` | TEXT (JSON object) | Mapped custom fields, keyed by config alias |
-| `raw` | TEXT (JSON) | Full source payload. Escape hatch; not a contract |
+| `raw` | TEXT (JSON) | Full source payload. Escape hatch; not a contract. View column since v57 (stored in `issue_bodies`) |
 | `reopen_reason` | TEXT | Derived (v3): first comment at/after the last reopen. Heuristic; `''` when none |
 | `cloned_from` | TEXT | Derived (v3): key of the clone origin. `''` when not a clone |
 | `started_at` | TEXT | Derived (v43): first transition into an `inprogress` category, or `created_at` for an issue born in progress (oldest status entry leaves progress, or no history on a history-bearing origin and in progress now). NULL when the issue never entered progress, and always NULL on Linear (no history to read). A stamp, not a duration — aging against it is the reader's query |
@@ -195,6 +199,23 @@ and the larger id when the state ties. Sync discovers the field from
 there is no hardcoded customfield id; the board and sprint catalog is the
 `boards` and `sprints` tables below. The next
 sync fills existing rows; the migration does not backfill.
+
+## `issue_bodies` (v57)
+
+The two large documents an issue carries, beside its row. Internal, like
+`issues_raw`: read them as `issues.description_adf` and `issues.raw`.
+
+They were columns in the middle of `issues_raw` until v57. SQLite reads a row
+front to back, so every column added after them (`epic_key`, the sprint
+columns, the flow columns) cost a walk through the whole source payload, for
+every row of every list. Moving the documents out is what makes a read that
+does not ask for them never touch them.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `item_id` | TEXT PK | FK to `items.id`, `ON DELETE CASCADE` |
+| `description_adf` | TEXT (JSON) | Raw ADF, rendered by the UI. NULL when the issue has no description |
+| `raw` | TEXT (JSON) | Full source payload. Escape hatch; not a contract |
 
 ## `versions` (v31)
 
@@ -302,7 +323,13 @@ generated strings, so the UI joins here for a human name.
 | `kind` | TEXT | Source's space type string (`global` / `personal`) |
 | `homepage_id` | TEXT | Content id of the space's root page (`expand=homepage`); `''` until learned. Breadcrumbs drop the trail segment with this id — the space label already fills that slot |
 
-## `pages` (v9, `body_adf` v10, `labels` v13, `excerpt` v15)
+## `pages` (v9, `body_adf` v10, `labels` v13, `excerpt` v15; a view since v57)
+
+Since v57 `pages` is a view: the columns below with `body_adf` read from
+`page_bodies`, over the storage table `pages_raw` (every column here except
+`body_adf`). Same reason as `issue_bodies` — the document sat in front of
+`labels` and `excerpt`, which every document list reads. Sync writes the two
+tables; queries keep reading `pages`.
 
 The document projection (Confluence pages; decision 0006). Joined to `items` on
 `item_id`; the item row carries `kind = 'page'`, the numeric page id as `key`,
@@ -328,6 +355,19 @@ that opens the SQLite file directly (GDK-2082).
 | `body_adf` | TEXT | Raw ADF document (v10) — what the detail view renders; `body_text` stays the FTS-only flattening |
 | `labels` | TEXT (JSON array) | Page label names, alphabetical (v13). `'[]'` when none; only the first `metadata.labels` page (≤25) is collected |
 | `excerpt` | TEXT | One-line body preview for document lists (v15). Derived from `body_adf` plain text: whitespace collapsed, at most 200 runes, cut at a word boundary when one exists (CJK at the rune limit). `''` when the body is empty. FTS is contentless, so this column is the only store-side plain preview; recomputed on every page upsert and backfilled on the v15 migration |
+
+## `pages_raw` (v57)
+
+The storage table under the `pages` view: `item_id`, `space_key`,
+`parent_id`, `version`, `status`, `labels`, `excerpt`, as documented above.
+Internal — written by sync, never a query surface.
+
+## `page_bodies` (v57)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `item_id` | TEXT PK | FK to `items.id`, `ON DELETE CASCADE` |
+| `body_adf` | TEXT | Raw ADF document — `pages.body_adf` |
 
 ## `page_versions` (v21)
 

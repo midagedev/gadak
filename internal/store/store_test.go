@@ -30,7 +30,7 @@ var documentedColumns = map[string][]string{
 		"labels", "components", "fix_versions", "affects_versions", "environment_text",
 		"duedate", "resolution", "created_at", "updated_at",
 		"status_changed_at", "resolved_at", "reopen_count", "reopened_at",
-		"assignee_changed_at", "comment_count", "description_adf", "custom", "raw",
+		"assignee_changed_at", "comment_count", "custom",
 		"reopen_reason", "cloned_from", "hierarchy_level", "epic_key", "priority_id", "resolution_id",
 		"sprint_id", "sprint_name", "sprint_state", "fix_version_ids",
 		"security_level_id", "security_level",

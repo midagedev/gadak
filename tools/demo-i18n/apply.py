@@ -304,7 +304,7 @@ def main() -> int:
 
     n_issue = n_comment = n_page = 0
     for key, d in issues.items():
-        row = con.execute("SELECT i.item_id, i.description_adf, i.raw FROM issues_raw i WHERE i.key = ?", (key,)).fetchone()
+        row = con.execute("SELECT i.item_id, i.description_adf, i.raw FROM issues i WHERE i.key = ?", (key,)).fetchone()
         if not row: continue
         item_id, adf, raw = row
         if d["title"] is not None:
@@ -314,12 +314,12 @@ def main() -> int:
                     r = json.loads(raw)
                     if isinstance(r.get("fields"), dict) and "summary" in r["fields"]:
                         r["fields"]["summary"] = d["title"]
-                        con.execute("UPDATE issues_raw SET raw = ? WHERE item_id = ?", (json.dumps(r, ensure_ascii=False), item_id))
+                        con.execute("UPDATE issue_bodies SET raw = ? WHERE item_id = ?", (json.dumps(r, ensure_ascii=False), item_id))
                 except json.JSONDecodeError:
                     pass
         if d["nodes"] and adf:
             new_adf, plain = set_text_nodes(adf, d["nodes"])
-            con.execute("UPDATE issues_raw SET description_adf = ? WHERE item_id = ?", (new_adf, item_id))
+            con.execute("UPDATE issue_bodies SET description_adf = ? WHERE item_id = ?", (new_adf, item_id))
             con.execute("UPDATE items SET body_text = ? WHERE id = ?", (plain, item_id))
         if d["reopen_reason"] is not None:
             con.execute("UPDATE issues_raw SET reopen_reason = ? WHERE item_id = ?", (d["reopen_reason"], item_id))
@@ -340,7 +340,8 @@ def main() -> int:
             con.execute("UPDATE items SET title = ? WHERE id = ?", (d["title"], item_id))
         if d["nodes"] and adf:
             new_adf, plain = set_text_nodes(adf, d["nodes"])
-            con.execute("UPDATE pages SET body_adf = ?, excerpt = ? WHERE item_id = ?", (new_adf, excerpt(plain), item_id))
+            con.execute("UPDATE page_bodies SET body_adf = ? WHERE item_id = ?", (new_adf, item_id))
+            con.execute("UPDATE pages_raw SET excerpt = ? WHERE item_id = ?", (excerpt(plain), item_id))
             con.execute("UPDATE items SET body_text = ? WHERE id = ?", (plain, item_id))
         n_page += 1
 
@@ -408,7 +409,7 @@ def main() -> int:
     # projections — pages carry labels too, and the wiki list shows them.
     lab = {k.split(":", 2)[2]: v for k, v in tr.items() if k.startswith("catalog:label:")}
     if lab:
-        for table in ("issues_raw", "pages"):
+        for table in ("issues_raw", "pages_raw"):
             for item_id, lj in con.execute(
                     f"SELECT item_id, labels FROM {table} WHERE labels IS NOT NULL AND labels != '[]'").fetchall():
                 arr = json.loads(lj)
