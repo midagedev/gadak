@@ -596,6 +596,40 @@ func (db *DB) UpsertSpaces(ctx context.Context, sourceID string, rows []SpaceRow
 	})
 }
 
+// ConfluenceSpaceLastActivity answers, per space, the newest page update or
+// comment the mirror holds — when the space last changed as far as this
+// cache knows. A space with no page is absent. It is what the sync pass
+// reads to tell a space that is being worked in from one nobody has touched
+// in a week; the space watermark cannot say, since a chunk advances every
+// member to its newest stamp.
+func (db *DB) ConfluenceSpaceLastActivity(ctx context.Context, sourceID string) (map[string]string, error) {
+	out := map[string]string{}
+	rows, err := db.sql.QueryContext(ctx, `
+		SELECT space_key, MAX(at) FROM (
+			SELECT p.space_key AS space_key, it.updated_at AS at
+			FROM pages p JOIN items it ON it.id = p.item_id
+			WHERE it.source_id = ?1
+			UNION ALL
+			SELECT p.space_key, c.created_at
+			FROM pages p JOIN items it ON it.id = p.item_id
+			JOIN comments c ON c.item_id = p.item_id
+			WHERE it.source_id = ?1
+		) GROUP BY space_key`, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key string
+		var at sql.NullString
+		if err := rows.Scan(&key, &at); err != nil {
+			return nil, err
+		}
+		out[key] = at.String
+	}
+	return out, rows.Err()
+}
+
 // ConfluenceSpaceWatermarks returns each space key's incremental floor for
 // sourceID. A missing or NULL watermark is "". Callers treat empty as
 // "not yet backfilled" and run a full fetch for that space.

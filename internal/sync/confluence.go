@@ -227,7 +227,7 @@ func runConfluencePass(ctx context.Context, c *confluence.Client, cfg *config.Co
 				incremental = append(incremental, key)
 			}
 		}
-		for _, chunk := range chunkConfluenceSpaces(incremental, wms) {
+		for _, chunk := range p.incrementalChunks(incremental) {
 			if err := p.syncChunk(chunk); err != nil {
 				return err
 			}
@@ -324,6 +324,13 @@ type confluencePass struct {
 	db   *store.DB
 	opts Options
 	res  *Result
+
+	// The quiet-space plan for this pass (confluence_quiet.go): quietNow is
+	// asked in chunks of its own, quietSkipAsk is not asked, quietSkipScan
+	// is left out of the reconcile scan. All nil on a one-shot pass.
+	quietNow      map[string]bool
+	quietSkipAsk  map[string]bool
+	quietSkipScan map[string]bool
 
 	// thr is the pass-wide AIMD controller: one Throttle across backfills
 	// and chunks, so width earned in one chunk holds in the next.
@@ -729,7 +736,7 @@ func (p *confluencePass) syncChunk(chunk spaceChunk) error {
 func (p *confluencePass) reconcileScan() error {
 	var scan []string
 	for _, key := range p.spaces {
-		if p.verifiedSpaces[key] && p.fullyListed[key] == nil {
+		if p.verifiedSpaces[key] && p.fullyListed[key] == nil && !p.quietSkipScan[key] {
 			scan = append(scan, key)
 		}
 	}

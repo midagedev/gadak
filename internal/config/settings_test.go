@@ -87,6 +87,7 @@ func TestSettingsCatalogHasRequiredPaths(t *testing.T) {
 		"syncIntervalSec",
 		"reconcileIntervalSec",
 		"sprintIntervalSec",
+		"quietSpaceIntervalSec",
 		"staleThresholdHours",
 		"projects",
 		"notify",

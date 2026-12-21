@@ -96,6 +96,9 @@ type Options struct {
 	// agileMemo is the loop's memory of boards that refuse a sprint listing
 	// (agile.go). nil outside Watch: a one-shot pass asks every board.
 	agileMemo *agileMemo
+	// wikiMemo is the Watch loop's memory of its quiet Confluence spaces
+	// (confluence_quiet.go). Nil on a one-shot pass.
+	wikiMemo *wikiMemo
 }
 
 // Result is the tally of one source pass (Run or RunConfluence).
@@ -926,6 +929,9 @@ func Watch(ctx context.Context, cfg *config.Config, db *store.DB, opts Options) 
 	if o.agileMemo == nil {
 		o.agileMemo = &agileMemo{}
 	}
+	if o.wikiMemo == nil {
+		o.wikiMemo = &wikiMemo{}
+	}
 	defer o.phasef(PhaseIdle)
 	dead := map[string]bool{}
 	retry := newWatchRetry()
@@ -953,6 +959,7 @@ func Watch(ctx context.Context, cfg *config.Config, db *store.DB, opts Options) 
 						cred = nextCred
 						o.sprintField.reset()
 						o.agileMemo.reset()
+						o.wikiMemo.reset()
 					}
 					newEvery := time.Duration(cfg.EffectiveSyncIntervalSec()) * time.Second
 					if opts.Tick > 0 {

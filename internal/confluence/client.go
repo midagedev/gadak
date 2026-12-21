@@ -377,6 +377,14 @@ func (c *Client) Space(ctx context.Context, key string) (Space, error) {
 	return out, nil
 }
 
+// searchPageSize is how many hits one content-search request asks for.
+// Measured on Confluence Cloud with the reconcile scan's own expansions
+// (version, space, children.attachment, children.comment): a request for 50,
+// 100 and 200 each came back full in about two seconds, and 250 was answered
+// with 200 — so 200 is the server's ceiling and costs no more per request
+// than 50 did. The scan of an 18,000-page mirror was 384 requests at 50.
+const searchPageSize = 200
+
 // SearchPages runs a CQL search with expand=version,space and follows _links.next.
 // fn is called once per page of results (may be empty only on the final empty page).
 func (c *Client) SearchPages(ctx context.Context, cql string, fn func([]Page) error) error {
@@ -392,9 +400,13 @@ func (c *Client) SearchPages(ctx context.Context, cql string, fn func([]Page) er
 // the default and carry no extra payload. expand is an in-repo constant
 // token list, not user input, so it rides the query unescaped exactly the
 // way the default always has.
+//
+// The page size asked for is searchPageSize. The walk follows _links.next
+// and never computes an offset, so a deployment that caps lower just hands
+// back shorter pages.
 func (c *Client) SearchPagesExpand(ctx context.Context, cql, expand string, fn func([]Page) error) error {
-	path := fmt.Sprintf("%s/content/search?cql=%s&limit=50&expand=%s",
-		apiPath, url.QueryEscape(cql), expand)
+	path := fmt.Sprintf("%s/content/search?cql=%s&limit=%d&expand=%s",
+		apiPath, url.QueryEscape(cql), searchPageSize, expand)
 	for path != "" {
 		var page struct {
 			Results *[]Page `json:"results"`

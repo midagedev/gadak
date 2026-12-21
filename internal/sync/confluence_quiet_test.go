@@ -1,0 +1,183 @@
+package sync
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/midagedev/gadak/internal/confluence"
+	"github.com/midagedev/gadak/internal/store"
+)
+
+// quietFixture: AAA changed on 2026-08-02, BBB last on 2026-07-15. With the
+// loop's clock at 2026-08-03, AAA is active and BBB has been still for more
+// than a week.
+func quietFixture(t *testing.T) (*confFixture, *confluence.Client, *mirror, *wikiMemo, *time.Time) {
+	t.Helper()
+	f := newConfFixture(t)
+	client := f.start()
+	db := newMirror(t)
+	ctx := context.Background()
+	if err := db.UpsertSource(ctx, store.Source{ID: ConfluenceSourceID, Kind: "confluence", BaseURL: client.BaseURL()}); err != nil {
+		t.Fatal(err)
+	}
+	// A one-shot full pass fills the mirror the way a first sync does.
+	if _, err := RunConfluence(ctx, confCfg([]string{"AAA", "BBB"}), db.DB, Options{ConfluenceClient: client, Full: true}); err != nil {
+		t.Fatal(err)
+	}
+	clock := time.Date(2026, 8, 3, 0, 0, 0, 0, time.UTC)
+	memo := &wikiMemo{now: func() time.Time { return clock }}
+	f.searches = nil
+	return f, client, db, memo, &clock
+}
+
+func mentions(searches []string, key string) (n int) {
+	for _, cql := range searches {
+		if strings.Contains(cql, `"`+key+`"`) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestConfluenceQuietSpaceIsAskedAtItsInterval(t *testing.T) {
+	f, client, db, memo, clock := quietFixture(t)
+	ctx := context.Background()
+	cfg := confCfg([]string{"AAA", "BBB"})
+	tick := func() []string {
+		t.Helper()
+		f.searches = nil
+		if _, err := RunConfluence(ctx, cfg, db.DB, Options{ConfluenceClient: client, wikiMemo: memo}); err != nil {
+			t.Fatal(err)
+		}
+		return f.searches
+	}
+
+	// The loop's first pass asks everything, the quiet space in a chunk of
+	// its own: its old watermark must not become the floor AAA is asked over.
+	first := tick()
+	if mentions(first, "AAA") != 2 || mentions(first, "BBB") != 2 {
+		t.Fatalf("first pass: AAA in %d searches, BBB in %d, want 2 and 2: %v", mentions(first, "AAA"), mentions(first, "BBB"), first)
+	}
+	for _, cql := range first {
+		if strings.Contains(cql, `"AAA"`) && strings.Contains(cql, `"BBB"`) {
+			t.Fatalf("active and quiet space share a chunk: %q", cql)
+		}
+	}
+
+	// The next 59 one-minute ticks leave the quiet space alone.
+	for i := 1; i < 60; i++ {
+		*clock = clock.Add(time.Minute)
+		got := tick()
+		if mentions(got, "BBB") != 0 {
+			t.Fatalf("tick +%dm asked the quiet space: %v", i, got)
+		}
+		if len(got) != 2 {
+			t.Fatalf("tick +%dm sent %d searches, want 2 (the active chunk: pages + comments): %v", i, len(got), got)
+		}
+	}
+
+	// A page lands in the quiet space. Nothing sees it until the hour is up.
+	f.pages["2002"] = &confPage{
+		ID: "2002", Space: "BBB", Title: "Beta wakes", Version: 1,
+		When: "2026-08-03T00:30:00.000Z", BodyADF: `{"type":"doc","version":1,"content":[]}`,
+	}
+	*clock = clock.Add(time.Minute) // +60m
+	if got := tick(); mentions(got, "BBB") != 2 {
+		t.Fatalf("at the interval the quiet space was in %d searches, want 2: %v", mentions(got, "BBB"), got)
+	}
+	var n int
+	if err := db.DB.QueryRow(`SELECT COUNT(*) FROM pages WHERE space_key = 'BBB'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("BBB pages = %d after its interval ask, want 2 — the new page was not picked up", n)
+	}
+	// Having changed, it is active: asked on the very next tick.
+	*clock = clock.Add(time.Minute)
+	if got := tick(); mentions(got, "BBB") == 0 {
+		t.Fatalf("a space that just changed is still treated as quiet: %v", got)
+	}
+}
+
+func TestConfluenceQuietHoldNeedsALoopAndTheSetting(t *testing.T) {
+	f, client, db, memo, clock := quietFixture(t)
+	ctx := context.Background()
+	run := func(opts Options, quietSec int) []string {
+		t.Helper()
+		cfg := confCfg([]string{"AAA", "BBB"})
+		cfg.QuietSpaceIntervalSec = quietSec
+		opts.ConfluenceClient = client
+		f.searches = nil
+		if _, err := RunConfluence(ctx, cfg, db.DB, opts); err != nil {
+			t.Fatal(err)
+		}
+		return f.searches
+	}
+	// Spend the loop's first ask.
+	run(Options{wikiMemo: memo}, 0)
+	*clock = clock.Add(time.Minute)
+
+	// A one-shot pass has no loop memory: `gadak sync` asks every space.
+	if got := run(Options{}, 0); mentions(got, "BBB") == 0 {
+		t.Fatalf("a one-shot pass skipped the quiet space: %v", got)
+	}
+	// At or under the sync interval the setting is off: every space, every
+	// tick, in the chunks it always shared.
+	got := run(Options{wikiMemo: memo}, 60)
+	if mentions(got, "BBB") != 2 || len(got) != 2 {
+		t.Fatalf("quietSpaceIntervalSec=60 (the sync interval): %d searches, BBB in %d, want 2 and 2 — one shared chunk: %v", len(got), mentions(got, "BBB"), got)
+	}
+	// Back on the default, the same loop holds it again.
+	if got := run(Options{wikiMemo: memo}, 0); mentions(got, "BBB") != 0 {
+		t.Fatalf("the default interval did not hold the quiet space: %v", got)
+	}
+}
+
+func TestConfluenceQuietSpaceIsScannedDaily(t *testing.T) {
+	f, client, db, memo, clock := quietFixture(t)
+	ctx := context.Background()
+	cfg := confCfg([]string{"AAA", "BBB"})
+	reconcile := func() (scan []string) {
+		t.Helper()
+		f.searches = nil
+		if _, err := RunConfluence(ctx, cfg, db.DB, Options{ConfluenceClient: client, wikiMemo: memo, Reconcile: true}); err != nil {
+			t.Fatal(err)
+		}
+		for _, cql := range f.searches {
+			// The scan's listing is the one CQL with no lastModified floor.
+			if !strings.Contains(cql, "lastModified") && !strings.Contains(cql, "lastmodified >") && strings.Contains(cql, "type=page") {
+				scan = append(scan, cql)
+			}
+		}
+		return scan
+	}
+	if scan := reconcile(); mentions(scan, "AAA") == 0 || mentions(scan, "BBB") == 0 {
+		t.Fatalf("the loop's first reconcile did not scan both spaces: %v", scan)
+	}
+	// Hourly reconciles for the rest of the day walk the active space only.
+	for h := 1; h < 24; h++ {
+		*clock = clock.Add(time.Hour)
+		scan := reconcile()
+		if mentions(scan, "AAA") == 0 {
+			t.Fatalf("reconcile +%dh did not scan the active space: %v", h, scan)
+		}
+		if mentions(scan, "BBB") != 0 {
+			t.Fatalf("reconcile +%dh scanned the quiet space: %v", h, scan)
+		}
+	}
+	// A page deleted from the quiet space is pruned by the daily scan.
+	delete(f.pages, "2001")
+	*clock = clock.Add(time.Hour) // +24h
+	if scan := reconcile(); mentions(scan, "BBB") == 0 {
+		t.Fatalf("the quiet space was not scanned at 24h: %v", scan)
+	}
+	var n int
+	if err := db.DB.QueryRow(`SELECT COUNT(*) FROM pages WHERE space_key = 'BBB'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("BBB pages = %d after the daily scan, want 0 — the deleted page stayed", n)
+	}
+}

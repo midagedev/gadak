@@ -199,6 +199,11 @@ type Config struct {
 	// DefaultSprintIntervalSec. A value at or under the sync interval is
 	// "every tick", the behaviour before the setting existed.
 	SprintIntervalSec int `json:"sprintIntervalSec,omitempty"`
+	// QuietSpaceIntervalSec is how often a watch loop asks the Confluence
+	// spaces that have not changed in a week. 0 means
+	// DefaultQuietSpaceIntervalSec. A value at or under the sync interval
+	// asks every space every tick, the behaviour before the setting existed.
+	QuietSpaceIntervalSec int `json:"quietSpaceIntervalSec,omitempty"`
 
 	// Notify enables OS desktop notifications from the sync watch loop after
 	// new personal-feed events. Default true when absent; set false to opt out.
@@ -440,7 +445,20 @@ const (
 	// DefaultSprintIntervalSec: boards and sprints change a few times a day,
 	// and reading them was three quarters of a quiet tick's Jira requests.
 	DefaultSprintIntervalSec = 600 // 10 minutes
+	// DefaultQuietSpaceIntervalSec: on a measured workspace three quarters of
+	// the Confluence spaces had not changed in a week, and every one of them
+	// was asked every minute.
+	DefaultQuietSpaceIntervalSec = 3600 // 1 hour
 )
+
+// EffectiveQuietSpaceIntervalSec returns how long a watch loop leaves a
+// Confluence space that has been still for a week before asking it again.
+func (c *Config) EffectiveQuietSpaceIntervalSec() int {
+	if c == nil || c.QuietSpaceIntervalSec <= 0 {
+		return DefaultQuietSpaceIntervalSec
+	}
+	return c.QuietSpaceIntervalSec
+}
 
 // EffectiveSprintIntervalSec returns how long a watch loop lets the board and
 // sprint listing stand before reading it again unprompted.

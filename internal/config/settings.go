@@ -747,6 +747,20 @@ func buildSettings() []Setting {
 				return nil
 			},
 		),
+		intSetting("quietSpaceIntervalSec", "quietSpaceIntervalSec",
+			"how often Confluence spaces with no change in the last week are asked, in seconds (0 = default 3600; min 15 when set; at or under syncIntervalSec = every space every tick)",
+			func(c *Config) int { return c.QuietSpaceIntervalSec },
+			func(c *Config, n int) error {
+				if err := validateInterval("quietSpaceIntervalSec", n, MinSyncIntervalSec); err != nil {
+					return err
+				}
+				if n < 0 {
+					n = 0
+				}
+				c.QuietSpaceIntervalSec = n
+				return nil
+			},
+		),
 		intSetting("staleThresholdHours", "staleThresholdHours",
 			"hours in the current status before an unresolved issue counts as stale (0 = client default 72)",
 			func(c *Config) int { return c.StaleThresholdHours },

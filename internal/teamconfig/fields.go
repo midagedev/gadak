@@ -47,6 +47,7 @@ var neverExportConfigFields = []string{
 	"SyncIntervalSec",
 	"ReconcileIntervalSec",
 	"SprintIntervalSec",
+	"QuietSpaceIntervalSec",
 	"Notify",
 	"Appearance",
 	// Default project/type are site- and project-bound ids (plus an optional

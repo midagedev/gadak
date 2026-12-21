@@ -17,8 +17,12 @@ three quarters of the requests gadak sent to Jira. They are now read every ten
 minutes, and at once when a fetched issue sits in a sprint gadak does not hold
 or holds in another state. `gadak config set sprintIntervalSec 60` brings back
 the old pace, and `gadak sync` always reads them. A board that refuses its
-sprint listing is asked once, not every minute. An empty Confluence space is no
-longer listed from the beginning on every tick. A workspace whose origin cannot
+sprint listing is asked once, not every minute. A Confluence space whose pages
+and comments have not changed in a week is asked once an hour instead of every
+minute (`quietSpaceIntervalSec`), and walked by the deletion check once a day;
+an empty space is no longer listed from the beginning on every tick. Page
+listings come 200 to a request instead of 50, which cuts the hourly deletion
+check of a large wiki to a quarter of its requests. A workspace whose origin cannot
 be reached is retried after one minute, then two, then four, then every five,
 instead of on every tick for as long as gadak runs.
 
