@@ -242,6 +242,10 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 	heartbeat := &progressHeartbeat{db: db, sourceID: SourceID}
 	pageBase := 0
 	unitDenom := -1
+	// fill watches a first fill — a full pass over a mirror that held no
+	// issue of this scope — for the evidence that lets it skip the reconcile
+	// key scan (see firstFill).
+	fill := &firstFill{on: mirrorEmpty(ctx, db, cfg), countOK: true}
 	// The Jira fetch pool's controller, one for the whole pass — a halving
 	// earned on one page holds on the next (the Confluence pass's rule,
 	// GDK-1673). Width is the shared --concurrency knob, clamped here; the
@@ -254,6 +258,7 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 	// mirror does not hold as the issue describes it (agile.go).
 	cue := &sprintCue{}
 	page := func(issues []jira.Issue) error {
+		fill.walked(issues)
 		// Stamp gate (GDK-1075, the pageFetchGate idea on the issue side): on
 		// an incremental pass, a hit the mirror already holds at exactly this
 		// `updated` stamp is the watermark's overlap window echoing, not a
@@ -409,6 +414,7 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 		if ok {
 			unitDenom = n
 		}
+		fill.counted(n, ok)
 		if withAbout && ok {
 			opts.logf("%s — about %s issues", startLine, formatCount(n))
 			return
@@ -502,14 +508,8 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 			}
 			return res.Fetched - before, nil
 		}
-		stats, err := reconcile(ctx, c, db, cfg.Projects, opts, fetchMissing)
-		res.Deleted = stats.GoneDeleted
-		if err != nil {
+		if err := reconcileUnlessLevel(ctx, c, db, cfg, opts, res, fill, fetchMissing); err != nil {
 			return record(ctx, cfg, db, SourceID, err)
-		}
-		// Bookkeeping must never fail the sync that produced it.
-		if rerr := db.RecordReconcile(ctx, SourceID, stats); rerr != nil {
-			opts.logf("reconcile: tally not stored: %v", rerr)
 		}
 	}
 
@@ -853,6 +853,106 @@ func countTolerance(upstream int) int {
 		return 0
 	}
 	return upstream / 100
+}
+
+// mirrorEmpty reports whether the mirror holds no issue of the configured
+// scope. A count that cannot be read is "not empty": the caller then takes
+// the path that assumes nothing.
+func mirrorEmpty(ctx context.Context, db *store.DB, cfg *config.Config) bool {
+	n, err := db.CountIssuesInScope(ctx, SourceID, cfg.Projects)
+	return err == nil && n == 0
+}
+
+// firstFill gathers, during a full pass over a mirror that began empty, the
+// evidence that the walk delivered every issue in scope exactly once.
+//
+// A full pass has always been followed by the reconcile key scan: every key
+// in scope read a second time, to delete what the origin no longer has and
+// fetch what the walk missed. On a mirror that was empty when the pass began
+// there is nothing stale to delete, so the scan can only repair what the
+// walk itself got wrong — and the walk pages by offset on Jira Server, where
+// an issue deleted behind the cursor pulls the rest one place forward and
+// one issue is never delivered. That leaves a ghost and a hole and a count
+// that agrees with the origin's, so the count after the walk is not enough.
+// The scan is skipped only when all of these hold:
+//
+//   - the origin's count was read before the walk (the progress denominator,
+//     already asked for) and again after it, and the two are equal — nothing
+//     entered or left the scope while the walk ran;
+//   - no key was delivered twice — nothing shifted backwards either;
+//   - the mirror holds exactly that many issues.
+//
+// Anything else — a count that could not be read, a mirror that held rows, a
+// reconcile tick — scans as before. Measured on an 8,000-issue first sync:
+// 164 search requests, 80 of them the scan.
+type firstFill struct {
+	on      bool // the mirror was empty when the pass began
+	before  int  // the origin's count, summed over the walk's searches
+	countOK bool // every one of those counts was read
+	seen    map[string]struct{}
+	dup     bool
+}
+
+// counted takes one search's count from before its walk.
+func (f *firstFill) counted(n int, ok bool) {
+	if !f.on {
+		return
+	}
+	f.before += n
+	f.countOK = f.countOK && ok
+}
+
+// walked takes one delivered page.
+func (f *firstFill) walked(issues []jira.Issue) {
+	if !f.on || f.dup {
+		return
+	}
+	if f.seen == nil {
+		f.seen = map[string]struct{}{}
+	}
+	for _, iss := range issues {
+		if _, again := f.seen[iss.Key]; again {
+			f.dup = true
+			return
+		}
+		f.seen[iss.Key] = struct{}{}
+	}
+}
+
+// level reports the origin's count when the three conditions hold.
+func (f *firstFill) level(ctx context.Context, c *jira.Client, db *store.DB, cfg *config.Config) (int, bool) {
+	if !f.on || !f.countOK || f.dup {
+		return 0, false
+	}
+	after, ok := approxCount(ctx, c, reconcileJQL(cfg.Projects))
+	if !ok || after != f.before {
+		return 0, false
+	}
+	have, err := db.CountIssuesInScope(ctx, SourceID, cfg.Projects)
+	return after, err == nil && have == after
+}
+
+// reconcileUnlessLevel runs the reconcile key scan and stores its tally —
+// except after a first fill that firstFill vouches for, where the tally
+// records the count that was verified and nothing fetched or deleted.
+func reconcileUnlessLevel(ctx context.Context, c *jira.Client, db *store.DB, cfg *config.Config, opts Options, res *Result, fill *firstFill, fetchMissing func(context.Context, []string) (int, error)) error {
+	var stats store.ReconcileStats
+	if n, ok := fill.level(ctx, c, db, cfg); ok && res.Full && !opts.Reconcile {
+		opts.logf("reconcile: keys not scanned — the mirror was empty before this pass, the origin counted %s before and after it, and the mirror holds %s", formatCount(n), formatCount(n))
+		stats.UpstreamKeys = n
+	} else {
+		var err error
+		stats, err = reconcile(ctx, c, db, cfg.Projects, opts, fetchMissing)
+		res.Deleted = stats.GoneDeleted
+		if err != nil {
+			return err
+		}
+	}
+	// Bookkeeping must never fail the sync that produced it.
+	if rerr := db.RecordReconcile(ctx, SourceID, stats); rerr != nil {
+		opts.logf("reconcile: tally not stored: %v", rerr)
+	}
+	return nil
 }
 
 // diverged asks whether the origin and the mirror disagree about how many

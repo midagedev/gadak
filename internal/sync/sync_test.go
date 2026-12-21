@@ -41,6 +41,13 @@ type fakeSite struct {
 	// countFail, when true, makes approximate-count answer 500 so Run must
 	// continue without a progress denominator.
 	countFail bool
+	// countSkew is added to the count the origin reports, so a test can make
+	// it disagree with what the walk delivered.
+	countSkew int
+	// countDrift is added once more on each successive count, so the count
+	// read after a walk differs from the one read before it.
+	countDrift int
+	countCalls int
 	// lastCountJQL is the JQL last posted to approximate-count (tests assert it).
 	lastCountJQL string
 
@@ -221,7 +228,9 @@ func (f *fakeSite) count(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Approximate count = fixture size; good enough for progress-denominator tests.
-	_ = json.NewEncoder(w).Encode(map[string]int{"count": len(f.issues)})
+	n := len(f.issues) + f.countSkew + f.countDrift*f.countCalls
+	f.countCalls++
+	_ = json.NewEncoder(w).Encode(map[string]int{"count": n})
 }
 
 func (f *fakeSite) search(w http.ResponseWriter, r *http.Request) {
@@ -1129,8 +1138,19 @@ func TestReconcileDeletesVanishedKeys(t *testing.T) {
 	if _, err := Run(context.Background(), cfg, db.DB, Options{Full: true, Client: client}); err != nil {
 		t.Fatal(err)
 	}
+	// GDK-2101: the first fill of an empty mirror that comes out level is
+	// not scanned a second time (TestFirstFillSkipsTheKeyScanOnlyWhenLevel
+	// holds the cases). This used to assert keyOnlyRun != 0 right here; the
+	// invariant it guarded — a full sync reconciles — still holds for every
+	// mirror that had rows a scan could delete, which is the next pass.
+	if site.keyOnlyRun != 0 {
+		t.Errorf("the first fill of an empty, level mirror ran the key scan %d times, want 0", site.keyOnlyRun)
+	}
+	if _, err := Run(context.Background(), cfg, db.DB, Options{Full: true, Client: client}); err != nil {
+		t.Fatal(err)
+	}
 	if site.keyOnlyRun == 0 {
-		t.Error("a full sync must run the reconcile pass")
+		t.Error("a full sync over a mirror that already held rows must run the reconcile pass")
 	}
 
 	site.issues = site.issues[:1] // NMB-2 and NMB-3 left scope upstream
@@ -1333,7 +1353,8 @@ func TestEmptyProjectsJQL(t *testing.T) {
 	db := newMirror(t)
 	cfg := testConfig()
 	cfg.Projects = nil
-	res, err := Run(context.Background(), cfg, db.DB, Options{Full: true, Client: site.start()})
+	emptyScopeClient := site.start()
+	res, err := Run(context.Background(), cfg, db.DB, Options{Full: true, Client: emptyScopeClient})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1342,6 +1363,11 @@ func TestEmptyProjectsJQL(t *testing.T) {
 	}
 	if site.syncJQL != "ORDER BY updated DESC" {
 		t.Errorf("full search JQL = %q", site.syncJQL)
+	}
+	// GDK-2101: a level first fill no longer scans, so the reconcile JQL is
+	// asked for by the pass that always sends it — a reconcile tick.
+	if _, err := Run(context.Background(), cfg, db.DB, Options{Reconcile: true, Client: emptyScopeClient}); err != nil {
+		t.Fatal(err)
 	}
 	var sawReconcile bool
 	for _, j := range site.allJQLs {
@@ -2188,5 +2214,90 @@ func TestChangelogFieldNormalisesFlagged(t *testing.T) {
 				t.Errorf("changelogField = %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// GDK-2101. After a full pass the reconcile key scan read every key in scope
+// a second time. On a mirror that was empty before the pass it has nothing
+// stale to delete, so it is skipped — but only on the evidence firstFill
+// names: the origin's count read before and after the walk and equal, no key
+// delivered twice, and the mirror holding exactly that many.
+func TestFirstFillSkipsTheKeyScanOnlyWhenLevel(t *testing.T) {
+	run := func(t *testing.T, prep func(*fakeSite)) (*fakeSite, *mirror) {
+		t.Helper()
+		site := newSite(t, "en")
+		if prep != nil {
+			prep(site)
+		}
+		db := newMirror(t)
+		if _, err := Run(context.Background(), testConfig(), db.DB, Options{Full: true, Client: site.start()}); err != nil {
+			t.Fatal(err)
+		}
+		return site, db
+	}
+	t.Run("level first fill is not scanned, and says what it verified", func(t *testing.T) {
+		site, db := run(t, nil)
+		if site.keyOnlyRun != 0 {
+			t.Fatalf("key scan ran %d times, want 0", site.keyOnlyRun)
+		}
+		st, err := db.SyncState(context.Background(), SourceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !st.Reconcile.Ran() || st.Reconcile.UpstreamKeys != 3 || st.Reconcile.GoneDeleted != 0 || st.Reconcile.MissingFetched != 0 {
+			t.Fatalf("reconcile tally = %+v, want the verified count 3 with nothing fetched or deleted", st.Reconcile)
+		}
+	})
+	t.Run("a count the origin cannot give scans", func(t *testing.T) {
+		if site, _ := run(t, func(f *fakeSite) { f.countFail = true }); site.keyOnlyRun == 0 {
+			t.Fatal("the count failed and the key scan was skipped — nothing vouched for the mirror")
+		}
+	})
+	t.Run("a mirror that holds fewer than the origin counts scans", func(t *testing.T) {
+		if site, _ := run(t, func(f *fakeSite) { f.countSkew = 1 }); site.keyOnlyRun == 0 {
+			t.Fatal("the origin counts one more issue than the mirror holds and the key scan was skipped")
+		}
+	})
+	// The offset-paging hole: an issue deleted behind the cursor pulls the
+	// rest forward, one is never delivered, and the count after the walk
+	// agrees with a mirror that holds a ghost and lacks that one. What gives
+	// it away is that the count moved while the walk ran.
+	t.Run("a count that moved during the walk scans", func(t *testing.T) {
+		site, _ := run(t, func(f *fakeSite) { f.countDrift = -1 })
+		if site.keyOnlyRun == 0 {
+			t.Fatal("the origin's count changed between the start and the end of the walk and the key scan was skipped")
+		}
+	})
+}
+
+func TestFirstFillNeedsEveryPieceOfEvidence(t *testing.T) {
+	keys := func(ks ...string) []jira.Issue {
+		out := make([]jira.Issue, len(ks))
+		for i, k := range ks {
+			out[i].Key = k
+		}
+		return out
+	}
+	// None of these reach the origin: the answer is settled before a count
+	// is asked for.
+	notEmpty := &firstFill{on: false, countOK: true}
+	notEmpty.counted(3, true)
+	notEmpty.walked(keys("A-1", "A-2", "A-3"))
+	if _, ok := notEmpty.level(context.Background(), nil, nil, nil); ok {
+		t.Error("a mirror that held rows before the pass was vouched for")
+	}
+	twice := &firstFill{on: true, countOK: true}
+	twice.counted(3, true)
+	twice.walked(keys("A-1", "A-2"))
+	twice.walked(keys("A-2", "A-3"))
+	if _, ok := twice.level(context.Background(), nil, nil, nil); ok {
+		t.Error("a walk that delivered a key twice was vouched for")
+	}
+	uncounted := &firstFill{on: true, countOK: true}
+	uncounted.counted(2, true)
+	uncounted.counted(0, false) // the second project's count failed
+	uncounted.walked(keys("A-1", "A-2", "B-1"))
+	if _, ok := uncounted.level(context.Background(), nil, nil, nil); ok {
+		t.Error("a walk with one search's count unread was vouched for")
 	}
 }

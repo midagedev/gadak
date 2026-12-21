@@ -26,6 +26,17 @@ check of a large wiki to a quarter of its requests. A workspace whose origin can
 be reached is retried after one minute, then two, then four, then every five,
 instead of on every tick for as long as gadak runs.
 
+**A large site's first sync and first load are lighter.** The first sync of an
+empty cache no longer reads every issue key a second time when the origin's
+count held still during the walk and the cache holds exactly that many, and
+writing a batch no longer walks the whole issue table to find its children: an
+8,000-issue test site fills in 103 requests and 16.5 seconds instead of 182 and
+27. `gadak serve` now gzips the JSON and the web bundle it sends, so the first
+load of that cache is 1.3 MB on the wire instead of 10.4 MB — nothing on the
+same machine, most of the wait over a tailnet or on a phone. Reading one issue
+no longer scans the table for its status map: 25 ms instead of 120 on an
+80,000-issue cache.
+
 ## v0.24.4 — 2026-12-17
 
 **What sync left out can be brought in.** `gadak sync --issue KEY` reads one
