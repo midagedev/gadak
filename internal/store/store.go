@@ -10,9 +10,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -870,4 +872,29 @@ func rawOrNull(s *string) json.RawMessage {
 		return nil
 	}
 	return json.RawMessage(*s)
+}
+
+// RewritePending reports whether opening the mirror at path will run the
+// one-time rewrite a person can notice (see planRewrite): the file exists, is
+// large enough, and sits below rewriteVersion. It reads the level from the
+// file header instead of opening the database, so a caller can ask before the
+// open that would block on it — the desktop app does, to put a window up
+// first. Any doubt answers false: the open itself still decides.
+func RewritePending(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || fi.Size() < rewriteNoticeBytes {
+		return false
+	}
+	// SQLite header: magic at 0, user_version big-endian at offset 60.
+	var hdr [64]byte
+	if _, err := io.ReadFull(f, hdr[:]); err != nil || string(hdr[:16]) != "SQLite format 3\x00" {
+		return false
+	}
+	have := int(binary.BigEndian.Uint32(hdr[60:64]))
+	return have > 0 && have < rewriteVersion
 }

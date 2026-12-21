@@ -411,3 +411,38 @@ func TestTwoOpensAcrossTheRewriteMigrateAndCompactOnce(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// RewritePending answers from the file header, before any open: true only
+// for an existing mirror below the rewrite and large enough to notice.
+func TestRewritePendingReadsTheHeaderWithoutOpening(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gadak.db")
+	if RewritePending(path) {
+		t.Fatal("a missing file is pending")
+	}
+	head, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head.Close()
+	defer func(orig int64) { rewriteNoticeBytes = orig }(rewriteNoticeBytes)
+	rewriteNoticeBytes = 0
+	if RewritePending(path) {
+		t.Fatal("a mirror already at head is pending")
+	}
+	rewindToV56(t, path).Close()
+	if !RewritePending(path) {
+		t.Fatal("a v56 mirror is not pending")
+	}
+	rewriteNoticeBytes = 1 << 40
+	if RewritePending(path) {
+		t.Fatal("a mirror too small to notice is pending")
+	}
+	rewriteNoticeBytes = 0
+	junk := filepath.Join(t.TempDir(), "junk.db")
+	if err := os.WriteFile(junk, bytes.Repeat([]byte("x"), 4096), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if RewritePending(junk) {
+		t.Fatal("a file that is not SQLite is pending")
+	}
+}

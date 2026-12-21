@@ -69,6 +69,9 @@ func main() {
 	if printIntegrationsIfRequested(os.Args[1:]) {
 		return
 	}
+	if runUpgradeSplashIfRequested(os.Args[1:]) {
+		return
+	}
 	// Same assignment cmd/gadak/main.go makes. "dev" is this file's default;
 	// the server reports the CLI default ("0.0.0-dev") for an unstamped
 	// build.
@@ -213,11 +216,15 @@ func shutdownOnce(cancel context.CancelFunc, close func() error) func() {
 }
 
 func run() error {
+	// A mirror below schema 57 is rewritten inside this Open, before any
+	// window of ours exists; the notice is a window that says so.
+	stopNotice := startUpgradeSplash()
 	rt, err := apprun.Open(apprun.Options{
 		Version:      server.Version,
 		DeferBuiltIn: true, // GDK-658: persist after application.New
 		FlushOnClose: true, // GDK-342/348: desktop has no cmd/gadak main flush
 	})
+	stopNotice()
 	if err != nil {
 		return err
 	}
