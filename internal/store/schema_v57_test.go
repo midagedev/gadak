@@ -301,7 +301,8 @@ func TestCompactingKeepsTheSearchIndexAttached(t *testing.T) {
 				id, "NMB-"+strconv.Itoa(i), "title"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := db.sql.Exec(`INSERT INTO items_fts (rowid, title) SELECT rowid, 'needle'||? FROM items WHERE id = ?`, i, id); err != nil {
+			if _, err := db.sql.Exec(`INSERT INTO items_fts (rowid, title, labels, body_text, comments_text, cjk_bigram, script_runs)
+				SELECT rowid, 'needle'||?, '', '', '', '', '' FROM items WHERE id = ?`, i, id); err != nil {
 				t.Fatalf("index item %d: %v", i, err)
 			}
 		}
