@@ -5,8 +5,10 @@ import "time"
 // watchRetryCap is the longest a failing source waits between tries. A
 // source that fails keeps failing for a reason a minute does not fix — an
 // origin that is switched off, a configured space the origin does not have —
-// and one line a quarter of an hour says so as well as two a minute did.
-const watchRetryCap = 15 * time.Minute
+// and a line every five minutes says so as well as two a minute did. It is
+// also the longest a loop takes to notice an origin that came back: nothing
+// but the tick wakes it, so the cap is kept short rather than thrifty.
+const watchRetryCap = 5 * time.Minute
 
 // watchRetry spaces out a Watch source that keeps failing. A source that
 // failed used to be tried again on every tick for as long as the process

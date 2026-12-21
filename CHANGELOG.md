@@ -19,7 +19,7 @@ or holds in another state. `gadak config set sprintIntervalSec 60` brings back
 the old pace, and `gadak sync` always reads them. A board that refuses its
 sprint listing is asked once, not every minute. An empty Confluence space is no
 longer listed from the beginning on every tick. A workspace whose origin cannot
-be reached is retried after one minute, then two, then four, up to fifteen,
+be reached is retried after one minute, then two, then four, then every five,
 instead of on every tick for as long as gadak runs.
 
 ## v0.24.4 — 2026-12-17

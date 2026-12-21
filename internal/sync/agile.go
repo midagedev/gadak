@@ -290,6 +290,35 @@ type agileMemo struct {
 	// now is the clock, swapped in tests.
 	lastRead time.Time
 	now      func() time.Time
+	// acted is every (sprint id → state) an issue reported that this loop
+	// has already read the listing for. A sprint the listing never returns —
+	// one owned by a board outside the configured projects — stays unknown
+	// to the mirror however often it is read; without this, each tick that
+	// fetched an issue in it would read the listing again.
+	acted map[int64]string
+}
+
+// news reports whether heard holds a sprint claim this loop has not acted
+// on, and records all of heard as acted: the caller reads the listing when
+// the answer is true. No memo is a one-shot pass, which reads regardless.
+func (m *agileMemo) news(heard map[int64]string) bool {
+	if m == nil || len(heard) == 0 {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	fresh := false
+	for id, state := range heard {
+		if prev, ok := m.acted[id]; ok && prev == state {
+			continue
+		}
+		if m.acted == nil {
+			m.acted = map[int64]string{}
+		}
+		m.acted[id] = state
+		fresh = true
+	}
+	return fresh
 }
 
 // due reports whether this pass reads boards and sprints, and marks the read.
@@ -317,8 +346,8 @@ func (m *agileMemo) due(cause bool, every time.Duration) bool {
 // the mirror holds differently?" — the cause that makes a watch loop read
 // boards and sprints now instead of at its interval.
 type sprintCue struct {
-	known   map[int64]string // the mirror's sprint id → state, read lazily
-	touched bool
+	known map[int64]string // the mirror's sprint id → state, read lazily
+	heard map[int64]string // what the fetched issues said that the mirror does not
 }
 
 // note looks at one fetched issue. The mirror's sprints are read on the
@@ -326,7 +355,7 @@ type sprintCue struct {
 // that fails leaves the map empty, so every sprint looks unknown and the
 // listing is read — the safe direction.
 func (s *sprintCue) note(ctx context.Context, db *store.DB, r store.IssueRecord) {
-	if s.touched {
+	if r.Issue.SprintID == nil {
 		return
 	}
 	if s.known == nil {
@@ -335,14 +364,22 @@ func (s *sprintCue) note(ctx context.Context, db *store.DB, r store.IssueRecord)
 			s.known = map[int64]string{}
 		}
 	}
-	s.touched = pointsAtSprint(r, s.known)
+	if pointsAtSprint(r, s.known) {
+		if s.heard == nil {
+			s.heard = map[int64]string{}
+		}
+		s.heard[*r.Issue.SprintID] = normSprintState(r.Issue.SprintState)
+	}
 }
 
-// cause folds the pass's own reasons (a full pass, a reconcile) with what
-// the fetched issues said.
-func (s *sprintCue) cause(full, reconcile bool) bool {
-	return full || reconcile || s.touched
+// cause folds the pass's own reasons — a full pass, a reconcile, a scope
+// that just widened (the new project's boards are not in the mirror yet) —
+// with what the fetched issues said and the loop has not already acted on.
+func (s *sprintCue) cause(res Result, reconcile bool, m *agileMemo) bool {
+	return res.Full || reconcile || len(res.Backfilled) > 0 || m.news(s.heard)
 }
+
+func normSprintState(state string) string { return strings.ToLower(strings.TrimSpace(state)) }
 
 // pointsAtSprint reports whether a fetched issue is a reason to re-read the
 // sprint listing: it sits in a sprint the mirror does not hold, or holds in
@@ -353,7 +390,7 @@ func pointsAtSprint(r store.IssueRecord, known map[int64]string) bool {
 		return false
 	}
 	state, ok := known[*r.Issue.SprintID]
-	return !ok || !strings.EqualFold(state, strings.TrimSpace(r.Issue.SprintState))
+	return !ok || normSprintState(state) != normSprintState(r.Issue.SprintState)
 }
 
 func (m *agileMemo) sprintless(board int64) bool {
@@ -386,6 +423,7 @@ func (m *agileMemo) reset() {
 	}
 	m.mu.Lock()
 	m.noSprints = nil
+	m.acted = nil
 	m.lastRead = time.Time{}
 	m.mu.Unlock()
 }

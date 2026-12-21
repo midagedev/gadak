@@ -49,6 +49,8 @@ func TestSettingsSyncIntervalsRoundtrip(t *testing.T) {
 	db, cfg := fixture(t)
 	cfg.TokenExpiresAt = "2027-01-15T00:00:00.000Z"
 	cfg.TokenExpirySource = config.TokenExpirySourceUser
+	// Not a Settings field: the PUT must carry it over untouched.
+	cfg.SprintIntervalSec = 120
 	h := New(db, cfg)
 
 	// Valid custom intervals persist and re-read.
@@ -84,6 +86,9 @@ func TestSettingsSyncIntervalsRoundtrip(t *testing.T) {
 	}
 	if saved.SyncIntervalSec != 30 || saved.ReconcileIntervalSec != 3600 {
 		t.Fatalf("disk intervals %+v", saved)
+	}
+	if saved.SprintIntervalSec != 120 {
+		t.Fatalf("sprintIntervalSec = %d after a Settings save, want 120 — a key the dialog does not show was dropped", saved.SprintIntervalSec)
 	}
 	// Credential block must survive.
 	if saved.Token != "secret-token" || saved.Email != "hc@example.com" {

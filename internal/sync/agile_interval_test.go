@@ -193,3 +193,67 @@ func TestAgileLoopQuietTickSendsNoAgileRequest(t *testing.T) {
 		t.Fatalf("sprints.state = %q after the interval read, want closed", state)
 	}
 }
+
+// A sprint owned by a board outside the configured projects is never in the
+// listing, so reading it does not make the mirror agree. Each tick that
+// fetched an issue in it would otherwise read boards and sprints again.
+func TestSprintCueDoesNotRepeatWhatTheLoopAlreadyActedOn(t *testing.T) {
+	id := func(n int64) *int64 { return &n }
+	memo := &agileMemo{}
+	rec := func(sprint int64, state string) store.IssueRecord {
+		return store.IssueRecord{Issue: store.Issue{SprintID: id(sprint), SprintState: state}}
+	}
+	pass := func(known map[int64]string, recs ...store.IssueRecord) bool {
+		cue := &sprintCue{known: known}
+		for _, r := range recs {
+			cue.note(context.Background(), nil, r)
+		}
+		return cue.cause(Result{}, false, memo)
+	}
+	known := map[int64]string{7: "active"}
+
+	if !pass(known, rec(99, "active")) {
+		t.Fatal("an issue in a sprint the mirror has never seen was not a cause")
+	}
+	for tick := 0; tick < 3; tick++ {
+		if pass(known, rec(99, "active")) {
+			t.Fatalf("tick %d: the same unknown sprint in the same state was a cause again", tick+1)
+		}
+	}
+	if !pass(known, rec(99, "closed")) {
+		t.Fatal("the unknown sprint changed state and was not a cause")
+	}
+	// Two new claims in one pass are one read, and both are remembered.
+	if !pass(known, rec(41, "future"), rec(42, "future")) {
+		t.Fatal("two unseen sprints were not a cause")
+	}
+	if pass(known, rec(42, "future")) || pass(known, rec(41, "future")) {
+		t.Fatal("a sprint heard in the same pass as another was not remembered")
+	}
+	// An issue the mirror agrees with is never a cause, and a new credential
+	// forgets everything.
+	if pass(known, rec(7, "Active")) {
+		t.Fatal("an issue in a sprint the mirror agrees with was a cause")
+	}
+	memo.reset()
+	if !pass(known, rec(99, "closed")) {
+		t.Fatal("after a credential change the loop still held the old site's sprints as acted on")
+	}
+}
+
+func TestSprintCueCausesWithoutAnIssue(t *testing.T) {
+	memo := &agileMemo{}
+	cue := &sprintCue{}
+	if cue.cause(Result{}, false, memo) {
+		t.Fatal("a quiet incremental pass was a cause")
+	}
+	for name, got := range map[string]bool{
+		"full pass":     cue.cause(Result{Full: true}, false, memo),
+		"reconcile":     cue.cause(Result{}, true, memo),
+		"widened scope": cue.cause(Result{Backfilled: []string{"NEW"}}, false, memo),
+	} {
+		if !got {
+			t.Errorf("%s was not a cause to read boards and sprints", name)
+		}
+	}
+}

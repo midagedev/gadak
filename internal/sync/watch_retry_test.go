@@ -21,10 +21,10 @@ func TestWatchRetrySpacesOutASourceThatKeepsFailing(t *testing.T) {
 		runs++
 		waits = append(waits, r.ran("jira", boom, every))
 	}
-	// 0s, then 1m, 2m, 4m, 8m, 15m, 15m …: seven tries reach past the hour
-	// where the old loop made 120.
-	if runs > 9 {
-		t.Fatalf("a source failing for an hour ran %d times, want at most 9 (it ran on all 120 ticks before)", runs)
+	// 0s, then 1m, 2m, 4m, 5m, 5m …: fifteen tries in the hour where the
+	// old loop made 120.
+	if runs > 16 {
+		t.Fatalf("a source failing for an hour ran %d times, want at most 16 (it ran on all 120 ticks before)", runs)
 	}
 	if waits[0] != 0 {
 		t.Fatalf("first failure waits %s, want none — a blip must heal on the next tick", waits[0])
