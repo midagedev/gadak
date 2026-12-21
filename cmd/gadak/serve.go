@@ -160,8 +160,11 @@ func runServeHTTP(ctx context.Context, mux http.Handler, preferred string, addrP
 	defer publishServeAddr(recordAddr)()
 
 	srv := &http.Server{
-		Addr:              bound,
-		Handler:           mux,
+		Addr: bound,
+		// Compression belongs to the listener (server.Gzip): the same
+		// handlers are mounted in-process by the desktop app, where
+		// nothing would inflate the body.
+		Handler:           server.Gzip(mux),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
