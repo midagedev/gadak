@@ -54,6 +54,14 @@ def sentence(rng, lo, hi):
     return " ".join(rng.choice(WORDS) for _ in range(rng.randint(lo, hi)))
 
 
+def body(rng, target):
+    """A description of one to five sentences, grown to about `target` bytes."""
+    text = ". ".join(sentence(rng, 8, 16).capitalize() for _ in range(rng.randint(1, 5))) + "."
+    while len(text) < target:
+        text += "\n\n" + ". ".join(sentence(rng, 8, 16).capitalize() for _ in range(6)) + "."
+    return text
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--issues", type=int, default=8000, help="issues in the heavy (synced) projects")
@@ -63,6 +71,10 @@ def main():
     ap.add_argument("--pages", type=int, default=0, help="Confluence pages, spread over --wiki-spaces")
     ap.add_argument("--wiki-spaces", type=int, default=12)
     ap.add_argument("--users", type=int, default=120)
+    ap.add_argument("--body-bytes", type=int, default=0,
+                    help="pad each heavy issue's description to about this many bytes. "
+                         "A real Jira issue's stored JSON averages tens of kilobytes; the default "
+                         "bodies are a few hundred bytes, which hides every cost that scales with row size")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
@@ -95,7 +107,7 @@ def main():
         it = {
             "key": f"{project}-{n}", "project": project, "type": kind,
             "summary": sentence(rng, 4, 9).capitalize(),
-            "description": ". ".join(sentence(rng, 8, 16).capitalize() for _ in range(rng.randint(1, 5))) + ".",
+            "description": body(rng, a.body_bytes if outside is not None else 0),
             "priority": rng.choice(["1", "2", "3", "3", "3", "4", "5"]),
             "reporter": rng.choice(uid), "created": stamp(created),
             "labels": rng.sample(WORDS, rng.randint(0, 3)),
