@@ -2,6 +2,15 @@
 
 <sub>English · <a href="CHANGELOG.ko.md">한국어</a></sub>
 
+## Unreleased
+
+**The list takes its full width back when nothing is beside it.** Dragging the
+list narrower while an issue is open no longer leaves a narrow list and an empty
+strip once the issue is closed: the dragged width applies beside a docked detail
+or browser pane, and comes back when one is open again. The list's grip, and the
+palette's "Resize the issue list" row, are there only while something is docked
+beside the list (#119, thanks @HugoMarx).
+
 ## v0.24.4 — 2026-12-17
 
 **What sync left out can be brought in.** `gadak sync --issue KEY` reads one
