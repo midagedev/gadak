@@ -616,7 +616,10 @@ func (p *confluencePass) syncBackfill(key string) error {
 	}
 	p.opts.logf("confluence: space %s floor=full-backfill fetched=%d", key, p.res.PageBodies-before)
 	if cp.maxRaw == "" {
-		return nil
+		// Only a space the origin confirmed: an unverified key's empty
+		// listing may be a space that is not there at all, and a watermark
+		// would mint a spaces row for it.
+		return p.watchEmptySpace(key, p.verifiedSpaces[key] && len(seen) == 0 && len(cp.gone) == 0)
 	}
 	if err := p.db.SetSpaceWatermark(p.ctx, ConfluenceSourceID, key, cp.maxRaw); err != nil {
 		return err
@@ -625,6 +628,41 @@ func (p *confluencePass) syncBackfill(key string) error {
 	// Compatibility: sync_state.watermark stays the max across spaces so
 	// status/doctor/freshness keep working. It is not an incremental floor.
 	return p.db.RecordSync(p.ctx, ConfluenceSourceID, store.SyncResult{Watermark: cp.maxRaw})
+}
+
+// watchEmptySpace gives a space whose complete listing held no page a
+// watermark, so the next tick asks it "anything since?" inside a chunk
+// instead of listing it from the beginning again. A space with no stamp to
+// take a watermark from never got one, and so was backfilled on every tick
+// for as long as it stayed empty: four such spaces were four of the fourteen
+// listing requests a real workspace sent each minute.
+//
+// The watermark is the newest one any other space holds — the origin's own
+// clock, read from a page this pass or an earlier one observed. The listing
+// that just came back empty ran after that stamp, so nothing older can be
+// in the space, and anything written later is at or past it. Being the
+// newest, it cannot become a chunk's floor and widen the window the chunk's
+// other members are asked over. With no watermark anywhere yet there is
+// nothing to borrow, and the space is listed again next tick as before.
+func (p *confluencePass) watchEmptySpace(key string, empty bool) error {
+	if !empty {
+		return nil
+	}
+	newest := ""
+	for _, wm := range p.wms {
+		if wm != "" && (newest == "" || jira.ISOTime(wm) > jira.ISOTime(newest)) {
+			newest = wm
+		}
+	}
+	if newest == "" {
+		return nil
+	}
+	if err := p.db.SetSpaceWatermark(p.ctx, ConfluenceSourceID, key, newest); err != nil {
+		return err
+	}
+	p.wms[key] = newest
+	p.opts.logf("confluence: space %s holds no pages — watched from %s", key, newest)
+	return nil
 }
 
 // syncChunk runs one incremental chunk: one type=page CQL, one type=comment

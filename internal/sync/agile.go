@@ -3,8 +3,10 @@ package sync
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/midagedev/gadak/internal/config"
@@ -43,12 +45,26 @@ func importAgile(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 			// can hold sprints.
 			continue
 		}
+		if opts.agileMemo.sprintless(b.ID) {
+			continue
+		}
 		got, err := c.Sprints(ctx, b.ID)
 		if err != nil {
 			if errors.Is(err, jira.ErrNoAgile) {
 				// A board without a sprint backing 400s or 404s; kanban is
 				// skipped before the ask, so this guards the rest.
+				opts.agileMemo.noteSprintless(b.ID)
 				continue
+			}
+			var apiErr *jira.APIError
+			if errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest {
+				// The origin's answer about the board itself ("this board
+				// does not support sprints"), not about this request: the
+				// next tick's ask is the same 400. Said once per loop.
+				if opts.agileMemo.noteSprintless(b.ID) {
+					opts.logf("sprints: board %d holds no sprints (%v) — not asked again while this loop runs", b.ID, err)
+					continue
+				}
 			}
 			if errors.Is(err, jira.ErrAgileUnimplemented) {
 				// The board list answered, so this is the same old-server
@@ -258,4 +274,49 @@ func backfillBoardProjects(ctx context.Context, c *jira.Client, boards []jira.Bo
 // change has to re-read so their sprint_state column stops lying.
 func SprintIssueKeys(ctx context.Context, db *store.DB, sprintID int64) ([]string, error) {
 	return db.KeysInSprint(ctx, sprintID)
+}
+
+// agileMemo is what one Watch loop has learned about the origin's boards
+// that the next tick need not ask again: the boards whose sprint listing the
+// origin refuses. A team-managed board with sprints switched off answers 400
+// to every ask — 749 identical refusals in one day's log of a real workspace.
+// It lives as long as the loop and is dropped with the credential, so a
+// board that gains sprints is seen on the next start or a one-shot
+// `gadak sync` (which carries no memo and always asks).
+type agileMemo struct {
+	mu        sync.Mutex
+	noSprints map[int64]bool
+}
+
+func (m *agileMemo) sprintless(board int64) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.noSprints[board]
+}
+
+// noteSprintless remembers the board and reports whether there is a memo to
+// remember it in — false is the one-shot pass, which keeps its old log line.
+func (m *agileMemo) noteSprintless(board int64) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.noSprints == nil {
+		m.noSprints = map[int64]bool{}
+	}
+	m.noSprints[board] = true
+	return true
+}
+
+func (m *agileMemo) reset() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.noSprints = nil
+	m.mu.Unlock()
 }

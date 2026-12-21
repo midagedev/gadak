@@ -93,6 +93,9 @@ type Options struct {
 	// sprintField caches the gh-sprint custom field id for one Watch (or one
 	// Run). Nil means this call has no cache yet; runJiraPass allocates one.
 	sprintField *sprintFieldCache
+	// agileMemo is the loop's memory of boards that refuse a sprint listing
+	// (agile.go). nil outside Watch: a one-shot pass asks every board.
+	agileMemo *agileMemo
 }
 
 // Result is the tally of one source pass (Run or RunConfluence).
@@ -911,8 +914,12 @@ func Watch(ctx context.Context, cfg *config.Config, db *store.DB, opts Options) 
 	if o.sprintField == nil {
 		o.sprintField = &sprintFieldCache{}
 	}
+	if o.agileMemo == nil {
+		o.agileMemo = &agileMemo{}
+	}
 	defer o.phasef(PhaseIdle)
 	dead := map[string]bool{}
+	retry := newWatchRetry()
 	sources := defaultWatchSources()
 	cred := watchCredential(cfg)
 	for {
@@ -936,6 +943,7 @@ func Watch(ctx context.Context, cfg *config.Config, db *store.DB, opts Options) 
 						dead = map[string]bool{}
 						cred = nextCred
 						o.sprintField.reset()
+						o.agileMemo.reset()
 					}
 					newEvery := time.Duration(cfg.EffectiveSyncIntervalSec()) * time.Second
 					if opts.Tick > 0 {
@@ -962,8 +970,14 @@ func Watch(ctx context.Context, cfg *config.Config, db *store.DB, opts Options) 
 				if !src.enabled(cfg) || dead[src.id] {
 					continue
 				}
+				if !retry.due(src.id) {
+					continue
+				}
 				o.phasef(src.phase)
 				_, runErr := src.run(ctx, cfg, db, o)
+				if wait := retry.ran(src.id, runErr, every); wait > 0 && ctx.Err() == nil {
+					opts.logf("%s: %d failures in a row — next try in %s", src.id, retry.streak[src.id], wait)
+				}
 				if runErr == nil && src.notify {
 					if nerr := notifyAfterSync(ctx, db, cfg, o.notifier); nerr != nil {
 						// Desktop notify is best-effort: never abort the watch loop.
