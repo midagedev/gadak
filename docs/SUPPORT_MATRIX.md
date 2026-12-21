@@ -100,7 +100,7 @@ Markers:
 | **Surface** · config.json `capabilities` — the origin's statement of its own abilities (GDK-1152) | ✅[^152] | ✅[^153] | ✅[^154] | ✅[^155] |
 
 [^1]: Atlassian Cloud REST (`internal/jira/client.go:116`), mirrored by the
-    Jira-family sync pass (`internal/sync/run.go:50`, `internal/sync/sync.go:159`).
+    Jira-family sync pass (`internal/sync/run.go:50`, `internal/sync/sync.go:162`).
 
 [^2]: Read-only GraphQL at `api.linear.app` (`internal/linear/client.go`),
     mirrored by the Linear pass (`internal/sync/run.go:62`,
@@ -128,7 +128,7 @@ Markers:
 [^8]: Same in-memory evaluation; a clause over a column Linear does not
     populate matches nothing rather than erroring.
 
-[^9]: Comments mirror with the issue (`internal/sync/sync.go:1223`).
+[^9]: Comments mirror with the issue (`internal/sync/sync.go:1246`).
 
 [^10]: Fetched as follow-up passes after the issue list — comments, labels,
     attachments each round-trip once (`internal/sync/linear.go:113`); comment
@@ -203,16 +203,16 @@ Markers:
     app (`internal/server/read.go:562`).
 
 [^22]: Opt-in: `dev_status` in config gates the fetch and the panel
-    (`internal/sync/sync.go:1336`).
+    (`internal/sync/sync.go:1359`).
 
 [^23]: Linear exposes no development panel to mirror — the Linear record
     builder has no dev-link half (`internal/sync/linear.go`).
 
-[^24]: Always fetched, embedded or paired (`internal/sync/sync.go:1842`);
+[^24]: Always fetched, embedded or paired (`internal/sync/sync.go:1865`);
     `dev link|deploy|build` writes pass through (`cmd/gadak/dev.go:55`,
     `issuetap/docs/COMPATIBILITY.md:78`).
 
-[^25]: Mirrored with the issue row (`internal/sync/sync.go:1223`).
+[^25]: Mirrored with the issue row (`internal/sync/sync.go:1246`).
 
 [^26]: Labels arrive as a follow-up fetch (`internal/sync/linear.go:116`).
 
@@ -256,11 +256,11 @@ Markers:
 
 [^135]: `/rest/agile/1.0/board` and `/board/{id}/sprint`, which answer the same
     shape on Cloud and Server — measured on Jira Software 11.3.11 DC
-    (`internal/jira/agile.go:17`, `internal/sync/agile.go:27`, GDK-1654). A
+    (`internal/jira/agile.go:17`, `internal/sync/agile.go:29`, GDK-1654). A
     site without Jira Software has no Agile API and syncs no boards; that is
     silent, not an error. With `projects` configured the boards are listed
     per project (`?projectKeyOrId=`), and kanban boards are not asked for
-    sprints (`internal/sync/agile.go:131`, GDK-2069).
+    sprints (`internal/sync/agile.go:147`, GDK-2069).
 
 [^136]: `gadak sprint` (`cmd/gadak/sprint.go:42`) over
     `POST /rest/agile/1.0/sprint/{id}/issue`, `/backlog/issue`, `/sprint` and
@@ -293,7 +293,7 @@ Markers:
 [^40]: Editable set with allowed values (`issuetap/docs/COMPATIBILITY.md:73`).
 
 [^41]: `parent_key` mirrors the direct parent; `epic_key` (nearest
-    hierarchy-level-1 ancestor) is derived at sync (`internal/sync/sync.go:1304`).
+    hierarchy-level-1 ancestor) is derived at sync (`internal/sync/sync.go:1327`).
 
 [^42]: `parent_key` is a true mapping from `Issue.parent`; `epic_key` stays
     NULL — "epic" is a Jira-ism that would lie whenever a team nests
@@ -577,7 +577,7 @@ Markers:
 
 [^118]: v2 comment bodies are wiki-markup strings and land in `body_text`
     as-is; the visibility block is read into `comments.visibility_type` /
-    `visibility_value` (`internal/sync/sync.go:1356`). Measured: a comment
+    `visibility_value` (`internal/sync/sync.go:1379`). Measured: a comment
     restricted to the Administrators role mirrors as `role` /
     `Administrators`.
 
@@ -620,7 +620,7 @@ Markers:
     through.
 
 [^125]: Server publishes no `hierarchyLevel` on issue types; sub-tasks come
-    from the `subtask` flag (`internal/sync/sync.go:1320`) and epics are
+    from the `subtask` flag (`internal/sync/sync.go:1343`) and epics are
     derived from who has a standard child (`internal/store/write.go:171`,
     GDK-1658). A standard issue's epic is the Epic Link custom field, read
     into `parent_key` / `epic_key` (GDK-1651). Measured: epic → story →
@@ -748,7 +748,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     (`internal/sync/linear.go:431`); GDK-1299.
 
 [^107]: The link-type catalog is fetched once per sync run
-    (`internal/sync/sync.go:213`) and cached into `link_types`; `open_blockers`
+    (`internal/sync/sync.go:216`) and cached into `link_types`; `open_blockers`
     resolves which types block from that catalog, never a hardcoded name
     (`internal/store/flow.go:125`, `:158`), and `gadak ready` reads the column
     (`cmd/gadak/list.go:119`). "Ready" means no *recorded* open blocker —
@@ -813,7 +813,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 [^143]: The sprint field's id is per-site, so its changelog rows arrived under
     that site's own custom field id and nothing could ask for them; sync
     normalises the field to `sprint` using the id it already discovers for the
-    issue field (`internal/sync/sync.go:1556`, `internal/sync/sprint.go`).
+    issue field (`internal/sync/sync.go:1579`, `internal/sync/sprint.go`).
     `Derive` then counts the distinct sprints an issue has entered
     (`internal/store/derive.go`), reading both origin shapes — Jira's growing
     membership list and the built-in tracker's single-id move — with one rule.
@@ -842,7 +842,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     `GET /wiki/rest/api/content/{pageId}/child/attachment`,
     `start`-paged 100 rows at a time — and mirrored into the same
     attachments table an issue's ride, keyed apart by `item_id`
-    (`internal/confluence/client.go:583`, `internal/sync/confluence.go:1544`,
+    (`internal/confluence/client.go:583`, `internal/sync/confluence.go:1582`,
     `internal/store/write.go:859`). The page detail carries them in the same
     wire shape the issue detail does (`internal/server/read.go:927`), and the
     bytes stream from `content/{attId}/download` through `origin.Wiki` on the
@@ -854,7 +854,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     compares each search hit's `children.attachment` ids (a shape measured
     live) with the cached set and re-fetches the page when they differ; a
     listing truncated at the expansion's limit is left uncompared
-    (`internal/sync/confluence.go:768`).
+    (`internal/sync/confluence.go:806`).
 
 [^159]: `POST /wiki/rest/api/content/{pageId}/child/attachment`, one file per
     request (`cmd/gadak/page_attach.go:27`,
@@ -869,7 +869,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     (`issuetap/internal/api/confluence.go:164`). The sync pass measures the
     refusal once, skips the listing for the rest of the pass, and reports the
     degrade in one summary line while the pages themselves mirror normally
-    (`internal/sync/confluence.go:1675`); the byte proxy needs no change when
+    (`internal/sync/confluence.go:1713`); the byte proxy needs no change when
     the origin grows the routes — that is an issuetap round.
 
 [^150]: The seed YAML is the built-in tracker's own format — a Jira, Server,
@@ -937,7 +937,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 
 [^158]: Opt-in, reading only: with `remoteLinks` set, a pass reads
     `/remotelink` for each issue it fetches, and `gadak sync --full` fills the
-    rest (`internal/sync/sync.go:1863`, `internal/origin/writer.go:246`). Off
+    rest (`internal/sync/sync.go:1886`, `internal/origin/writer.go:246`). Off
     by default because Jira answers one issue at a time. Response shape measured
     on a public Jira 10.3 Server; the pass itself ran in tests only. `ref` and
     `link KEY <url>` still refuse here ([^20]).

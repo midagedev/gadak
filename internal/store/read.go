@@ -1985,3 +1985,24 @@ func (db *DB) Boards(ctx context.Context) ([]BoardRowWithSprints, error) {
 	}
 	return out, rows.Err()
 }
+
+// SprintStates answers each mirrored sprint's state by id for one source —
+// what the sync pass compares a fetched issue's own sprint against to decide
+// whether the sprint listing needs reading again.
+func (db *DB) SprintStates(ctx context.Context, sourceID string) (map[int64]string, error) {
+	rows, err := db.sql.QueryContext(ctx, `SELECT id, state FROM sprints WHERE source_id = ?`, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var state string
+		if err := rows.Scan(&id, &state); err != nil {
+			return nil, err
+		}
+		out[id] = state
+	}
+	return out, rows.Err()
+}

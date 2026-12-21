@@ -11,6 +11,17 @@ or browser pane, and comes back when one is open again. The list's grip, and the
 palette's "Resize the issue list" row, are there only while something is docked
 beside the list (#119, thanks @HugoMarx).
 
+**A running gadak asks the origin less when nothing has changed.** Boards and
+sprints used to be read on every sync tick; on one measured workspace that was
+three quarters of the requests gadak sent to Jira. They are now read every ten
+minutes, and at once when a fetched issue sits in a sprint gadak does not hold
+or holds in another state. `gadak config set sprintIntervalSec 60` brings back
+the old pace, and `gadak sync` always reads them. A board that refuses its
+sprint listing is asked once, not every minute. An empty Confluence space is no
+longer listed from the beginning on every tick. A workspace whose origin cannot
+be reached is retried after one minute, then two, then four, up to fifteen,
+instead of on every tick for as long as gadak runs.
+
 ## v0.24.4 — 2026-12-17
 
 **What sync left out can be brought in.** `gadak sync --issue KEY` reads one

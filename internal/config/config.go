@@ -194,6 +194,11 @@ type Config struct {
 	// so a change applies on the next tick without restarting the process.
 	SyncIntervalSec      int `json:"syncIntervalSec,omitempty"`
 	ReconcileIntervalSec int `json:"reconcileIntervalSec,omitempty"`
+	// SprintIntervalSec is how often a watch loop re-reads boards and
+	// sprints when nothing it fetched pointed at one. 0 means
+	// DefaultSprintIntervalSec. A value at or under the sync interval is
+	// "every tick", the behaviour before the setting existed.
+	SprintIntervalSec int `json:"sprintIntervalSec,omitempty"`
 
 	// Notify enables OS desktop notifications from the sync watch loop after
 	// new personal-feed events. Default true when absent; set false to opt out.
@@ -432,7 +437,19 @@ const (
 	DefaultReconcileIntervalSec = 3600 // 1 hour
 	MinSyncIntervalSec          = 15   // seconds
 	MinReconcileIntervalSec     = 300  // 5 minutes
+	// DefaultSprintIntervalSec: boards and sprints change a few times a day,
+	// and reading them was three quarters of a quiet tick's Jira requests.
+	DefaultSprintIntervalSec = 600 // 10 minutes
 )
+
+// EffectiveSprintIntervalSec returns how long a watch loop lets the board and
+// sprint listing stand before reading it again unprompted.
+func (c *Config) EffectiveSprintIntervalSec() int {
+	if c == nil || c.SprintIntervalSec <= 0 {
+		return DefaultSprintIntervalSec
+	}
+	return c.SprintIntervalSec
+}
 
 // EffectiveSyncIntervalSec returns the interval Watch should use.
 func (c *Config) EffectiveSyncIntervalSec() int {

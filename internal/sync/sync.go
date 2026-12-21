@@ -247,6 +247,9 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 	// before any request this pass makes.
 	thr := newThrottle(clampFetchWidth(FetchConcurrency))
 	throttleBefore := c.Usage().Throttled
+	// cue watches the fetched issues for one that points at a sprint the
+	// mirror does not hold as the issue describes it (agile.go).
+	cue := &sprintCue{}
 	page := func(issues []jira.Issue) error {
 		// Stamp gate (GDK-1075, the pageFetchGate idea on the issue side): on
 		// an incremental pass, a hit the mirror already holds at exactly this
@@ -335,6 +338,7 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 		}
 		if err := fetchOrdered(ctx, thr, issues, fetchOne, func(_ int, r store.IssueRecord) error {
 			batch.Records = append(batch.Records, r)
+			cue.note(ctx, db, r)
 			return nil
 		}); err != nil {
 			return err
@@ -520,14 +524,19 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 
 	// Owned + starred filters. Failure must not undo the issue pass.
 	importFilters(ctx, c, cfg, db, opts)
-	// Boards and sprints on every tick, quiet ones included (GDK-1661
-	// retired the Full/Reconcile/Changed gate GDK-1654 set): a sprint state
-	// change is invisible to the issue watermark — closing a sprint moves no
-	// `updated` on the done issues that stay in it — so the agile listing is
-	// the only observation path that change has. The quiet tick's price is
-	// one board request on a site without Jira Software (ErrNoAgile stays
-	// silent) and the board + sprint listings on one with it.
-	importAgile(ctx, c, cfg, db, opts)
+	// Boards and sprints. A sprint state change is invisible to the issue
+	// watermark — closing a sprint moves no `updated` on the done issues that
+	// stay in it (GDK-1661) — so the agile listing is the only observation
+	// path that change has, and a one-shot pass always reads it. A watch loop
+	// reads it when the pass was full or a reconcile, when a fetched issue
+	// pointed at a sprint, and otherwise once per sprintIntervalSec: on a
+	// measured workspace the listing was 24 of a quiet tick's 31 requests
+	// while sprints changed a few times a day. The bound on staleness is that
+	// interval, and only for a change no issue carried.
+	if opts.agileMemo.due(cue.cause(res.Full, opts.Reconcile),
+		time.Duration(cfg.EffectiveSprintIntervalSec())*time.Second) {
+		importAgile(ctx, c, cfg, db, opts)
+	}
 	// The pass that just refreshed the mirror is the one place the config↔
 	// mirror rename signature (GDK-973) is observable in passing.
 	warnProjectScopeMismatch(ctx, cfg, db, opts)

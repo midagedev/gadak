@@ -488,6 +488,7 @@ is nothing to say, and a client-supplied value is ignored.
 | `staleThresholdHours` | int | `0` → client **72** | Settings → Sync / `gadak config` | Immediate after reload |
 | `syncIntervalSec` | int (seconds) | `0` → **60** | Settings → Sync (presets / custom) / `gadak config` | Next watch tick; no process restart |
 | `reconcileIntervalSec` | int (seconds) | `0` → **3600** | Settings → Sync (presets / custom) / `gadak config` | Next watch tick; no process restart |
+| `sprintIntervalSec` | int (seconds) | `0` → **600** | `gadak config` (not on Settings UI or Settings PUT) | Next watch tick. How often a running `serve` re-reads boards and sprints when no fetched issue pointed at a sprint it did not hold; a full sync, a reconcile and a one-shot `gadak sync` always read them. At or under `syncIntervalSec` means every tick |
 | `notify` | bool | **true** when absent | `gadak config set notify` / `config.json` (not on Settings UI or Settings PUT) | Next watch-loop tick; OS desktop alerts for new personal-feed events |
 | `attachmentCacheMB` | int | `0` → package **512** | `gadak config set attachmentCacheMB` / `config.json` (not on Settings UI or Settings PUT) | Cap (MB) for the on-disk cache opened when a workspace mounts; `0` becomes the package default |
 | `confluence` | object or absent | absent = wiki mirror off. `gadak init --local` writes the block scoped to `LOC`; pairing writes it with `spaces` empty (every team space of the home origin — anything but personal). The CLI also takes `wiki` / `wiki.enabled` / `wiki.spaces` for the three paths and names the stored one on stderr — the Built-in tracker's wiki is not Confluence, and the file key is the one that does not move (GDK-1289) | Settings → Sources / `gadak config set confluence` (or `wiki`) | Next wiki pass |
@@ -598,6 +599,7 @@ PUT ignores both so it cannot wipe discovery.
 | --- | --- |
 | `syncIntervalSec` | 15 seconds |
 | `reconcileIntervalSec` | 300 seconds (5 minutes) |
+| `sprintIntervalSec` | 15 seconds |
 
 Below the floor → `400` with a clear `error` string; the file is not written.
 `gadak config set` uses the same `ValidateIntervals` and refuses the write

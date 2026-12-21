@@ -46,6 +46,7 @@ var neverExportConfigFields = []string{
 	"AttachmentMaxMB",
 	"SyncIntervalSec",
 	"ReconcileIntervalSec",
+	"SprintIntervalSec",
 	"Notify",
 	"Appearance",
 	// Default project/type are site- and project-bound ids (plus an optional

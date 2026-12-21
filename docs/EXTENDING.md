@@ -36,6 +36,7 @@ Full reference (defaults, floors, apply timing, hand-edit-only list):
 | `staleThresholdHours` | Hours in status before an open issue counts as stale (0 → UI default 72). |
 | `syncIntervalSec` | Incremental sync period in seconds (0 → 60). Min 15 when set. Restart `serve`. |
 | `reconcileIntervalSec` | Deletion reconcile period in seconds (0 → 3600). Min 300 when set. Restart `serve`. |
+| `sprintIntervalSec` | How often the watch loop re-reads boards and sprints unprompted, in seconds (0 → 600). Min 15 when set. |
 | `notify` | OS desktop notifications from the watch loop (default true). |
 | `confluence.spaces` | Space allowlist. The list *is* the scope: drop a space and the next Confluence pass removes it; add one and that space is fetched from the start. Empty means every *global* space; personal spaces only if named. |
 

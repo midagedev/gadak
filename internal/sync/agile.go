@@ -286,6 +286,74 @@ func SprintIssueKeys(ctx context.Context, db *store.DB, sprintID int64) ([]strin
 type agileMemo struct {
 	mu        sync.Mutex
 	noSprints map[int64]bool
+	// lastRead is when this loop last read the board and sprint listing;
+	// now is the clock, swapped in tests.
+	lastRead time.Time
+	now      func() time.Time
+}
+
+// due reports whether this pass reads boards and sprints, and marks the read.
+// No memo is a one-shot pass: always. Inside a loop it is the first pass, any
+// pass with a cause (full, reconcile, a fetched issue that points at a
+// sprint), and otherwise one whose last read is at least every old.
+func (m *agileMemo) due(cause bool, every time.Duration) bool {
+	if m == nil {
+		return true
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	if m.now != nil {
+		now = m.now()
+	}
+	if !cause && !m.lastRead.IsZero() && now.Sub(m.lastRead) < every {
+		return false
+	}
+	m.lastRead = now
+	return true
+}
+
+// sprintCue is one pass's answer to "did anything fetched point at a sprint
+// the mirror holds differently?" — the cause that makes a watch loop read
+// boards and sprints now instead of at its interval.
+type sprintCue struct {
+	known   map[int64]string // the mirror's sprint id → state, read lazily
+	touched bool
+}
+
+// note looks at one fetched issue. The mirror's sprints are read on the
+// first one: a quiet tick fetches none and never pays for the query. A read
+// that fails leaves the map empty, so every sprint looks unknown and the
+// listing is read — the safe direction.
+func (s *sprintCue) note(ctx context.Context, db *store.DB, r store.IssueRecord) {
+	if s.touched {
+		return
+	}
+	if s.known == nil {
+		s.known, _ = db.SprintStates(ctx, SourceID)
+		if s.known == nil {
+			s.known = map[int64]string{}
+		}
+	}
+	s.touched = pointsAtSprint(r, s.known)
+}
+
+// cause folds the pass's own reasons (a full pass, a reconcile) with what
+// the fetched issues said.
+func (s *sprintCue) cause(full, reconcile bool) bool {
+	return full || reconcile || s.touched
+}
+
+// pointsAtSprint reports whether a fetched issue is a reason to re-read the
+// sprint listing: it sits in a sprint the mirror does not hold, or holds in
+// another state. An issue in a sprint the mirror already agrees with says
+// nothing new — editing one must not cost a board listing.
+func pointsAtSprint(r store.IssueRecord, known map[int64]string) bool {
+	if r.Issue.SprintID == nil {
+		return false
+	}
+	state, ok := known[*r.Issue.SprintID]
+	return !ok || !strings.EqualFold(state, strings.TrimSpace(r.Issue.SprintState))
 }
 
 func (m *agileMemo) sprintless(board int64) bool {
@@ -318,5 +386,6 @@ func (m *agileMemo) reset() {
 	}
 	m.mu.Lock()
 	m.noSprints = nil
+	m.lastRead = time.Time{}
 	m.mu.Unlock()
 }
