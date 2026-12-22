@@ -61,3 +61,39 @@ test('Korean is composed at the cursor and sent once', async ({ page }) => {
   const { cellWidth } = await termGeometry(page)
   expect(cellWidth).toBeGreaterThan(0)
 })
+
+// vim, tmux and Claude Code copy with OSC 52 (GDK-2126).
+test('a program copies, only into the clipboard of the pane in use and only once', async ({ page, context }) => {
+  test.skip(wanted !== 'yeoul', 'xterm.js ignores it')
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/')
+  await expect(page.getByTestId('issue-layout')).toBeVisible({ timeout: 30_000 })
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
+  const put = (text: string) => page.evaluate((value) => navigator.clipboard.writeText(value), text)
+  const attached = () =>
+    expect(page.getByTestId('terminal-pane')).toHaveAttribute('data-attached', 'true', { timeout: 20_000 })
+  await put('before')
+  await page.keyboard.press('Control+Backquote')
+  await attached()
+  await expect.poll(async () => (await readTerm(page)).trim()).not.toBe('')
+  await page.keyboard.type(`printf '\\033]52;c;7ZWc6riA\\a'; echo copied-$((1))`)
+  await page.keyboard.press('Enter')
+  await expect.poll(() => readTerm(page)).toContain('copied-1')
+  await expect.poll(clipboard).toBe('한글')
+
+  // Opened again, the pane shows the old output but doesn't copy the old text.
+  await put('since')
+  await page.keyboard.press('Control+Backquote')
+  await expect(page.getByTestId('terminal-pane')).toHaveCount(0)
+  await page.keyboard.press('Control+Backquote')
+  await attached()
+  await expect.poll(() => readTerm(page)).toContain('copied-1')
+  expect(await clipboard()).toBe('since')
+
+  // Without the focus it has no say either.
+  await page.evaluate(() => {
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    ;(window as unknown as { __gadakTerm: { write(data: string): void } }).__gadakTerm.write('\x1b]52;c;7ZWc6riA\x07')
+  })
+  expect(await clipboard()).toBe('since')
+})

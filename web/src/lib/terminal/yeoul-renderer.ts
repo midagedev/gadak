@@ -14,6 +14,7 @@
  */
 
 import { cellText, loadEngine, TerminalView, type EngineModule } from './yeoul/view'
+import { copyText } from '../copy-text'
 import wasmUrl from './yeoul/yeoul.wasm?url'
 import { installCjkMetricFaces } from './cjk-metric'
 import { findIssueKeyMatches } from './issue-links'
@@ -53,6 +54,11 @@ export async function createYeoulRenderer(): Promise<BehaviorTerminalRenderer> {
       data: (text) => dataCb?.(encoder.encode(text)),
       resize: (cols, rows) => resizeCb?.(cols, rows),
       key: (ev) => !isAppChord(ev),
+      // Anything that is printed can ask for the clipboard, so a program gets it
+      // only in the pane that is being used (GDK-2126).
+      copy: (text, by) => {
+        if (by === 'key' || (document.hasFocus() && view.element.contains(document.activeElement))) void copyText(text)
+      },
       // A program names the target, and its text can say something else. So the
       // address is shown first, which is what xterm.js does as well.
       hyperlink: (uri, { hadFocus }) => {

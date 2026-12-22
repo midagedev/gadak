@@ -81,6 +81,11 @@ export interface Handlers {
   resize?(cols: number, rows: number): void
   title?(title: string): void
   bell?(): void
+  /**
+   * Text for the clipboard. `program`: by OSC 52, which anything that is printed can have, so look at who has the focus.
+   * `key`: the selection, by Ctrl+Shift+C. Without this handler the first goes nowhere and the second to the browser.
+   */
+  copy?(text: string, by: 'program' | 'key'): void
   selection?(): void
   /** A hyperlink of the program was clicked. Nothing about its target was checked. */
   hyperlink?(uri: string, event: LinkEvent): void
@@ -302,6 +307,8 @@ export class TerminalView {
       for (let bell = 0; bell < Math.min(this.#info.bells, 1); bell++) this.#on.bell?.()
       const title = this.#engine.takeTitle()
       if (title !== null) this.#on.title?.(title)
+      const copied = this.#engine.takeCopy()
+      if (copied) this.#on.copy?.(copied, 'program')
     })
     if (this.#info.modes.alternateScreen !== before) this.clearSelection()
     if (this.#echo) this.#endEcho()
@@ -690,7 +697,8 @@ export class TerminalView {
       }
     }
     if (!this.#mac && ctrlKey && shiftKey && !metaKey && !altKey && code === 'KeyC' && this.#selection) {
-      void navigator.clipboard?.writeText(this.selectedText()).catch(() => {})
+      if (this.#on.copy) this.#on.copy(this.selectedText(), 'key')
+      else void navigator.clipboard?.writeText(this.selectedText()).catch(() => {})
       return true
     }
     return false

@@ -51,6 +51,7 @@ type Exports = {
   | 'yeoul_copy'
   | 'yeoul_link'
   | 'yeoul_take_title'
+  | 'yeoul_take_copy'
   | 'yeoul_take_replies'
   | 'yeoul_text',
   (...args: number[]) => number
@@ -319,6 +320,11 @@ export class Engine {
   takeTitle(): string | null {
     const length = this.#wasm.yeoul_take_title(this.#handle)
     return length < 0 ? null : this.#text(length)
+  }
+
+  /** What the program wants on the clipboard, or '' if nothing since the last call. */
+  takeCopy(): string {
+    return this.#text(this.#wasm.yeoul_take_copy(this.#handle))
   }
 }
 
