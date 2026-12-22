@@ -226,3 +226,47 @@ func TestConfluenceQuietTurnSurvivesAFailedPass(t *testing.T) {
 		t.Fatalf("BBB pages = %d, want 0 — the deletion scan's turn was spent by the failed pass", n)
 	}
 }
+
+// The reviewed failure: the origin is down while the hourly reconcile comes
+// due, then comes back with ordinary passes fine and the deletion scan alone
+// refused. The wiki must go on syncing.
+func TestWatchRecoversWhenOnlyTheReconcileFails(t *testing.T) {
+	f := newConfFixture(t)
+	client := f.start()
+	db := newMirror(t)
+	cfg := confCfg([]string{"AAA", "BBB"})
+	if _, err := RunConfluence(context.Background(), cfg, db.DB, Options{Full: true, ConfluenceClient: client}); err != nil {
+		t.Fatal(err)
+	}
+	refuse := func(cql string) { f.mu.Lock(); f.failIfCQLContains = cql; f.mu.Unlock() }
+	r := newWatchRetry()
+	failed, ok := 0, 0
+	tick := func(reconcile bool) {
+		r.owe("confluence", reconcile)
+		if !r.due("confluence") {
+			return
+		}
+		_, err := RunConfluence(context.Background(), cfg, db.DB, Options{ConfluenceClient: client, Reconcile: r.reconcile("confluence")})
+		r.ran("confluence", err, time.Minute)
+		if err != nil {
+			failed++
+		} else {
+			ok++
+		}
+	}
+	refuse(`"AAA"`)
+	tick(false)
+	tick(false)
+	tick(true)
+	if failed != 2 || ok != 0 {
+		t.Fatalf("the outage: %d failed, %d ok, want 2 and 0", failed, ok)
+	}
+	refuse(`) AND type=page order by`)
+	failed = 0
+	for i := 0; i < 20; i++ {
+		tick(false)
+	}
+	if failed != 1 || ok < 18 {
+		t.Fatalf("after the outage: %d failed, %d ok over 20 ticks, want the one reconcile to fail and the rest to sync", failed, ok)
+	}
+}

@@ -23,8 +23,8 @@ const watchRetryCap = 5 * time.Minute
 type watchRetry struct {
 	streak map[string]int
 	skip   map[string]int
-	// owed holds the sources whose hourly reconcile came due on a tick they
-	// were waiting out: they run it on their next try instead of an hour on.
+	// owed holds the sources whose hourly reconcile came due and has not been
+	// tried yet.
 	owed map[string]bool
 }
 
@@ -42,15 +42,30 @@ func (r *watchRetry) due(id string) bool {
 	return true
 }
 
+// owe remembers a reconcile that came due, whether or not the source runs on
+// this tick.
 func (r *watchRetry) owe(id string, reconcile bool) {
 	if reconcile {
 		r.owed[id] = true
 	}
 }
 
-// wake ends every wait. The loop calls it when its interval changes: the
-// waits are counted in ticks, and nineteen of 15 seconds are not nineteen of
-// an hour.
+// reconcile reports whether this run carries the owed reconcile, and spends
+// it. A failing source gets back on its feet with ordinary passes first: the
+// reconcile would be lost on an origin that is down, and one that fails by
+// itself would keep every later pass failing with it. For the same reason it
+// is spent by the try, not by its success.
+func (r *watchRetry) reconcile(id string) bool {
+	if r.streak[id] > 0 || !r.owed[id] {
+		return false
+	}
+	delete(r.owed, id)
+	return true
+}
+
+// wake ends every wait. The loop calls it when its interval or its credential
+// changes: the waits are counted in ticks, and nineteen of 15 seconds are not
+// nineteen of an hour.
 func (r *watchRetry) wake() { clear(r.skip) }
 
 // ran records a run's outcome and answers how long the source now waits
@@ -59,7 +74,6 @@ func (r *watchRetry) ran(id string, err error, every time.Duration) time.Duratio
 	if err == nil {
 		delete(r.streak, id)
 		delete(r.skip, id)
-		delete(r.owed, id)
 		return 0
 	}
 	r.streak[id]++

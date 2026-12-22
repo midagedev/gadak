@@ -268,12 +268,12 @@ func TestSprintCueHearsAReopenedSprint(t *testing.T) {
 	if !memo.news(active) {
 		t.Fatal("the first claim was not news")
 	}
-	memo.settled(closed) // the listing contradicts it: asking again would not help
+	memo.settled(closed, nil) // the listing contradicts it: asking again would not help
 	if memo.news(active) {
 		t.Fatal("a claim the listing contradicts was news again")
 	}
-	memo.settled([]store.SprintRow{{ID: 7, State: "Active"}})
-	memo.settled(closed)
+	memo.settled([]store.SprintRow{{ID: 7, State: "Active"}}, nil)
+	memo.settled(closed, nil)
 	if !memo.news(active) {
 		t.Fatal("the reopened sprint was not news")
 	}

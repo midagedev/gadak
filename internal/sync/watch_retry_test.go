@@ -93,21 +93,30 @@ func TestWatchRetryWakeEndsTheWaitWhenTheIntervalChanges(t *testing.T) {
 	}
 }
 
-// A reconcile that comes due while a source waits is run on its next try.
-func TestWatchRetryKeepsTheReconcileItSkipped(t *testing.T) {
+// A reconcile that comes due while a source fails is run once it works again,
+// and only once: tied to the source's success it would keep a source down
+// whose ordinary passes are fine and whose reconcile alone is refused.
+func TestWatchRetryRunsAnOwedReconcileOnceAfterRecovery(t *testing.T) {
 	r := newWatchRetry()
+	down := errors.New("down")
 	r.owe("jira", false)
-	if r.owed["jira"] {
-		t.Fatal("a skipped ordinary tick owes a reconcile")
+	if r.reconcile("jira") {
+		t.Fatal("an ordinary tick owes a reconcile")
 	}
+	r.ran("jira", down, time.Minute)
 	r.owe("jira", true)
 	r.owe("jira", false)
-	r.ran("jira", errors.New("down"), time.Minute)
-	if !r.owed["jira"] {
-		t.Fatal("the skipped reconcile was forgotten before a pass succeeded")
+	if r.reconcile("jira") {
+		t.Fatal("a failing source was handed the reconcile: an origin that is down loses it")
 	}
+	r.wake() // a new credential or interval does not forget it
 	r.ran("jira", nil, time.Minute)
-	if r.owed["jira"] {
-		t.Fatal("a reconcile that ran is still owed")
+	if !r.reconcile("jira") {
+		t.Fatal("the reconcile that came due while the source failed was forgotten")
+	}
+	r.ran("jira", down, time.Minute)
+	r.ran("jira", nil, time.Minute)
+	if r.reconcile("jira") {
+		t.Fatal("a reconcile that failed was handed out again")
 	}
 }

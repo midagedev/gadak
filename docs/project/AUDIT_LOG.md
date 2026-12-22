@@ -44,7 +44,11 @@ a board erased its sprints from the cache until gadak was restarted, that a
 failed wiki pass spent the quiet spaces' turn, and that the upgrade window could
 stay up for good. Most are fixed in `e322267c`; the remainder is GDK-2119:
 the unfinished compaction, a write that meets a long one, and a gap in the
-first sync's count check.
+first sync's count check. A third reader then reviewed `e322267c` itself and
+found eight more, two of them worse than what they replaced: an owed reconcile
+that failed kept its source from ever syncing again, and a kept sprint row
+overwrote the state of an issue fetched in the same pass. All eight are fixed
+in the commit after it.
 
 **`audit-rejected` ledger**: no additions; GDK-2021, GDK-2022 and GDK-2023 stand.
 
@@ -68,6 +72,9 @@ first sync's count check.
 - **A memory of a refusal needs an end.** The board that was "asked once" was
   the change that saved the most requests, and also the worst defect of the
   cycle, because the table it feeds is replaced whole.
+- **The fixes for an audit need their own reader.** `e322267c` passed every gate
+  and its own new tests, and still made one source worse off than the release
+  it was fixing.
 - **A test that passes on the reverted code tests something else.** Seven
   parts of `e322267c` were put back to their old form to see a test fail; one
   test did not, because it measured the deletion scan in place of the change

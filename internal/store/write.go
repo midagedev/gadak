@@ -1929,7 +1929,11 @@ func mapKeys(m map[string]bool) []string {
 // UPDATE … FROM: the driver's SQLite version is not pinned. An issue whose
 // sprint_id has no sprints row (a board list the credential cannot read) is
 // untouched — the projected value stays as the answer.
-func (db *DB) ReplaceAgile(ctx context.Context, sourceID string, boards []BoardRow, sprints []SprintRow) error {
+//
+// kept are the mirror's own rows for sprints the pass could not read. They go
+// back unchanged and after the derive: they are older than the issues the same
+// pass may just have fetched, and must not overwrite what those say.
+func (db *DB) ReplaceAgile(ctx context.Context, sourceID string, boards []BoardRow, sprints []SprintRow, kept ...SprintRow) error {
 	if sourceID == "" {
 		return nil
 	}
@@ -1946,7 +1950,7 @@ func (db *DB) ReplaceAgile(ctx context.Context, sourceID string, boards []BoardR
 				return fmt.Errorf("board %d: %w", b.ID, err)
 			}
 		}
-		for _, s := range sprints {
+		insert := func(s SprintRow) error {
 			var board any
 			if s.BoardID != 0 {
 				board = s.BoardID
@@ -1960,6 +1964,12 @@ func (db *DB) ReplaceAgile(ctx context.Context, sourceID string, boards []BoardR
 				s.ExternalID,
 			); err != nil {
 				return fmt.Errorf("sprint %d: %w", s.ID, err)
+			}
+			return nil
+		}
+		for _, s := range sprints {
+			if err := insert(s); err != nil {
+				return err
 			}
 		}
 		// The same transaction, so a reader never sees the new sprint rows
@@ -1983,6 +1993,11 @@ func (db *DB) ReplaceAgile(ctx context.Context, sourceID string, boards []BoardR
 			sourceID, sourceID,
 		); err != nil {
 			return fmt.Errorf("sprint_state derive: %w", err)
+		}
+		for _, s := range kept {
+			if err := insert(s); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

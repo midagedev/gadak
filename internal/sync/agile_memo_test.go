@@ -62,8 +62,10 @@ func TestAgileLoopAsksARefusingBoardOnce(t *testing.T) {
 		importAgile(context.Background(), client, cfg, db.DB, opts)
 	}
 	_, _, _, sprint := counts.snapshot()
-	if sprint[2] != 1 {
-		t.Fatalf("the refusing board was asked for sprints %d times over 5 ticks, want 1", sprint[2])
+	if sprint[2] != 2 {
+		// Once to hear it, once more because one refusal can be a passing
+		// error (TestAgileFailedBoardKeepsItsSprints).
+		t.Fatalf("the refusing board was asked for sprints %d times over 5 ticks, want 2", sprint[2])
 	}
 	if sprint[1] != 5 {
 		t.Fatalf("the sprint board was asked %d times over 5 ticks, want 5 — the memo must not reach it", sprint[1])
