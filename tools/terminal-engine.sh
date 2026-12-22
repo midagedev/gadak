@@ -3,7 +3,9 @@
 # repository into web/src/lib/terminal/yeoul.
 #
 #   tools/terminal-engine.sh <checkout>            sources and a rebuilt module
-#   tools/terminal-engine.sh <checkout> <module>   sources and a module built there already
+#   tools/terminal-engine.sh <checkout> <module> [commit]
+#                                                  sources and a module built already, from
+#                                                  <commit> if not from the checkout's
 #
 # The committed module is compiled by Rattle: web/tools/build-rattle.sh in the
 # engine's repository makes it, and it is the second argument here. Without one
@@ -21,10 +23,11 @@ if [ -n "$(git -C "$SRC" status --porcelain)" ]; then
   exit 1
 fi
 COMMIT="$(git -C "$SRC" rev-parse HEAD)"
+BUILT_FROM="$(git -C "$SRC" rev-parse "${3:-HEAD}^{commit}")"
 
 mkdir -p "$OUT"
 if [ -n "${2:-}" ]; then
-  cp "$2" "$OUT/yeoul.wasm"
+  [ "$2" -ef "$OUT/yeoul.wasm" ] || cp "$2" "$OUT/yeoul.wasm"
   COMPILER="Rattle (web/tools/build-rattle.sh with INLINE=1500)"
 else
   bash "$SRC/web/tools/build-wasm.sh" "$OUT/yeoul.wasm"
@@ -38,8 +41,9 @@ cat >"$OUT/SOURCE" <<EOF
 The files in view/ and yeoul.wasm are copies from the repository of the yeoul engine.
 Do not edit them here: tools/terminal-engine.sh <checkout> writes them.
 
-repository: https://github.com/midagedev/yeoul (branch web)
-commit: $COMMIT
+repository: https://github.com/midagedev/yeoul
+view/: commit $COMMIT
+yeoul.wasm: commit $BUILT_FROM
 yeoul.wasm: sha256 $(shasum -a 256 "$OUT/yeoul.wasm" | cut -d' ' -f1)
 compiled by: $COMPILER
 EOF

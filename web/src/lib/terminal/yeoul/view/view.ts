@@ -12,6 +12,12 @@ export interface Settings {
   cols: number
   rows: number
   scrollback: number
+  /**
+   * Keep the canvas in memory and not with the graphics processor. Nothing is read back; it is that WebKit takes longer to
+   * show a canvas of the graphics processor than to draw it (`bench/present.mjs`). So this is on in WebKit and off
+   * elsewhere, where it made no difference. Only when the view is made.
+   */
+  canvasInMemory: boolean
   /** A CSS font family, and its size in CSS pixels. */
   fontFamily: string
   fontSize: number
@@ -38,6 +44,7 @@ const DEFAULTS: Settings = {
   cols: 80,
   rows: 24,
   scrollback: 5000,
+  canvasInMemory: typeof navigator !== 'undefined' && /^Apple/.test(navigator.vendor),
   fontFamily: 'monospace',
   fontSize: 13,
   lineHeight: 1,
@@ -186,7 +193,10 @@ export class TerminalView {
     canvas.className = 'yeoul-screen'
     canvas.setAttribute('aria-hidden', 'true')
     canvas.style.cssText = 'display:block'
-    this.#context = canvas.getContext('2d', { alpha: false })!
+    this.#context = canvas.getContext('2d', {
+      alpha: false,
+      willReadFrequently: this.settings.canvasInMemory,
+    })!
     const field = (this.#field = document.createElement('textarea'))
     field.className = 'yeoul-input'
     for (const [name, value] of Object.entries({
@@ -626,6 +636,7 @@ export class TerminalView {
 
   /** Text as if it was pasted. */
   paste(text: string): void {
+    this.#input.settle()
     if (text) this.#type(encodePaste(text, this.#info.modes.bracketedPaste))
   }
 
@@ -1095,6 +1106,7 @@ export class TerminalView {
     // The field keeps the focus, and with it what is composed.
     event.preventDefault()
     this.focus()
+    this.#input.settle()
     if (this.#field.style.pointerEvents !== 'none') this.#hideMenuField()
     if (this.#reports(event)) {
       if (event.button > 2) return

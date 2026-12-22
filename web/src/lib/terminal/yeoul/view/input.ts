@@ -11,6 +11,9 @@
 // Text is sent once because after `#flush` both are the same, whichever events come after it and however often. While
 // something is being composed, the difference isn't sent but shown at the cursor.
 //
+// The Korean input methods of Apple's web views tell about no composition. They type a letter, and replace it while the
+// syllable grows. So the last letter of the field counts as being composed when it came that way, see `#grows`.
+//
 // The keys that type nothing (Enter, arrows, Ctrl with a letter) go another way, see `keys.ts`. One of them in the middle
 // of a composition sends the composition first, as it is.
 
@@ -28,6 +31,10 @@ const LONG = 64
 
 const DEL = '\x7f'
 
+/** A letter by itself, with which a Korean syllable starts, and that or a whole syllable. */
+const LETTER = /^[\u3131-\u318e]$/
+const SYLLABLE = /^[\u3131-\u318e\uac00-\ud7a3]$/
+
 /** What has to be sent to turn `from` into `to` at the end of a line. */
 export function difference(from: string, to: string): string {
   const [old, now] = [Array.from(from), Array.from(to)]
@@ -44,6 +51,10 @@ export class TextInput {
   readonly #on: InputHandlers
   #sent = ''
   #composing = false
+  /** The last syllable of the field isn't sent, as it may still grow. */
+  #held = false
+  /** The last event took something away, which iOS does before it types the syllable that grew. */
+  #took = false
   readonly #stop: () => void
 
   constructor(field: HTMLTextAreaElement, on: InputHandlers) {
@@ -52,7 +63,7 @@ export class TextInput {
     const listeners: [string, (event: never) => void][] = [
       ['keydown', (event: KeyboardEvent) => this.#key(event)],
       ['keyup', (event: KeyboardEvent) => this.#keyUp(event)],
-      ['input', () => this.#input()],
+      ['input', (event: InputEvent) => this.#input(event)],
       ['compositionstart', () => this.#start()],
       ['compositionend', () => this.#end()],
       ['blur', () => this.#blur()],
@@ -64,7 +75,12 @@ export class TextInput {
   }
 
   get composing(): boolean {
-    return this.#composing
+    return this.#composing || this.#held
+  }
+
+  /** Sends a syllable that is held, as something other than typing comes. */
+  settle(): void {
+    if (this.#held) this.#flush()
   }
 
   dispose(): void {
@@ -73,12 +89,13 @@ export class TextInput {
 
   /** Forgets what is in the field. Not while something is composed, as that would end it. */
   clear(): void {
-    if (this.#composing) return
+    if (this.composing) return
     if (this.field.value !== '') this.field.value = ''
     this.#sent = ''
   }
 
-  #flush(composed = false): void {
+  #flush(composed = this.#held): void {
+    this.#held = false
     const value = this.field.value
     const data = difference(this.#sent, value)
     this.#sent = value
@@ -92,9 +109,29 @@ export class TextInput {
     this.#composing = true
   }
 
-  #input(): void {
+  #input(event: InputEvent): void {
+    const grows = this.#grows(event)
+    this.#took = event.inputType === 'deleteContentBackward'
     if (this.#composing) this.#on.draft(difference(this.#sent, this.field.value).replaceAll(DEL, ''), '')
+    else if (grows) this.#hold()
     else this.#flush()
+  }
+
+  /** Whether this put a Korean syllable at the end of the field that the next key may change. */
+  #grows({ inputType, data }: InputEvent): boolean {
+    if (!data || !this.field.value.endsWith(data)) return false
+    if (inputType === 'insertText') return LETTER.test(data) || (this.#took && SYLLABLE.test(data))
+    return inputType === 'insertReplacementText' && SYLLABLE.test(data)
+  }
+
+  /** Sends all but the last syllable, and shows that at the cursor. */
+  #hold(): void {
+    const [before, last] = [this.field.value.slice(0, -1), this.field.value.slice(-1)]
+    const data = difference(this.#sent, before)
+    this.#sent = before
+    this.#held = true
+    if (data) this.#on.send(data)
+    this.#on.draft(last, data.replaceAll(DEL, ''))
   }
 
   #end(): void {
@@ -113,10 +150,15 @@ export class TextInput {
     // An input method that has the key says so with the code 229, and it may well be done with composing by now.
     if (event.keyCode === 229) return
     if (this.#composing && KEEPS.test(event.key)) return
+    // A shortcut may be about the selection, which sending removes, or paste something.
+    if (event.metaKey || event.ctrlKey) this.settle()
     const encoded = this.#on.key(event)
     if (encoded === 'none') return
     if (encoded === 'text') {
-      if (!this.#composing && this.field.value.length > LONG) this.clear()
+      if (!this.#composing && this.field.value.length > LONG) {
+        this.#flush()
+        this.clear()
+      }
       return
     }
     event.preventDefault()
