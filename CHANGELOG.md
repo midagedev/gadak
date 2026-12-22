@@ -9,7 +9,9 @@ in the browser is now drawn by [yeoul](https://github.com/midagedev/yeoul), a
 terminal engine written for gadak in Rust and compiled to WebAssembly with
 [Rattle](https://github.com/anthropics/rattle), in place of xterm.js. The borders
 of a table with Korean in it join up, and a syllable you are still composing sits
-underlined in its own cells instead of in a black box. In the macOS app, 2.6 MB
+underlined in its own cells instead of in a black box. In the macOS app, Korean
+typed with the system's input method arrives whole, where only the first letter
+of each syllable did ([GDK-2123]), and 2.6 MB
 of text is taken in in 26 ms instead of 33. The engine is new: if a program
 looks wrong in it, `gadak config set terminal.renderer xterm` brings xterm.js
 back from the next pane you open ([GDK-2115]). The phone app still uses xterm.js.
@@ -2045,3 +2047,4 @@ priority sorting keyed on `priority_rank`.
 [GDK-2115]: https://gadak.dev/backlog/#/?ks=GDK-2115
 [GDK-2121]: https://gadak.dev/backlog/#/?ks=GDK-2121
 [GDK-2122]: https://gadak.dev/backlog/#/?ks=GDK-2122
+[GDK-2123]: https://gadak.dev/backlog/#/?ks=GDK-2123

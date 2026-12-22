@@ -8,7 +8,9 @@
 대신 [yeoul](https://github.com/midagedev/yeoul)(여울)이 그립니다. gadak에 쓰려고
 Rust로 만든 터미널 엔진이고, [Rattle](https://github.com/anthropics/rattle)로
 WebAssembly로 컴파일했습니다. 한글이 든 표의 테두리가 끊기지 않고, 조합 중인
-글자가 검은 상자가 아니라 제자리에 밑줄과 함께 보입니다. macOS 앱에서 2.6MB
+글자가 검은 상자가 아니라 제자리에 밑줄과 함께 보입니다. macOS 앱에서 두벌식으로
+친 한글이 온전히 들어갑니다. 전에는 음절의 첫 자모만 들어갔습니다([GDK-2123]).
+macOS 앱에서 2.6MB
 텍스트를 받아들이는 시간이 33ms에서 26ms가 됐습니다. 새 엔진이라서, 프로그램
 화면이 이상하게 보이면 `gadak config set terminal.renderer xterm`으로 되돌릴 수
 있습니다. 다음에 여는 터미널부터 xterm.js로 그립니다([GDK-2115]). 폰 앱은 그대로
@@ -1934,3 +1936,4 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-2115]: https://gadak.dev/backlog/#/?ks=GDK-2115
 [GDK-2121]: https://gadak.dev/backlog/#/?ks=GDK-2121
 [GDK-2122]: https://gadak.dev/backlog/#/?ks=GDK-2122
+[GDK-2123]: https://gadak.dev/backlog/#/?ks=GDK-2123

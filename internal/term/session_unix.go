@@ -129,11 +129,33 @@ func startProc(opts Options) (*ptyProc, error) {
 	// GADAK_WORKSPACE names the window this pane belongs to, and the last
 	// duplicate is the one the child sees.
 	cmd.Env = append(env, opts.Env...)
-	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: opts.Cols, Rows: opts.Rows})
+	f, err := startOnPty(cmd, &pty.Winsize{Cols: opts.Cols, Rows: opts.Rows})
 	if err != nil {
 		return nil, fmt.Errorf("term: start %s: %w", shell, err)
 	}
 	return &ptyProc{f: f, cmd: cmd}, nil
+}
+
+// startOnPty is pty.StartWithSize, with the terminal set up before the shell
+// can look at it: a shell keeps the settings that it finds.
+func startOnPty(cmd *exec.Cmd, size *pty.Winsize) (*os.File, error) {
+	ptmx, tty, err := pty.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer tty.Close()
+	if err = pty.Setsize(ptmx, size); err == nil {
+		// A pane without it is still a pane.
+		_ = eraseWholeCharacters(tty)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+		err = cmd.Start()
+	}
+	if err != nil {
+		_ = ptmx.Close()
+		return nil, err
+	}
+	return ptmx, nil
 }
 
 // envCarries reports whether env has key at all, empty value included —

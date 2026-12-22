@@ -90,6 +90,21 @@ func TestSessionEchoRoundtrip(t *testing.T) {
 	readUntil(t, a, "gadak-roundtrip-ok", 10*time.Second)
 }
 
+// Erasing takes a whole character, not its last byte (GDK-2123).
+func TestEraseTakesAWholeCharacter(t *testing.T) {
+	m := testManager(t, Config{})
+	s := shellSession(t, m, Options{Shell: "/bin/sh", Args: []string{"-c", "echo ready; read line; echo \"got<$line>\""}})
+	a, err := s.Attach()
+	if err != nil {
+		t.Fatal(err)
+	}
+	readUntil(t, a, "ready", 10*time.Second)
+	if _, err := s.Write([]byte("\u314e\x7f\ud558\x7f\ud55c\n")); err != nil {
+		t.Fatal(err)
+	}
+	readUntil(t, a, "got<\ud55c>", 10*time.Second)
+}
+
 // ② Env and cwd are the contract, not the shell's defaults: the pane runs
 // an agent, and an agent that starts in the wrong directory with no TERM
 // is a different product.
