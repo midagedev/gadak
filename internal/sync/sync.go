@@ -537,7 +537,8 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 	// while sprints changed a few times a day. The bound on staleness is that
 	// interval, and only for a change no issue carried.
 	if opts.agileMemo.due(cue.cause(*res, opts.Reconcile, opts.agileMemo),
-		time.Duration(cfg.EffectiveSprintIntervalSec())*time.Second) {
+		time.Duration(cfg.EffectiveSprintIntervalSec())*time.Second,
+		time.Duration(cfg.EffectiveSyncIntervalSec())*time.Second) {
 		importAgile(ctx, c, cfg, db, opts)
 	}
 	// The pass that just refreshed the mirror is the one place the config↔

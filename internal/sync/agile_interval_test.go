@@ -22,7 +22,7 @@ func TestAgileLoopReadsAtItsIntervalOnQuietTicks(t *testing.T) {
 	m := &agileMemo{now: func() time.Time { return clock }}
 	reads := 0
 	for tick := 0; tick < 60; tick++ {
-		if m.due(false, 10*time.Minute) {
+		if m.due(false, 10*time.Minute, time.Minute) {
 			reads++
 		}
 		clock = clock.Add(time.Minute)
@@ -35,36 +35,38 @@ func TestAgileLoopReadsAtItsIntervalOnQuietTicks(t *testing.T) {
 func TestAgileLoopReadsAtOnceWhenThereIsACause(t *testing.T) {
 	clock := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
 	m := &agileMemo{now: func() time.Time { return clock }}
-	if !m.due(false, 10*time.Minute) {
+	if !m.due(false, 10*time.Minute, time.Minute) {
 		t.Fatal("the loop's first pass did not read — the mirror would start without sprints")
 	}
 	clock = clock.Add(time.Minute)
-	if m.due(false, 10*time.Minute) {
+	if m.due(false, 10*time.Minute, time.Minute) {
 		t.Fatal("a quiet tick one minute after a read read again")
 	}
-	if !m.due(true, 10*time.Minute) {
+	if !m.due(true, 10*time.Minute, time.Minute) {
 		t.Fatal("a pass with a cause (full, reconcile, an issue pointing at a sprint) waited for the interval")
 	}
 	// The caused read restarts the interval.
 	clock = clock.Add(9 * time.Minute)
-	if m.due(false, 10*time.Minute) {
+	if m.due(false, 10*time.Minute, time.Minute) {
 		t.Fatal("the interval did not restart at the caused read")
 	}
 	// An interval at or under the tick is every tick: the setting's way back
 	// to the old behaviour.
+	// The requests before it take a different time on each tick, so two passes
+	// ask a little more or a little less than a tick apart.
 	clock = clock.Add(time.Minute)
-	for i := 0; i < 3; i++ {
-		if !m.due(false, time.Minute) {
+	for i, jitter := range []time.Duration{0, -400, 300, -200, 500, -100} {
+		if !m.due(false, time.Minute, time.Minute) {
 			t.Fatalf("with the interval equal to the tick, tick %d did not read", i)
 		}
-		clock = clock.Add(time.Minute)
+		clock = clock.Add(time.Minute + jitter*time.Millisecond)
 	}
 }
 
 func TestAgileOneShotPassAlwaysReads(t *testing.T) {
 	var m *agileMemo
 	for i := 0; i < 3; i++ {
-		if !m.due(false, time.Hour) {
+		if !m.due(false, time.Hour, time.Minute) {
 			t.Fatal("a pass with no loop memory skipped the sprint listing — `gadak sync` must always read it")
 		}
 	}

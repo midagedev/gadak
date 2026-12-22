@@ -492,10 +492,10 @@ func (db *DB) planRewrite(have, want int) (bool, error) {
 	if free, ok := volumeFree(filepath.Dir(db.path)); ok && free < need {
 		return false, fmt.Errorf("store: %s: this version reorganises the cache once and needs about %s free on its volume to do it; %s is free. "+
 			"Free the space and run gadak again, or delete the cache file and let the next sync refill it — nothing is lost, the origin has every row",
-			db.path, humanBytes(need), humanBytes(free))
+			db.path, HumanBytes(int64(need)), HumanBytes(int64(free)))
 	}
 	log.Printf("store: %s: reorganising the cache for this version (%s, one time) — this can take a minute; other gadak commands wait for it",
-		db.path, humanBytes(size))
+		db.path, HumanBytes(int64(size)))
 	return true, nil
 }
 
@@ -518,7 +518,7 @@ func (db *DB) compactAfterRewrite(ctx context.Context) {
 	size := uint64(fi.Size())
 	if free, ok := volumeFree(filepath.Dir(db.path)); ok && free < 2*size {
 		log.Printf("store: %s: reorganised; not compacting (%s free, %s needed) — the file stays %s and reuses the space as it grows",
-			db.path, humanBytes(free), humanBytes(2*size), humanBytes(size))
+			db.path, HumanBytes(int64(free)), HumanBytes(int64(2*size)), HumanBytes(int64(size)))
 		return
 	}
 	if _, err := db.sql.ExecContext(ctx, `VACUUM`); err != nil {
@@ -533,21 +533,11 @@ func (db *DB) compactAfterRewrite(ctx context.Context) {
 		after = uint64(fi.Size())
 	}
 	log.Printf("store: %s: cache reorganised (%s -> %s, compacted in %s)",
-		db.path, humanBytes(size), humanBytes(after), time.Since(start).Round(time.Second))
+		db.path, HumanBytes(int64(size)), HumanBytes(int64(after)), time.Since(start).Round(time.Second))
 }
 
 // volumeFree is diskFree behind a seam, so a test can stand in a short volume.
 var volumeFree = diskFree
-
-func humanBytes(n uint64) string {
-	switch {
-	case n >= 1<<30:
-		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
-	case n >= 1<<20:
-		return fmt.Sprintf("%d MB", n>>20)
-	}
-	return fmt.Sprintf("%d KB", n>>10)
-}
 
 // migrationWait bounds how long an open waits for another process's
 // migration. The rewrite holds the write lock for tens of seconds on a large

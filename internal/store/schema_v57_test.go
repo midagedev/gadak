@@ -259,7 +259,7 @@ func TestRewriteRefusesAShortVolumeBeforeWriting(t *testing.T) {
 	if err == nil || rewrite {
 		t.Fatalf("100 MB free for a 257 MB cache: rewrite=%v err=%v, want a refusal", rewrite, err)
 	}
-	for _, want := range []string{"100 MB", "385 MB", path} {
+	for _, want := range []string{"100.0 MB", "385.5 MB", path} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal does not name %q: %v", want, err)
 		}

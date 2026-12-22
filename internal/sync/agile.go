@@ -324,8 +324,11 @@ func (m *agileMemo) news(heard map[int64]string) bool {
 // due reports whether this pass reads boards and sprints, and marks the read.
 // No memo is a one-shot pass: always. Inside a loop it is the first pass, any
 // pass with a cause (full, reconcile, a fetched issue that points at a
-// sprint), and otherwise one whose last read is at least every old.
-func (m *agileMemo) due(cause bool, every time.Duration) bool {
+// sprint), and otherwise one whose last read is at least every old. An every
+// at or under tick, the loop's own interval, is every pass: a tick reaches
+// this line a little sooner or later than the last one did, so comparing the
+// clock would skip about half of them.
+func (m *agileMemo) due(cause bool, every, tick time.Duration) bool {
 	if m == nil {
 		return true
 	}
@@ -335,7 +338,7 @@ func (m *agileMemo) due(cause bool, every time.Duration) bool {
 	if m.now != nil {
 		now = m.now()
 	}
-	if !cause && !m.lastRead.IsZero() && now.Sub(m.lastRead) < every {
+	if !cause && every > tick && !m.lastRead.IsZero() && now.Sub(m.lastRead) < every {
 		return false
 	}
 	m.lastRead = now
