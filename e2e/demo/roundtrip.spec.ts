@@ -215,7 +215,7 @@ async function clickTerminalKey(page: Page, key: string): Promise<boolean> {
       }
     ).__gadakTerm
     const screen = document.querySelector<HTMLElement>(
-      '[data-testid="terminal-pane"] .xterm-screen',
+      '[data-testid="terminal-pane"] :is(.xterm-screen, .rvt-screen)',
     )
     if (!t || !screen) return null
     const buf = t.buffer.active

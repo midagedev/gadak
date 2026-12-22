@@ -13,7 +13,7 @@
  */
 import { type Page } from '@playwright/test'
 import { test, expect } from './helpers'
-import { drainTerminalSessions, forceLocale } from './helpers'
+import { TERMINAL_SCREEN, drainTerminalSessions, forceLocale, paintedText } from './helpers'
 
 // iPhone 16/17 Pro's CSS viewport, the same box mobile/e2e measures at.
 const PHONE = { width: 402, height: 874 }
@@ -125,8 +125,8 @@ test.describe('a finger keeps its own focus change (GDK-1986)', () => {
       .poll(() => paneHoldsFocus(page), { timeout: 5_000 })
       .toBe(false)
 
-    // xterm's own path, the one the device probe measured raising a keyboard.
-    await page.locator('[data-testid="terminal-pane"] .xterm-screen').tap()
+    // The renderer's own path, the one the device probe measured raising a keyboard.
+    await page.locator(TERMINAL_SCREEN).tap()
     await expect.poll(() => paneHoldsFocus(page)).toBe(true)
   })
 })
@@ -168,8 +168,7 @@ test.describe('the soft-key row sends bytes (GDK-1995)', () => {
     const bar = page.getByTestId('key-bar')
     await expect(bar).toBeVisible({ timeout: 15_000 })
 
-    const rows = page.locator('[data-testid="terminal-pane"] .xterm-rows')
-    const before = (await rows.textContent()) ?? ''
+    const before = await paintedText(page)
 
     // Three punctuation keys the bar owns. The shell echoes each byte it
     // receives, so the echoed run proves press -> bytes -> PTY -> paint
@@ -177,7 +176,7 @@ test.describe('the soft-key row sends bytes (GDK-1995)', () => {
     await bar.getByRole('button', { name: '/' }).tap()
     await bar.getByRole('button', { name: '~' }).tap()
     await bar.getByRole('button', { name: '-' }).tap()
-    await expect.poll(() => rows.textContent(), { timeout: 15_000 }).toContain('/~-')
+    await expect.poll(() => paintedText(page), { timeout: 15_000 }).toContain('/~-')
 
     // And the run was not already on screen — a prompt or env line carrying
     // it would fail here loudly instead of passing quietly.

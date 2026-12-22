@@ -78,7 +78,13 @@ test.describe('terminal settings tab (GDK-1357)', () => {
         }
       })
       .toEqual({
-        terminal: { scrollback: 20000, cursorBlink: true },
+        // The form doesn't write terminal.renderer, so what the suite was
+        // started with (GADAK_E2E_TERMINAL) is still there after the save.
+        terminal: {
+          scrollback: 20000,
+          cursorBlink: true,
+          ...(process.env.GADAK_E2E_TERMINAL ? { renderer: process.env.GADAK_E2E_TERMINAL } : {}),
+        },
         size: '15px',
         family: 'Menlo, monospace',
       })

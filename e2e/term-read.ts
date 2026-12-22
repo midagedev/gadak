@@ -107,3 +107,127 @@ export async function readTerm(page: TermPageLike): Promise<string> {
 export async function readTermLines(page: TermPageLike): Promise<string[]> {
   return (await readTerm(page)).split('\n')
 }
+
+/*
+ * What the pane's renderer put on the screen. Two draw it (`terminal.renderer`):
+ * xterm.js with elements, and the canvas view with pixels. A spec asks here and
+ * does not know which one it has, so the same assertion holds for both.
+ */
+
+/** The painted grid, columns by rows cells and nothing around them. */
+export const TERMINAL_SCREEN =
+  '[data-testid="terminal-pane"] :is(.xterm-screen, .rvt-screen)'
+
+/** The renderer's root, which has the element that takes the keys. */
+export const TERMINAL_ROOT = ':is(.xterm, .rvt)'
+
+/** The element whose ground shows wherever the grid doesn't reach. */
+export const TERMINAL_GROUND = ':is(.xterm-viewport, .rvt)'
+
+type DrawnHook = {
+  name?: string
+  cols: number
+  rows: number
+  // xterm.js: the cell size is on the render service, which is internal API.
+  _core?: { _renderService?: { dimensions?: { css?: { cell?: { width?: number; height?: number } } } } }
+  // The canvas view.
+  view?: { cell: { width: number; height: number }; screen: HTMLCanvasElement }
+  textAt?: (row: number, col: number) => string
+}
+
+export interface TermGeometry {
+  cols: number
+  rows: number
+  /** The size of a cell as the renderer has it, 0 before it knows. */
+  cellWidth: number
+  cellHeight: number
+  /** The width of the painted grid as the page has it. */
+  screenWidth: number
+}
+
+export async function termGeometry(page: TermPageLike): Promise<TermGeometry> {
+  return page.evaluate(() => {
+    const t = (window as unknown as { __gadakTerm?: DrawnHook }).__gadakTerm
+    const cell = t?.view?.cell ?? t?._core?._renderService?.dimensions?.css?.cell
+    const screen = document.querySelector('.xterm-screen, .rvt-screen')
+    return {
+      cols: t?.cols ?? 0,
+      rows: t?.rows ?? 0,
+      cellWidth: cell?.width ?? 0,
+      cellHeight: cell?.height ?? 0,
+      screenWidth: screen?.getBoundingClientRect().width ?? 0,
+    }
+  })
+}
+
+/**
+ * The text of the painted rows, without anything between them.
+ *
+ * Elements have their text. A canvas has pixels, so there a character counts
+ * only if its cell has more than one colour: one that is in the buffer and was
+ * not painted is missing here, as it would be missing among the elements.
+ */
+export async function paintedText(page: TermPageLike): Promise<string> {
+  return page.evaluate(() => {
+    const rows = document.querySelector('.xterm-rows')
+    if (rows) return Array.from(rows.children, (el) => el.textContent ?? '').join('')
+    const t = (window as unknown as { __gadakTerm?: DrawnHook }).__gadakTerm
+    if (!t?.view || !t.textAt) return ''
+    const { screen } = t.view
+    const copy = document.createElement('canvas')
+    copy.width = screen.width
+    copy.height = screen.height
+    const context = copy.getContext('2d', { willReadFrequently: true })
+    if (!context) return ''
+    context.drawImage(screen, 0, 0)
+    const pixels = new Uint32Array(context.getImageData(0, 0, copy.width, copy.height).data.buffer)
+    const width = copy.width / t.cols
+    const height = copy.height / t.rows
+    const painted = (row: number, col: number) => {
+      const first = pixels[row * height * copy.width + col * width]
+      for (let y = row * height; y < (row + 1) * height; y++) {
+        for (let x = col * width; x < (col + 1) * width; x++) {
+          if (pixels[y * copy.width + x] !== first) return true
+        }
+      }
+      return false
+    }
+    let text = ''
+    for (let row = 0; row < t.rows; row++) {
+      for (let col = 0; col < t.cols; col++) {
+        const char = t.textAt(row, col)
+        if (char.trim() === '' || painted(row, col)) text += char
+      }
+    }
+    return text
+  })
+}
+
+/**
+ * Where the last painted row that is exactly `text` has it, or null. Both
+ * renderers give the box of the characters, not of the row.
+ */
+export async function paintedBox(
+  page: TermPageLike & { evaluate<R, A>(fn: (arg: A) => R, arg: A): Promise<R> },
+  text: string,
+): Promise<{ x: number; y: number; width: number; height: number } | null> {
+  return page.evaluate((text: string) => {
+    const spans = Array.from(document.querySelectorAll('.xterm-rows span'))
+    const span = spans.filter((el) => el.textContent === text).at(-1)
+    if (span) {
+      const { x, y, width, height } = span.getBoundingClientRect()
+      return { x, y, width, height }
+    }
+    const t = (window as unknown as { __gadakTerm?: DrawnHook }).__gadakTerm
+    if (!t?.view || !t.textAt) return null
+    const box = t.view.screen.getBoundingClientRect()
+    const { cell } = t.view
+    for (let row = t.rows - 1; row >= 0; row--) {
+      let line = ''
+      for (let col = 0; col < t.cols; col++) line += t.textAt(row, col)
+      if (line.trimEnd() !== text) continue
+      return { x: box.x, y: box.y + row * cell.height, width: text.length * cell.width, height: cell.height }
+    }
+    return null
+  }, text)
+}

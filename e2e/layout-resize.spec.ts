@@ -16,6 +16,7 @@
  */
 import { type Page } from '@playwright/test'
 import {
+  TERMINAL_ROOT,
   apiURL,
   attachConsoleErrors,
   appConsoleErrors,
@@ -349,7 +350,7 @@ test.describe('the terminal dock grip', () => {
     // element whose key handler claims Ctrl chords.
     await expect
       .poll(() =>
-        page.evaluate(() => Boolean(document.activeElement?.closest('.xterm'))),
+        page.evaluate((root) => Boolean(document.activeElement?.closest(root)), TERMINAL_ROOT),
       )
       .toBe(false)
   }

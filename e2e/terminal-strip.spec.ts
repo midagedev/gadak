@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { type Page } from '@playwright/test'
 import { test, expect } from './helpers'
 import {
+  paintedBox,
   apiURL,
   appConsoleErrors,
   attachConsoleErrors,
@@ -517,15 +518,15 @@ test.describe('terminal session strip', () => {
 
     // xterm's own screen layer sits over the glyph rows and eats pointer
     // events, so Playwright's actionability check never clears on the span.
-    // Aim the real mouse at the span's box instead — which is also how a
+    // Aim the real mouse at the glyphs' box instead — which is also how a
     // person reaches an xterm link: hover to arm the linkifier, then click.
-    const glyphs = page
-      .locator('[data-testid="terminal-pane"] .xterm-rows span')
-      .filter({ hasText: new RegExp(`^${key}$`) })
-      .last()
-    await expect(glyphs).toBeVisible({ timeout: 10_000 })
-    const box = await glyphs.boundingBox()
-    expect(box, 'the key should be rendered as its own glyph run').not.toBeNull()
+    await expect
+      .poll(() => paintedBox(page, key!), {
+        message: 'the key should be painted alone on its row',
+        timeout: 10_000,
+      })
+      .not.toBeNull()
+    const box = await paintedBox(page, key!)
     const x = box!.x + box!.width / 2
     const y = box!.y + box!.height / 2
     /*

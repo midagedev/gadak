@@ -2,6 +2,8 @@ import { type Page } from '@playwright/test'
 import { test, expect } from './helpers'
 import { DEBUG_ATTRS_KEY } from '../web/src/lib/debug-attrs'
 import {
+  TERMINAL_ROOT,
+  TERMINAL_SCREEN,
   DEMO_ISSUE_COUNT_EN,
   DEMO_ISSUE_COUNT_EN_RE,
   drainTerminalSessions,
@@ -77,7 +79,7 @@ async function typeLine(page: Page, line: string): Promise<void> {
 
 /** The cell under the pane host's (24,24) — what the focus click lands on. */
 async function keyUnderFocusPoint(page: Page): Promise<string> {
-  return page.evaluate(() => {
+  return page.evaluate((selector) => {
     const t = (window as unknown as {
       __gadakTerm?: {
         rows: number
@@ -93,9 +95,7 @@ async function keyUnderFocusPoint(page: Page): Promise<string> {
     const host = document.querySelector<HTMLElement>(
       '[data-testid="terminal-pane"] [data-gadak-editable]',
     )
-    const screen = document.querySelector<HTMLElement>(
-      '[data-testid="terminal-pane"] .xterm-screen',
-    )
+    const screen = document.querySelector<HTMLElement>(selector)
     if (!t || !host || !screen) return ''
     const hb = host.getBoundingClientRect()
     const sb = screen.getBoundingClientRect()
@@ -108,7 +108,7 @@ async function keyUnderFocusPoint(page: Page): Promise<string> {
       if (col >= m.index && col < m.index + m[0].length) return m[0]
     }
     return ''
-  })
+  }, TERMINAL_SCREEN)
 }
 
 function detailOpen(page: Page): Promise<string | null> {
@@ -172,10 +172,10 @@ test.describe('terminal issue links and the focus click (GDK-1186)', () => {
 
     // …and the pane took the keyboard, which is the whole job of that click.
     expect(
-      await page.evaluate(() => {
-        const el = document.querySelector('[data-testid="terminal-pane"] .xterm')
+      await page.evaluate((root) => {
+        const el = document.querySelector(`[data-testid="terminal-pane"] ${root}`)
         return !!el && el.contains(document.activeElement)
-      }),
+      }, TERMINAL_ROOT),
       'the focus click must still focus the pane',
     ).toBe(true)
   })

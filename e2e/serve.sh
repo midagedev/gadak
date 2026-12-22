@@ -29,12 +29,13 @@ unset GADAK_E2E_PORT
 # other half — a listener reuseExistingServer refused — and names port, pid
 # and stamped worktree before any build starts.
 node "$ROOT/e2e/port-held.mjs" "$PORT"
-# The other two e2e knobs are read below and then dropped for the same
+# The other three e2e knobs are read below and then dropped for the same
 # reason: the pane shells inherit the serve's env, and an unknown GADAK_*
 # name is a warning line in the first frame of a recording.
 E2E_SHELL="${GADAK_E2E_SHELL:-}"
 E2E_ORIGIN="${GADAK_E2E_ORIGIN:-}"
-unset GADAK_E2E_SHELL GADAK_E2E_ORIGIN
+E2E_TERMINAL="${GADAK_E2E_TERMINAL:-}"
+unset GADAK_E2E_SHELL GADAK_E2E_ORIGIN GADAK_E2E_TERMINAL
 
 TMP="$ROOT/e2e/.tmp"
 HOME_DIR="$TMP/home-${PORT}"
@@ -178,6 +179,18 @@ if [ -n "$E2E_SHELL" ]; then
     import { readFileSync, writeFileSync } from "node:fs"
     const cfg = JSON.parse(readFileSync(process.env.CFG_PATH, "utf8"))
     cfg.terminal = { ...(cfg.terminal ?? {}), shell: process.env.CFG_SHELL }
+    writeFileSync(process.env.CFG_PATH, JSON.stringify(cfg, null, 2) + "\n")
+  '
+fi
+
+# GADAK_E2E_TERMINAL picks what draws the pane (terminal.renderer): the
+# terminal specs hold for each renderer. `npm run test:e2e:canvas` sets it.
+if [ -n "$E2E_TERMINAL" ]; then
+  echo "[e2e] terminal.renderer = ${E2E_TERMINAL} (GADAK_E2E_TERMINAL)"
+  CFG_PATH="$CFG" CFG_TERMINAL="$E2E_TERMINAL" node --input-type=module -e '
+    import { readFileSync, writeFileSync } from "node:fs"
+    const cfg = JSON.parse(readFileSync(process.env.CFG_PATH, "utf8"))
+    cfg.terminal = { ...(cfg.terminal ?? {}), renderer: process.env.CFG_TERMINAL }
     writeFileSync(process.env.CFG_PATH, JSON.stringify(cfg, null, 2) + "\n")
   '
 fi
@@ -393,6 +406,9 @@ DIGEST="$SERVED"
 # plain run left behind. Fold it in so the stamp mismatch says so out loud.
 if [ -n "$E2E_SHELL" ]; then
   DIGEST="${DIGEST} shell=${E2E_SHELL}"
+fi
+if [ -n "$E2E_TERMINAL" ]; then
+  DIGEST="${DIGEST} terminal=${E2E_TERMINAL}"
 fi
 if [ -n "$E2E_ORIGIN" ]; then
   DIGEST="${DIGEST} origin=${E2E_ORIGIN}"

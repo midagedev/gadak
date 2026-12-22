@@ -323,6 +323,10 @@ function servedSourceDigest(root: string, seed: string): string {
   let digest = git
   const shell = process.env.GADAK_E2E_SHELL
   if (shell) digest = `${digest} shell=${shell}`
+  // The same for GADAK_E2E_TERMINAL: a canvas run on a server that a plain run
+  // left would prove xterm.js a second time.
+  const terminal = process.env.GADAK_E2E_TERMINAL
+  if (terminal) digest = `${digest} terminal=${terminal}`
   // Also mirrors serve.sh: the stamp names the fixture being served
   // (`seed=<basename>`), so a live server left by a run that served a
   // different fixture is refused instead of reused.
@@ -786,7 +790,17 @@ export async function walkRows(
  * among them). `translateToString(` now appears only in the owner;
  * e2e/term-read-owner.unit.ts holds that.
  */
-export { readTerm, readTermLines, stitchTermRows } from './term-read'
+export {
+  TERMINAL_GROUND,
+  TERMINAL_ROOT,
+  TERMINAL_SCREEN,
+  paintedBox,
+  paintedText,
+  readTerm,
+  readTermLines,
+  stitchTermRows,
+  termGeometry,
+} from './term-read'
 export type { TermRow } from './term-read'
 
 /**

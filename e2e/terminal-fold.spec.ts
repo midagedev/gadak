@@ -27,7 +27,7 @@
  */
 import { type Page } from '@playwright/test'
 import { test, expect } from './helpers'
-import { forceLocale, readTerm } from './helpers'
+import { forceLocale, paintedText as painted, readTerm, termGeometry } from './helpers'
 import { DEBUG_ATTRS_KEY } from '../web/src/lib/debug-attrs'
 
 // The recording rig's three, together (e2e/demo/terminal-claude.config.ts).
@@ -49,21 +49,14 @@ test.use({
  */
 
 /**
- * What the DOM renderer put on the screen, once it has painted `mark`. The
+ * What the renderer put on the screen, once it has painted `mark`. The
  * write callback means parsed, not painted: the rows change a frame later, and
  * a slow runner read the previous case's rows as this one's (CI run
  * 49932277794). The rows of one write are painted in one frame, so the mark
  * being there says the payload after it has had its turn.
  */
 async function paintedText(page: Page, mark: string): Promise<string> {
-  const read = () =>
-    page.evaluate(() => {
-      const host = document.querySelector('.xterm-rows')
-      if (!host) return ''
-      return Array.from(host.children)
-        .map((el) => el.textContent ?? '')
-        .join('')
-    })
+  const read = () => painted(page)
   await expect.poll(read, { message: `the screen never painted ${mark}` }).toContain(mark)
   return read()
 }
@@ -106,29 +99,16 @@ async function openPane(page: Page): Promise<void> {
   // the row box, which does not move with the cell width. The 3.5s deadline
   // is the old sleep as a ceiling: if the geometry never stabilizes we
   // proceed exactly as before.
-  await page.evaluate(() => {
-    /* eslint-disable @typescript-eslint/no-explicit-any */
-    const t = (window as any).__gadakTerm
-    const read = (): string | null => {
-      const cell = t?._core?._renderService?.dimensions?.css?.cell
-      if (!cell?.width || !cell?.height) return null
-      return `${cell.width}x${cell.height}`
-    }
-    return new Promise<void>((resolve) => {
-      const deadline = Date.now() + 3500
-      let prev = read()
-      const tick = () => {
-        const next = read()
-        if (prev && next === prev) return resolve()
-        prev = next
-        if (Date.now() >= deadline) return resolve()
-        setTimeout(tick, 100)
-      }
-      tick()
-    })
-    /* eslint-enable @typescript-eslint/no-explicit-any */
-  })
-  await page.evaluate(() => (document as unknown as { fonts: FontFaceSet }).fonts.ready)
+  const deadline = Date.now() + 3500
+  let prev = ''
+  while (Date.now() < deadline) {
+    const { cellWidth, cellHeight } = await termGeometry(page)
+    const next = cellWidth && cellHeight ? `${cellWidth}x${cellHeight}` : ''
+    if (next && next === prev) break
+    prev = next
+    // The step between two reads: "stable" means the same size 100ms apart.
+    await page.waitForTimeout(100)
+  }
 }
 
 function lastStty(text: string): string | null {
@@ -165,16 +145,8 @@ test.describe('the terminal pane keeps the glyph in the folding cell (GDK-1844)'
     const stty = lastStty(await readTerm(page))
     const [ptyRows, ptyCols] = (stty ?? '').split(/\s+/).map(Number)
 
-    const drawn = await page.evaluate(() => {
-      /* eslint-disable @typescript-eslint/no-explicit-any */
-      const t = (window as any).__gadakTerm
-      const dims = t?._core?._renderService?.dimensions
-      const cell = dims?.css?.cell?.width ?? 0
-      const screen = document.querySelector('.xterm-screen') as HTMLElement | null
-      const w = screen?.getBoundingClientRect().width ?? 0
-      return { cols: t?.cols ?? 0, rows: t?.rows ?? 0, cell, screenWidth: w }
-      /* eslint-enable @typescript-eslint/no-explicit-any */
-    })
+    const { cols, rows, cellWidth: cell, screenWidth } = await termGeometry(page)
+    const drawn = { cols, rows, cell, screenWidth }
 
     // A laid-out pane, not the 10x5 floor a zero rect gives (GDK-1154).
     expect(ptyCols, `stty said "${stty}"`).toBeGreaterThan(20)

@@ -14,6 +14,7 @@ import { execFileSync } from 'node:child_process'
 import { type Page } from '@playwright/test'
 import { test, expect } from './helpers'
 import {
+  TERMINAL_GROUND,
   apiURL,
   appConsoleErrors,
   attachConsoleErrors,
@@ -510,10 +511,10 @@ test.describe('terminal shots', () => {
     await boot(page)
     await openPane(page)
     const pane = page.getByTestId('terminal-pane')
-    await expect(pane.locator('.xterm-viewport')).toBeAttached()
+    await expect(pane.locator(TERMINAL_GROUND)).toBeAttached()
     const [paneBg, viewportBg] = await Promise.all([
       pane.evaluate((el) => getComputedStyle(el).backgroundColor),
-      pane.locator('.xterm-viewport').evaluate((el) => getComputedStyle(el).backgroundColor),
+      pane.locator(TERMINAL_GROUND).evaluate((el) => getComputedStyle(el).backgroundColor),
     ])
     expect(viewportBg, 'viewport ground is the pane ground').toBe(paneBg)
   })
