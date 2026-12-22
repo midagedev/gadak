@@ -5,8 +5,10 @@
 #   tools/terminal-engine.sh <checkout>            sources and a rebuilt module
 #   tools/terminal-engine.sh <checkout> <module>   sources and a module built there already
 #
-# Rebuilding needs cargo with the target wasm32-unknown-unknown, and wasm-opt
-# (Binaryen) for the size that is committed. The copies are not edited here:
+# The committed module is compiled by Rattle: web/tools/build-rattle.sh in the
+# engine's repository makes it, and it is the second argument here. Without one
+# rustc makes the module, which needs cargo with the target
+# wasm32-unknown-unknown and wasm-opt (Binaryen). The copies are not edited here:
 # change them in the engine's repository and run this again.
 set -euo pipefail
 
@@ -23,8 +25,10 @@ COMMIT="$(git -C "$SRC" rev-parse HEAD)"
 mkdir -p "$OUT"
 if [ -n "${2:-}" ]; then
   cp "$2" "$OUT/yeoul.wasm"
+  COMPILER="Rattle (web/tools/build-rattle.sh with INLINE=1500)"
 else
   bash "$SRC/web/tools/build-wasm.sh" "$OUT/yeoul.wasm"
+  COMPILER="rustc (web/tools/build-wasm.sh)"
 fi
 # Any compiler may have made the module, so its interface is what counts.
 node "$SRC/web/tools/check-abi.mjs" "$OUT/yeoul.wasm"
@@ -34,6 +38,9 @@ cat >"$OUT/SOURCE" <<EOF
 The files in view/ and yeoul.wasm are copies from the repository of the yeoul engine.
 Do not edit them here: tools/terminal-engine.sh <checkout> writes them.
 
+repository: https://github.com/midagedev/yeoul (branch web)
 commit: $COMMIT
+yeoul.wasm: sha256 $(shasum -a 256 "$OUT/yeoul.wasm" | cut -d' ' -f1)
+compiled by: $COMPILER
 EOF
 echo "terminal-engine.sh: $COMMIT"

@@ -2,30 +2,20 @@
 
 <sub>English · <a href="CHANGELOG.ko.md">한국어</a></sub>
 
-## Unreleased
+## v0.25.0 — 2026-12-22
 
-**The list takes its full width back when nothing is beside it.** Dragging the
-list narrower while an issue is open no longer leaves a narrow list and an empty
-strip once the issue is closed: the dragged width applies beside a docked detail
-or browser pane, and comes back when one is open again. The list's grip, and the
-palette's "Resize the issue list" row, are there only while something is docked
-beside the list (#119, thanks @HugoMarx).
-
-**A running gadak asks the origin less when nothing has changed.** Boards and
-sprints used to be read on every sync tick; on one measured workspace that was
-three quarters of the requests gadak sent to Jira. They are now read every ten
-minutes, and at once when a fetched issue sits in a sprint gadak does not hold
-or holds in another state. `gadak config set sprintIntervalSec 60` brings back
-the old pace, and `gadak sync` always reads them. A board that refuses its
-sprint listing is asked again after an hour, not every minute, and one failed
-answer no longer drops the sprints the cache holds for that board. A Confluence space whose pages
-and comments have not changed in a week is asked once an hour instead of every
-minute (`quietSpaceIntervalSec`), and walked by the deletion check once a day;
-an empty space is no longer listed from the beginning on every tick. Page
-listings come 200 to a request instead of 50, which cuts the hourly deletion
-check of a large wiki to a quarter of its requests. A workspace whose origin cannot
-be reached is retried after one minute, then two, then four, then every five,
-instead of on every tick for as long as gadak runs.
+**The terminal draws with an engine of its own.** The pane in the desktop app and
+in the browser is now drawn by [yeoul](https://github.com/midagedev/yeoul), a
+terminal engine written for gadak in Rust and compiled to WebAssembly with
+[Rattle](https://github.com/anthropics/rattle), in place of xterm.js. The borders
+of a table with Korean in it join up, and a syllable you are still composing sits
+underlined in its own cells instead of in a black box. In the macOS app, 2.6 MB
+of text is taken in in 26 ms instead of 33. The engine is new: if a program
+looks wrong in it, `gadak config set terminal.renderer xterm` brings xterm.js
+back from the next pane you open ([GDK-2115]). The phone app still uses xterm.js.
+Closing and reopening the pane also no longer types stray characters such as
+`3;88R` at the prompt, which happened after a program had asked the terminal for
+its cursor position ([GDK-2121]).
 
 **A large site is lighter to fill, open and read.** The first sync of an
 empty cache no longer reads every issue key a second time when the origin's
@@ -50,6 +40,29 @@ reaches the origin and then fails to reach the cache. The desktop app also moves
 to Wails 3.0.0, which fixes a Windows notification that could run text from an
 issue title as PowerShell and a macOS hole that let a sandboxed attachment
 message the app's own window.
+
+A running gadak also asks the origin less when nothing has changed. Boards and
+sprints used to be read on every sync tick; on one measured workspace that was
+three quarters of the requests gadak sent to Jira. They are now read every ten
+minutes, and at once when a fetched issue sits in a sprint gadak does not hold
+or holds in another state. `gadak config set sprintIntervalSec 60` brings back
+the old pace, and `gadak sync` always reads them. A board that refuses its
+sprint listing is asked again after an hour, not every minute, and one failed
+answer no longer drops the sprints the cache holds for that board. A Confluence space whose pages
+and comments have not changed in a week is asked once an hour instead of every
+minute (`quietSpaceIntervalSec`), and walked by the deletion check once a day;
+an empty space is no longer listed from the beginning on every tick. Page
+listings come 200 to a request instead of 50, which cuts the hourly deletion
+check of a large wiki to a quarter of its requests. A workspace whose origin cannot
+be reached is retried after one minute, then two, then four, then every five,
+instead of on every tick for as long as gadak runs.
+
+**The list takes its full width back when nothing is beside it.** Dragging the
+list narrower while an issue is open no longer leaves a narrow list and an empty
+strip once the issue is closed: the dragged width applies beside a docked detail
+or browser pane, and comes back when one is open again. The list's grip, and the
+palette's "Resize the issue list" row, are there only while something is docked
+beside the list (#119, thanks @HugoMarx).
 
 ## v0.24.4 — 2026-12-17
 
@@ -2028,3 +2041,5 @@ priority sorting keyed on `priority_rank`.
 [GDK-2090]: https://gadak.dev/backlog/#/?ks=GDK-2090
 [GDK-2091]: https://gadak.dev/backlog/#/?ks=GDK-2091
 [GDK-2110]: https://gadak.dev/backlog/#/?ks=GDK-2110
+[GDK-2115]: https://gadak.dev/backlog/#/?ks=GDK-2115
+[GDK-2121]: https://gadak.dev/backlog/#/?ks=GDK-2121
