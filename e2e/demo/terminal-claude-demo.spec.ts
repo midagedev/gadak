@@ -48,10 +48,12 @@ import { test, expect } from '../helpers'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { catalogFor, forceLocale, mediaLocale, MEDIA_LOCALE_STAMP } from '../helpers'
-import { readTerm } from '../term-read'
+import { paintedText, readTerm, TERMINAL_SCREEN } from '../term-read'
 import type { Locale } from '../../web/src/lib/i18n/types'
 
 const isMedia = !!process.env.GADAK_MEDIA
+/** How long a turn may take: a live model thinks, a scripted one doesn't. */
+const TURN = process.env.CLAUDE_DRIVE_SCRIPTED ? 45_000 : 420_000
 
 /**
  * The UI language this take records in (GADAK_MEDIA_LOCALE, default en).
@@ -102,6 +104,56 @@ async function focusPane(page: Page): Promise<void> {
 }
 
 /**
+ * Korean the way a keyboard makes it: 한 is composed as ㅎ, 하, 한 and then
+ * committed. keyboard.type would hand over finished syllables, which is the
+ * one path no person with a Korean keyboard takes.
+ */
+async function typeWithInputMethod(page: Page, text: string): Promise<void> {
+  const INITIALS = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'
+  const cdp = await page.context().newCDPSession(page)
+  for (const char of text) {
+    const at = char.charCodeAt(0) - 0xac00
+    if (at < 0 || at >= 11172) {
+      await page.keyboard.type(char, { delay: 40 })
+      continue
+    }
+    const steps = [INITIALS[Math.floor(at / 588)], String.fromCharCode(0xac00 + at - (at % 28))]
+    if (at % 28) steps.push(char)
+    for (const step of steps) {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 229, key: 'Process' })
+      await cdp.send('Input.imeSetComposition', { text: step, selectionStart: 1, selectionEnd: 1 })
+      await page.waitForTimeout(25)
+    }
+    await cdp.send('Input.insertText', { text: char })
+  }
+  await cdp.detach()
+}
+
+/**
+ * Every character that the engine has on the screen is in pixels too. Only for
+ * yeoul: xterm.js has elements, whose text is there painted or not.
+ */
+async function expectAllPainted(page: Page): Promise<void> {
+  if (process.env.GADAK_E2E_TERMINAL !== 'yeoul') return
+  const missing = async () => {
+    const onScreen = await page.evaluate(() => {
+      const t = (window as unknown as {
+        __gadakTerm: { rows: number; cols: number; textAt(row: number, col: number): string }
+      }).__gadakTerm
+      let text = ''
+      for (let row = 0; row < t.rows; row++) for (let col = 0; col < t.cols; col++) text += t.textAt(row, col)
+      return text
+    })
+    const painted = await paintedText(page)
+    // A full block is one colour from edge to edge, which paintedText takes
+    // for an empty cell. Claude's logo has ten.
+    const count = (text: string) => text.replace(/[\s█]/g, '').length
+    return count(onScreen) - count(painted)
+  }
+  await expect.poll(missing, { timeout: 15_000 }).toBe(0)
+}
+
+/**
  * Type a prompt into Claude's TUI and submit it.
  *
  * Two deliberate pauses. The delay is a reading speed, not a throughput test.
@@ -110,6 +162,18 @@ async function focusPane(page: Page): Promise<void> {
  */
 async function ask(page: Page, prompt: string): Promise<void> {
   await focusPane(page)
+  if (LOCALE === 'ko') {
+    await typeWithInputMethod(page, prompt)
+    // Claude's box wraps, so the spaces and its frame don't count.
+    const letters = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '')
+    await expect
+      .poll(async () => letters(await readTerm(page)).split(letters(prompt)).length - 1, { timeout: 15_000 })
+      .toBe(1)
+    await expectAllPainted(page)
+    await beat(page, 900)
+    await page.keyboard.press('Enter')
+    return
+  }
   // A Korean or Japanese sentence is about half the characters of the
   // English one, and keyboard.type has no IME — every character lands
   // finished. 55ms per character reads as typing in English and as a paste
@@ -234,6 +298,11 @@ test.describe('terminal claude demo', () => {
     const pane = page.getByTestId('terminal-pane')
     await expect(pane).toBeVisible()
     await expect(pane).toHaveAttribute('data-attached', 'true', { timeout: 30_000 })
+    // The take is about one renderer, and a yeoul that failed to load falls
+    // back to xterm.js.
+    await expect(page.locator(TERMINAL_SCREEN)).toHaveClass(
+      process.env.GADAK_E2E_TERMINAL === 'yeoul' ? 'rvt-screen' : 'xterm-screen',
+    )
     // The beta mark came off in 0.19 (GDK-1024) — asserted absent, so a
     // revert cannot quietly put it back into a recording.
     await expect(page.getByTestId('terminal-beta')).toHaveCount(0)
@@ -275,6 +344,7 @@ test.describe('terminal claude demo', () => {
     await expect
       .poll(async () => readTerm(page), { timeout: 90_000, intervals: [1000] })
       .toMatch(/Welcome to Claude Code|for shortcuts|\? for shortcuts/i)
+    await expectAllPainted(page)
     await beat(page, 2000)
 
     // Beat 4 — a sentence in the viewer's own language becomes the list. What
@@ -282,14 +352,15 @@ test.describe('terminal claude demo', () => {
     // and the app is watching that handoff.
     await ask(page, ASK_ACTIVITY)
     await expect(page.getByTestId('list-count')).not.toHaveText(atRest ?? '', {
-      timeout: 300_000,
+      timeout: TURN,
     })
     await beat(page, 3000)
+    await expectAllPainted(page)
 
     // Beat 5 — and the same pane can paint a wall. dashboards open takes the
     // whole column, so this is the frame the clip ends on.
     await ask(page, ASK_DASHBOARD)
-    await expect(page.getByTestId('dashboard-view')).toBeVisible({ timeout: 420_000 })
+    await expect(page.getByTestId('dashboard-view')).toBeVisible({ timeout: TURN })
     await expect(page.getByTestId('dashboard-frame')).toBeVisible({ timeout: 60_000 })
 
     // The wall has to *render*, not just exist. The take before this one

@@ -44,9 +44,24 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 SKIP_PREPARE=""
-if [[ "${1:-}" == "--skip-prepare" ]]; then
-  SKIP_PREPARE=1
-fi
+# --check: the same take as a test. It holds the same contract and exports no
+# clip, so the committed media stays as it is; the video is left in the results.
+CHECK=""
+SCRIPTED=""
+for arg in "$@"; do
+  case "$arg" in
+    --skip-prepare) SKIP_PREPARE=1 ;;
+    --check) CHECK=1 ;;
+    # Real Claude Code on a model of your own instead of a login:
+    #   CLAUDE_DRIVE_MODEL_URL=http://127.0.0.1:8080 … --check
+    # and with --scripted, written answers (scripted-model.mjs). Never a clip.
+    --scripted) CHECK=1; SCRIPTED=1 ;;
+    *) echo "record-terminal-claude: unknown argument '$arg'" >&2; exit 2 ;;
+  esac
+done
+# What draws the pane (terminal.renderer), the same knob as the e2e suite's.
+RENDERER="${GADAK_E2E_TERMINAL:-xterm}"
+export GADAK_E2E_TERMINAL="$RENDERER"
 
 # Inside serveProbePorts()' 7777-7797 sweep (cmd/gadak/views.go) on purpose,
 # and off the e2e suite's 7877 on purpose. `views open` hands its hash through
@@ -96,6 +111,11 @@ command -v claude >/dev/null || { echo "record-terminal-claude: claude CLI requi
 [[ -x node_modules/.bin/playwright ]] || { echo "record-terminal-claude: playwright missing (npm ci)" >&2; exit 1; }
 
 mkdir -p "$OUT"
+
+if [[ -n "$SCRIPTED" ]]; then
+  export CLAUDE_DRIVE_SCRIPTED=$((PORT + 1000))
+  export CLAUDE_DRIVE_MODEL_URL="http://127.0.0.1:$CLAUDE_DRIVE_SCRIPTED"
+fi
 
 if [[ -z "$SKIP_PREPARE" ]]; then
   echo "record-terminal-claude: preparing isolated HOME + frozen GADAK_HOME…"
@@ -212,6 +232,20 @@ start_serve() {
   return 1
 }
 
+stop_model() {
+  if [[ -f "$OUT/model.pid" ]]; then
+    kill "$(cat "$OUT/model.pid")" 2>/dev/null || true
+    rm -f "$OUT/model.pid"
+  fi
+}
+
+start_model() {
+  [[ -n "$SCRIPTED" ]] || return 0
+  node e2e/demo/scripted-model.mjs "$CLAUDE_DRIVE_SCRIPTED" "$WORKSPACE" \
+    examples/dashboards/label-ratio.html >"$OUT/model.log" 2>&1 &
+  echo $! >"$OUT/model.pid"
+}
+
 stop_serve() {
   if [[ -f "$OUT/serve.pid" ]]; then
     kill "$(cat "$OUT/serve.pid")" 2>/dev/null || true
@@ -222,7 +256,8 @@ stop_serve() {
   # shellcheck disable=SC2086
   [[ -n "$pids" ]] && kill $pids 2>/dev/null || true
 }
-trap stop_serve EXIT
+trap "stop_serve; stop_model" EXIT
+start_model
 
 # The result contract, checked against the workspace rather than the video: a
 # take that only *looks* right is the failure mode a live model produces. The
@@ -276,6 +311,9 @@ while (( take <= MAX_TAKES )); do
     GADAK_HOME="$GADAK_HOME_DIR" "$BIN" --workspace "$WS" sync >>"$OUT/migrate-${take}.log" 2>&1
   fi
 
+  echo "record-terminal-claude: terminal.renderer = ${RENDERER}"
+  GADAK_HOME="$GADAK_HOME_DIR" "$BIN" --workspace "$WS" config set terminal.renderer "$RENDERER" >>"$OUT/migrate-${take}.log" 2>&1
+
   stop_serve
   start_serve
 
@@ -296,5 +334,10 @@ if (( take > MAX_TAKES )); then
 fi
 
 stop_serve
+if [[ -n "$CHECK" ]]; then
+  echo "record-terminal-claude: check passed with ${RENDERER} (locale ${LOCALE}); video under $RESULTS"
+  echo "record-terminal-claude: remember — bash tools/tapes/prepare-claude-drive.sh --clean"
+  exit 0
+fi
 GADAK_TERMINAL_RESULTS="$RESULTS" bash e2e/demo/export-terminal.sh
 echo "record-terminal-claude: remember — bash tools/tapes/prepare-claude-drive.sh --clean"

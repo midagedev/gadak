@@ -127,7 +127,11 @@ with os.fdopen(fd, "w") as f:
 PY
 }
 
-if ! { [[ -f "$REAL_HOME/.claude/.credentials.json" ]] || security find-generic-password -s "Claude Code-credentials" >/dev/null 2>&1; }; then
+# CLAUDE_DRIVE_MODEL_URL: a model server of the take's own, on the loopback
+# (record-terminal-claude.sh --scripted, or one you run). No login is read or
+# copied then.
+MODEL_URL="${CLAUDE_DRIVE_MODEL_URL:-}"
+if [[ -z "$MODEL_URL" ]] && ! { [[ -f "$REAL_HOME/.claude/.credentials.json" ]] || security find-generic-password -s "Claude Code-credentials" >/dev/null 2>&1; }; then
   echo "prepare-claude-drive: not logged in (no ~/.claude/.credentials.json and no Keychain item)" >&2
   echo "  log in with \`claude\` first — this take cannot run without it." >&2
   exit 1
@@ -194,25 +198,31 @@ if ! printf '%s\n' "$status_out" | grep -Ei '^frozen[[:space:]]+true\b' >/dev/nu
 fi
 echo "[claude-drive] frozen confirmed"
 
-copy_claude_credentials "$AGENT_HOME/.claude/.credentials.json"
-auth_json="$(HOME="$AGENT_HOME" claude auth status 2>/dev/null || true)"
+auth_json='"loggedIn": true'
+if [[ -z "$MODEL_URL" ]]; then
+  copy_claude_credentials "$AGENT_HOME/.claude/.credentials.json"
+  auth_json="$(HOME="$AGENT_HOME" claude auth status 2>/dev/null || true)"
+fi
 if ! printf '%s' "$auth_json" | grep -q '"loggedIn": true'; then
   echo "prepare-claude-drive: isolated HOME is not logged in after credential copy" >&2
   echo "  claude login/plan failure — aborting (no workaround)" >&2
   exit 1
 fi
-echo "[claude-drive] isolated HOME logged in"
+echo "[claude-drive] isolated HOME ${MODEL_URL:+has its own model server instead of being }logged in"
 
-python3 - "$REAL_HOME" "$AGENT_HOME" "$WORKSPACE" <<'PY'
+python3 - "$REAL_HOME" "$AGENT_HOME" "$WORKSPACE" "$MODEL_URL" <<'PY'
 import json, sys, os
 
-real_home, agent_home, workspace = sys.argv[1], sys.argv[2], sys.argv[3]
-src = json.load(open(os.path.join(real_home, ".claude.json")))
+real_home, agent_home, workspace, model_url = sys.argv[1:5]
+src = {} if model_url else json.load(open(os.path.join(real_home, ".claude.json")))
 KEEP = ("accountUuid", "organizationUuid", "billingType", "seatTier")
 account = {k: v for k, v in src.get("oauthAccount", {}).items() if k in KEEP}
 cfg = {"oauthAccount": account}
 if "userID" in src:
     cfg["userID"] = src["userID"]
+if model_url:
+    # Claude Code asks once about a key from the environment, by its end.
+    cfg = {"customApiKeyResponses": {"approved": ["local-model-no-key"[-20:]], "rejected": []}}
 cfg.update({
     "hasCompletedOnboarding": True,
     "hasAvailableSubscription": src.get("hasAvailableSubscription", True),
@@ -246,7 +256,7 @@ cat >"$AGENT_HOME/.claude/settings.json" <<EOF
   "model": "claude-sonnet-5",
   "permissions": {
     "allow": ["Bash", "Write", "Read", "Edit", "Glob", "Grep", "Skill"],
-    "deny": ["Task", "WebFetch", "WebSearch", "Artifact", "ArtifactComments", "ArtifactData", "ArtifactCheck", "Agent", "ToolSearch", "Workflow", "Monitor", "SendMessage", "ScheduleWakeup", "advisor"],
+    "deny": ["Task", "WebFetch", "WebSearch", "Artifact", "ArtifactComments", "ArtifactData", "ArtifactCheck", "Agent", "ToolSearch", "Workflow", "Monitor", "SendMessage", "ScheduleWakeup"],
     "defaultMode": "default"
   },
   "includeCoAuthoredBy": false,
@@ -321,6 +331,8 @@ for v in \$(env | sed -n 's/^\(GADAK_[A-Z0-9_]*\)=.*/\1/p'); do
   esac
 done
 for v in \$(env | sed -n 's/^\(CLAUDE[A-Z_]*\)=.*/\1/p'); do unset "\$v"; done
+for v in \$(env | sed -n 's/^\(ANTHROPIC[A-Z_]*\)=.*/\1/p'); do unset "\$v"; done
+${MODEL_URL:+export ANTHROPIC_BASE_URL='$MODEL_URL' ANTHROPIC_API_KEY=local-model-no-key}
 cd '$WORKSPACE'
 EOF
 
