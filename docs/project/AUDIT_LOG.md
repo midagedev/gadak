@@ -9,6 +9,71 @@ A cycle's section carries four things: the base SHA the census measured, the
 fourteen axes with a verdict each (an axis nobody ran says so and why), the
 baseline numbers against the previous cycle, and where the findings went.
 
+## v0.25 cycle — base `80fe59aa`, census 2026-12-22
+
+**155 commits** landed after `v0.24.0`, across four patch releases that carry
+no entry here. Unreleased has three themes: the list's width, fewer requests
+to a quiet origin, and a large site that is lighter to fill, open and read. One
+read-only Claude round took the whole-codebase axes in the lead's priority
+order; a second round reviewed the diff since `v0.24.4` for defects. Everything
+marked fixed below landed before the tag, by `e322267c`; the rest is on the
+parent issue, GDK-2118.
+
+| # | axis | verdict |
+|---|---|---|
+| 1 | Go philosophy | **partly run, from the hotspot list** — functions at cyclomatic ≥ 60 went 4 → 5 (`cmdInit` 76, `runJiraPass` 66); nine production files over 1,500 lines |
+| 2 | Svelte philosophy | **partly run** — the four files with more than three `$effect(` blocks hold the same counts as `v0.24.0` |
+| 3 | App shells | **ran, no builds** — the wails pin (beta.22) sits inside two published advisories fixed in beta.31: GHSA-c8qg-xhgr-798r (issue titles reach a PowerShell fallback in Windows toasts) and GHSA-vfcr-9mmf-hc6m (a sandboxed child frame reaches the framework control channel) (**defect**, fixed `5df57a70`: v3.0.0). tauri 2.11.5 is inside GHSA-w28w-mhc8-qvjv; one webview, no untrusted frame, so it waits for the next phone build |
+| 4 | Simplify | **partly run** — `store.humanBytes` re-implements `HumanBytes`, its own package's single owner; fixed `31253007`; `dupl` not run |
+| 5 | Test pyramid | **not run** — it needs the race timings and Playwright, and the machine was short of memory |
+| 6 | UX consistency | **not run** — no app was started |
+| 7 | Agent surface | **ran, by hand** — SKILL.md named `origin/issuetap.yaml` as the backup target since 2026-08-20; the record is `issuetap.db` and a fresh workspace has no YAML (**defect**, fixed `ddd761fe`). NETWORK.md counted five MCP tools where there are ten, and SKILL.md did not say how stale sprints and quiet spaces can be (both fixed `ddd761fe`). Open: `remote_links`, `my_open` and `handed_off` in `gadak_query`'s description |
+| 8 | Changelog | **ran** — three themes in each edition, figures agree. Theme 3's head names two of its six changes, and the free-space refusal of the one-time rewrite was not mentioned; both fixed `e322267c` |
+| 9 | CI cost | **ledger only** — wall 664 s, billable 4,109 s at HEAD |
+| 10 | Leverage residue | **not run** — the lead's axis |
+| 11 | i18n completeness | **ran** — 1,516 keys, 0 missing, 0 byte-equal outside the allowlist; new ko and ja strings read. The Japanese changelog mixed イシュー with the product's 課題; fixed `e322267c` |
+| 12 | Fact ledger | **ran** — "one sync interval behind" stops being true with this release (sprints 10 minutes, quiet wiki spaces an hour) and is printed on the front doors (fixed `ddd761fe`). At least 9 of 14 checked `path:line` citations point at unrelated code; 16 values unguarded |
+| 13 | Invariants | **ran** — no host outside the five destinations, no direct cache write, scanner green. SECURITY.md was wrong in three places: the Linear key also travels on downloads from `uploads.linear.app`, `checksums.txt` covers only the six CLI archives, and two sections disagree on what the certificate's expiry does (fixed `ddd761fe`) |
+| 14 | Schema | **ran, on macOS with synthetic caches** — migrations 56 and 57 each taken through a normal run, `kill -9`, a full disk, two processes opening at once, a downgrade and reads during the run: no row lost or altered. A process killed between the commit of 57 and the end of its compaction leaves the file about twice its size (GDK-2119). A gadak left running across the upgrade can read and cannot write an issue to the cache; the changelog says to restart it. Not measured: caches of a gigabyte, Windows, Linux, network volumes |
+
+**Defects.** Four from the axes: the wails pin, SKILL.md's backup target, the
+tauri pin (open), and `sprintIntervalSec`, which read 5 ticks of 10 when set to
+the sync interval, against a changelog that says it restores the old pace
+(fixed `31253007`). The diff review found thirteen, among them that one 400 from
+a board erased its sprints from the cache until gadak was restarted, that a
+failed wiki pass spent the quiet spaces' turn, and that the upgrade window could
+stay up for good. Most are fixed in `e322267c`; the remainder is GDK-2119:
+the unfinished compaction, a write that meets a long one, and a gap in the
+first sync's count check.
+
+**`audit-rejected` ledger**: no additions; GDK-2021, GDK-2022 and GDK-2023 stand.
+
+### Measures
+
+| measure | v0.24 base (`a3beaa39`) | v0.25 base (`80fe59aa`) |
+|---|---|---|
+| Go lines, non-test · test | 113,158 · 155,015 | 117,505 · 162,587 |
+| Svelte · TS lines | 39,324 · 139,338 | 40,244 · 141,984 |
+| mean non-test cyclomatic | 6.36 over 2,939 | 6.31 over 3,025 |
+| functions at cyclomatic ≥ 60 · ≥ 69 | 4 · 3 | 5 · 3 |
+| CI wall / billable | 543 / 3,725 | 664 / 4,109 |
+
+### What this cycle taught
+
+- **A pin that was current last cycle can be a published advisory this one.**
+  Axis 3 reads the wails, tauri and plugins-workspace advisories, not only
+  their release notes.
+- **`surface-coverage.sh` reads keys, and this Unreleased cites none.** An
+  empty matrix is not a pass; the axis was run by hand from the commit list.
+- **A memory of a refusal needs an end.** The board that was "asked once" was
+  the change that saved the most requests, and also the worst defect of the
+  cycle, because the table it feeds is replaced whole.
+- **A test that passes on the reverted code tests something else.** Seven
+  parts of `e322267c` were put back to their old form to see a test fail; one
+  test did not, because it measured the deletion scan in place of the change
+  ask, and it was rewritten. The retry waits and the upgrade window were
+  checked by their own tests and by running the program, not this way.
+
 ## v0.24 cycle — base `a3beaa39`, census 2026-09-18
 
 The v0.23 pass closed at `4c0d5e35` and **24 commits** landed after it,
