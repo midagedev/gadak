@@ -15,7 +15,7 @@
    * something still running under its shell keeps re-arming the grace
    * instead (GDK-994), so closing the pane on a running agent is safe.
    */
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { t } from '../../lib/i18n'
   import LoadingState from '../ui/LoadingState.svelte'
   import { createSkeletonGrace } from '../../lib/skeleton-grace.svelte'
@@ -263,7 +263,13 @@
       // and it spends the focus change the user's own tap needed. The
       // predicate and the measurement behind it are in focus-policy.ts.
       onAttached: () => {
-        if (attachFocusAllowed()) renderer?.focus()
+        if (!attachFocusAllowed()) return
+        // After the DOM has it: until then a pane that was slow to connect
+        // is still invisible behind its skeleton, and a hidden field refuses
+        // the focus without a word.
+        void tick().then(() => {
+          if (attached) renderer?.focus()
+        })
       },
       onBytes: (data) => renderer?.write(data),
       onExit: () => terminalSessions.select(null),

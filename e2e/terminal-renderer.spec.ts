@@ -1,4 +1,4 @@
-import { test, expect, drainTerminalSessions, paintedText, readTerm, termGeometry, TERMINAL_SCREEN } from './helpers'
+import { test, expect, drainTerminalSessions, paintedText, readTerm, termGeometry, TERMINAL_ROOT, TERMINAL_SCREEN } from './helpers'
 
 /*
  * `terminal.renderer` decides what draws the pane, and GADAK_E2E_TERMINAL sets
@@ -21,6 +21,20 @@ test(`the pane is drawn by ${wanted}`, async ({ page }) => {
   expect(element).toBe(wanted === 'yeoul' ? 'yeoul-screen' : 'xterm-screen')
 })
 
+// The pane hides its terminal behind "connecting" when that takes long, and a
+// hidden field silently refuses the focus. The keys then go to the page.
+test('a pane that was slow to connect has the keyboard', async ({ page }) => {
+  await page.route('**/api/v1/terminal/sessions/', async (route) => {
+    if (route.request().method() === 'POST') await new Promise((done) => setTimeout(done, 1500))
+    await route.continue()
+  })
+  await page.goto('/')
+  await expect(page.getByTestId('issue-layout')).toBeVisible({ timeout: 30_000 })
+  await page.keyboard.press('Control+Backquote')
+  await expect(page.getByTestId('terminal-pane')).toHaveAttribute('data-attached', 'true', { timeout: 20_000 })
+  await expect(page.locator(`${TERMINAL_ROOT} textarea`)).toBeFocused()
+})
+
 test('Korean is composed at the cursor and sent once', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByTestId('issue-layout')).toBeVisible({ timeout: 30_000 })
@@ -35,8 +49,12 @@ test('Korean is composed at the cursor and sent once', async ({ page }) => {
   await page.keyboard.type("printf '<%s>\\n' ")
   for (const text of ['ㅎ', '하', '한']) await compose(text)
   await cdp.send('Input.insertText', { text: '한' })
+  // Nobody types the next syllable within the same millisecond, and xterm.js
+  // now and then loses it if the driver does.
+  await expect.poll(() => readTerm(page)).toContain(`' 한`)
   for (const text of ['ㄱ', '그', '글']) await compose(text)
   await cdp.send('Input.insertText', { text: '글' })
+  await expect.poll(() => readTerm(page)).toContain(`' 한글`)
   await page.keyboard.press('Enter')
   await expect.poll(() => readTerm(page)).toContain('<한글>')
   await expect.poll(() => paintedText(page)).toContain('<한글>')
