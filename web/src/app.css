@@ -1883,10 +1883,11 @@
 /*
   The shell's gutter (GDK-1352 polish). Every other surface keeps its text off
   the window edge; the dock's first column sat at x=0. Padding goes on the
-  .xterm element itself — that is the box the fit addon subtracts before it
+  .xterm element itself (.rvt for the canvas renderer) — that is the box the fit addon subtracts before it
   counts columns, so the gutter costs three columns and clips none. Also
   outside the layers, for the same reason as the rule above.
 */
-.terminal-host .xterm {
+.terminal-host .xterm,
+.terminal-host .rvt {
   padding: 6px 12px 0;
 }

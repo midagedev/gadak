@@ -3,9 +3,8 @@
  *
  * xterm.js + fit addon, entered through dynamic import() so the library
  * stays out of the main bundle until a terminal is actually opened. It is
- * the only renderer: the WASM default it replaced lost a measured shootout
- * (GDK-1041) — parity on throughput, IME composition and alt-screen,
- * 189 KB gzip heavier.
+ * the default; `terminal.renderer` can name the canvas view on our own engine
+ * instead (./canvas-renderer), which is experimental.
  */
 
 /*
@@ -22,6 +21,8 @@ import {
   watchChromeVars,
   type TerminalAnsiSlot,
 } from './protocol'
+import { getSettings } from '../api'
+import { isHostedDemo } from '../config'
 import { installCjkMetricFaces } from './cjk-metric'
 import type { CursorKeyMode } from './keys'
 import type { TerminalRenderer } from './protocol'
@@ -96,7 +97,7 @@ type ChromeTheme = {
  *  (GDK-1358 — xterm's defaults are unreadable on paper). Variable names
  *  come from the shared lists in ./protocol (GDK-1109); the fallbacks are
  *  web-owned hexes. */
-function chromeTheme(scope?: Element | null): ChromeTheme {
+export function chromeTheme(scope?: Element | null): ChromeTheme {
   const ansi = {} as Record<TerminalAnsiSlot, string>
   for (const slot of Object.keys(TERMINAL_ANSI_VARS) as TerminalAnsiSlot[]) {
     ansi[slot] = cssVar(TERMINAL_ANSI_VARS[slot], XTERM_DEFAULT_ANSI[slot], scope)
@@ -122,7 +123,7 @@ function chromeTheme(scope?: Element | null): ChromeTheme {
  * key, not the glyph. Their shiftless forms are not app keys: Ctrl+[ is the
  * PTY's ESC, Ctrl+] its GS, Ctrl+O its ^O, so they stay xterm's to process.
  */
-function isAppChord(ev: KeyboardEvent): boolean {
+export function isAppChord(ev: KeyboardEvent): boolean {
   if (!ev.ctrlKey || ev.metaKey || ev.altKey) return false
   if (ev.shiftKey) {
     return (
@@ -152,11 +153,16 @@ export function stealsFromComposition(ev: KeyboardEvent): boolean {
   return ev.type === 'keydown' && ev.isComposing && ev.keyCode !== 229 && ev.keyCode !== 13
 }
 
-type TermHook = {
+export type TermHook = {
   buffer: {
     active: {
       length: number
-      getLine(y: number): { translateToString(trimRight?: boolean): string } | undefined
+      viewportY: number
+      baseY: number
+      type: 'normal' | 'alternate'
+      getLine(
+        y: number,
+      ): { translateToString(trimRight?: boolean): string; isWrapped: boolean } | undefined
     }
   }
   cols: number
@@ -188,7 +194,7 @@ declare global {
   }
 }
 
-function exposeTerm(term: TermHook | undefined): void {
+export function exposeTerm(term: TermHook | undefined): void {
   if (typeof window === 'undefined') return
   if (term) window.__gadakTerm = term
   else delete window.__gadakTerm
@@ -552,6 +558,29 @@ async function createXtermRenderer(): Promise<BehaviorTerminalRenderer> {
   }
 }
 
+/** How long an unanswered settings request may hold a pane back. */
+const RENDERER_ANSWER_MS = 2000
+
+/**
+ * What `terminal.renderer` says, asked each time a pane opens, so that a
+ * change applies to the next one. No answer means xterm.js: which renderer
+ * draws is never a reason for a pane not to open.
+ */
+async function configuredRenderer(): Promise<string> {
+  if (typeof document === 'undefined' || isHostedDemo()) return 'xterm'
+  const late = new Promise<null>((done) => setTimeout(() => done(null), RENDERER_ANSWER_MS))
+  const settings = await Promise.race([getSettings().catch(() => null), late])
+  return settings?.terminal?.renderer ?? 'xterm'
+}
+
 export async function createRenderer(): Promise<BehaviorTerminalRenderer> {
+  if ((await configuredRenderer()) === 'canvas') {
+    const { createCanvasRenderer } = await import('./canvas-renderer')
+    try {
+      return await createCanvasRenderer()
+    } catch (err) {
+      console.error('gadak: the canvas terminal did not load, using xterm.js', err)
+    }
+  }
   return createXtermRenderer()
 }

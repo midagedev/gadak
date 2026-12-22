@@ -1,0 +1,4 @@
+The files in view/ and rattle-vt.wasm are copies from the rattle-vt repository.
+Do not edit them here: tools/terminal-engine.sh <checkout> writes them.
+
+commit: 30bc4bc3414a0175ef548a6870341059708cb041
