@@ -1057,6 +1057,7 @@ func Watch(ctx context.Context, cfg *config.Config, db *store.DB, opts Options) 
 						// field ids are per-site, so a new credential must
 						// rediscover.
 						dead = map[string]bool{}
+						retry = newWatchRetry()
 						cred = nextCred
 						o.sprintField.reset()
 						o.agileMemo.reset()
@@ -1069,6 +1070,7 @@ func Watch(ctx context.Context, cfg *config.Config, db *store.DB, opts Options) 
 					newReconcile := time.Duration(cfg.EffectiveReconcileIntervalSec()) * time.Second
 					if newEvery != every {
 						every = newEvery
+						retry.wake()
 						tick.Reset(every)
 					}
 					if newReconcile != reconcileEvery {
@@ -1088,10 +1090,13 @@ func Watch(ctx context.Context, cfg *config.Config, db *store.DB, opts Options) 
 					continue
 				}
 				if !retry.due(src.id) {
+					retry.owe(src.id, o.Reconcile)
 					continue
 				}
 				o.phasef(src.phase)
-				_, runErr := src.run(ctx, cfg, db, o)
+				so := o
+				so.Reconcile = o.Reconcile || retry.owed[src.id]
+				_, runErr := src.run(ctx, cfg, db, so)
 				if wait := retry.ran(src.id, runErr, every); wait > 0 && ctx.Err() == nil {
 					opts.logf("%s: %d failures in a row — next try in %s", src.id, retry.streak[src.id], wait)
 				}

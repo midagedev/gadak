@@ -469,7 +469,8 @@ const rewriteVersion = 57
 var rewriteNoticeBytes int64 = 256 << 20 // var: a test crosses it with a small file
 
 // planRewrite reports whether this open carries an existing mirror across
-// rewriteVersion and is large enough for a person to notice. It is called
+// rewriteVersion, and announces it when the file is large enough for a person
+// to notice. It is called
 // under the write lock with the level read there, so a process that only
 // waited for another's migration plans nothing: it neither announces work it
 // will not do, nor measures a volume the other's WAL has filled, nor
@@ -484,8 +485,11 @@ func (db *DB) planRewrite(have, want int) (bool, error) {
 		return false, nil
 	}
 	fi, err := os.Stat(db.path)
-	if err != nil || fi.Size() < rewriteNoticeBytes {
+	if err != nil {
 		return false, nil
+	}
+	if fi.Size() < rewriteNoticeBytes {
+		return true, nil // too quick to announce, compacted all the same
 	}
 	size := uint64(fi.Size())
 	need := size + size/2

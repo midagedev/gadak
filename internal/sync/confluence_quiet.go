@@ -37,16 +37,27 @@ func (m *wikiMemo) clock() time.Time {
 	return time.Now()
 }
 
-// due reports whether every has passed since *last, and marks now when it
-// has. A zero *last is the loop's first pass: due.
+// due reports whether every has passed since *last. A zero *last is the
+// loop's first pass: due. It does not mark the turn as taken; done does, once
+// the pass has asked. A pass that fails on an active space first would
+// otherwise spend the quiet ones' turn, an hour or a day, without asking them.
 func (m *wikiMemo) due(last *time.Time, now time.Time, every time.Duration) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !last.IsZero() && now.Sub(*last) < every {
-		return false
+	return last.IsZero() || now.Sub(*last) >= every
+}
+
+// took marks a turn as taken, when this pass had one.
+func took(turn func()) {
+	if turn != nil {
+		turn()
 	}
-	*last = now
-	return true
+}
+
+func (m *wikiMemo) done(last *time.Time, at time.Time) {
+	m.mu.Lock()
+	*last = at
+	m.mu.Unlock()
 }
 
 func (m *wikiMemo) reset() {
@@ -95,12 +106,17 @@ func (p *confluencePass) planQuiet(incremental []string) {
 	}
 	if m.due(&m.lastAsk, now, every) {
 		p.quietNow = quiet
+		p.quietAsked = func() { m.done(&m.lastAsk, now) }
 		p.opts.logf("confluence: asking %d quiet spaces (no change in %s; asked every %s)", len(quiet), quietSpaceAfter, every)
 	} else {
 		p.quietSkipAsk = quiet
 	}
-	if p.opts.Reconcile && !m.due(&m.lastScan, now, max(quietScanEvery, every)) {
-		p.quietSkipScan = quiet
+	if p.opts.Reconcile {
+		if m.due(&m.lastScan, now, max(quietScanEvery, every)) {
+			p.quietScanned = func() { m.done(&m.lastScan, now) }
+		} else {
+			p.quietSkipScan = quiet
+		}
 	}
 }
 

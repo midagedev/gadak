@@ -34,6 +34,19 @@ func importAgile(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 	rows := make([]store.BoardRow, 0, len(boards))
 	sprints := make([]store.SprintRow, 0, len(boards))
 	seen := map[int64]bool{}
+	// Boards whose sprints this pass could not read: what the mirror holds
+	// for them stands. ReplaceAgile swaps the whole table, so leaving them
+	// out would delete their sprints for one failed answer.
+	unread := map[int64]bool{}
+	held, err := db.SprintRows(ctx, SourceID)
+	if err != nil {
+		opts.logf("sprints: the mirror's own rows could not be read (%v) — listing skipped", err)
+		return
+	}
+	hasSprints := map[int64]bool{}
+	for _, s := range held {
+		hasSprints[s.BoardID] = true
+	}
 	for _, b := range boards {
 		rows = append(rows, store.BoardRow{ID: b.ID, Name: b.Name, Type: b.Type, ProjectKey: b.ProjectKey})
 		if strings.EqualFold(b.Type, "kanban") {
@@ -53,16 +66,23 @@ func importAgile(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 			if errors.Is(err, jira.ErrNoAgile) {
 				// A board without a sprint backing 400s or 404s; kanban is
 				// skipped before the ask, so this guards the rest.
-				opts.agileMemo.noteSprintless(b.ID)
+				if opts.agileMemo.refused(b.ID, hasSprints[b.ID]) == refusalOnce {
+					unread[b.ID] = true
+				}
 				continue
 			}
 			var apiErr *jira.APIError
 			if errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest {
 				// The origin's answer about the board itself ("this board
 				// does not support sprints"), not about this request: the
-				// next tick's ask is the same 400. Said once per loop.
-				if opts.agileMemo.noteSprintless(b.ID) {
-					opts.logf("sprints: board %d holds no sprints (%v) — not asked again while this loop runs", b.ID, err)
+				// next tick's ask is the same 400.
+				switch opts.agileMemo.refused(b.ID, hasSprints[b.ID]) {
+				case refusalOnce:
+					opts.logf("sprints: board %d refused its sprint listing (%v) — its sprints are kept until it says so again", b.ID, err)
+					unread[b.ID] = true
+					continue
+				case refusalKept:
+					opts.logf("sprints: board %d holds no sprints (%v) — asked again in %s", b.ID, err, sprintlessFor)
 					continue
 				}
 			}
@@ -71,11 +91,14 @@ func importAgile(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 				// shape one route deeper (GDK-1691); the remedy line stays
 				// on the boards-level log so it is said once, not per board.
 				opts.logf("sprints: board %d skipped — the origin's server predates sprints (Agile API answered 501)", b.ID)
+				unread[b.ID] = true
 				continue
 			}
 			opts.logf("sprints: board %d skipped (%v)", b.ID, err)
+			unread[b.ID] = true
 			continue
 		}
+		opts.agileMemo.answered(b.ID)
 		for _, s := range got {
 			if seen[s.ID] {
 				continue
@@ -103,10 +126,24 @@ func importAgile(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 			})
 		}
 	}
+	if len(unread) > 0 {
+		listed := map[int64]bool{}
+		for _, b := range boards {
+			listed[b.ID] = true
+		}
+		for _, s := range held {
+			// A sprint names the board it was made on, and an unread board can
+			// show one made on a board that is not listed at all.
+			if !seen[s.ID] && (unread[s.BoardID] || !listed[s.BoardID]) {
+				sprints = append(sprints, s)
+			}
+		}
+	}
 	if err := db.ReplaceAgile(ctx, SourceID, rows, sprints); err != nil {
 		opts.logf("boards: store failed (%v)", err)
 		return
 	}
+	opts.agileMemo.settled(sprints)
 	if len(rows) > 0 {
 		opts.logf("agile: %d boards, %d sprints", len(rows), len(sprints))
 	}
@@ -280,12 +317,14 @@ func SprintIssueKeys(ctx context.Context, db *store.DB, sprintID int64) ([]strin
 // that the next tick need not ask again: the boards whose sprint listing the
 // origin refuses. A team-managed board with sprints switched off answers 400
 // to every ask — 749 identical refusals in one day's log of a real workspace.
-// It lives as long as the loop and is dropped with the credential, so a
-// board that gains sprints is seen on the next start or a one-shot
-// `gadak sync` (which carries no memo and always asks).
+// The memory lasts sprintlessFor, or until an issue names a sprint the mirror
+// does not hold, and is dropped with the credential. For ever would be wrong
+// twice over: the board can gain sprints, and one passing 400 would hide a
+// board that has them. A one-shot `gadak sync` carries no memo and asks.
 type agileMemo struct {
 	mu        sync.Mutex
-	noSprints map[int64]bool
+	noSprints map[int64]time.Time // board → when its refusal was believed
+	doubted   map[int64]bool      // refused once while the mirror held its sprints
 	// lastRead is when this loop last read the board and sprint listing;
 	// now is the clock, swapped in tests.
 	lastRead time.Time
@@ -318,7 +357,35 @@ func (m *agileMemo) news(heard map[int64]string) bool {
 		m.acted[id] = state
 		fresh = true
 	}
+	if fresh {
+		// The sprint may sit on a board remembered as having none.
+		m.noSprints = nil
+	}
 	return fresh
+}
+
+// settled drops the acted claims the mirror now agrees with, so the same claim
+// is news again after the sprint has been something else in between (closed
+// and reopened). One the listing contradicts stays: asking again would only
+// repeat the disagreement.
+func (m *agileMemo) settled(stored []store.SprintRow) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range stored {
+		if state, ok := m.acted[s.ID]; ok && state == normSprintState(s.State) {
+			delete(m.acted, s.ID)
+		}
+	}
+}
+
+func (m *agileMemo) clock() time.Time {
+	if m.now != nil {
+		return m.now()
+	}
+	return time.Now()
 }
 
 // due reports whether this pass reads boards and sprints, and marks the read.
@@ -334,10 +401,7 @@ func (m *agileMemo) due(cause bool, every, tick time.Duration) bool {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	now := time.Now()
-	if m.now != nil {
-		now = m.now()
-	}
+	now := m.clock()
 	if !cause && every > tick && !m.lastRead.IsZero() && now.Sub(m.lastRead) < every {
 		return false
 	}
@@ -396,28 +460,62 @@ func pointsAtSprint(r store.IssueRecord, known map[int64]string) bool {
 	return !ok || normSprintState(state) != normSprintState(r.Issue.SprintState)
 }
 
+// sprintlessFor is how long a board's refusal to list sprints is believed
+// before it is asked again.
+const sprintlessFor = time.Hour
+
 func (m *agileMemo) sprintless(board int64) bool {
 	if m == nil {
 		return false
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.noSprints[board]
+	at, ok := m.noSprints[board]
+	return ok && m.clock().Sub(at) < sprintlessFor
 }
 
-// noteSprintless remembers the board and reports whether there is a memo to
-// remember it in — false is the one-shot pass, which keeps its old log line.
-func (m *agileMemo) noteSprintless(board int64) bool {
+// refusal is what a loop makes of a board that will not list its sprints.
+type refusal int
+
+const (
+	refusalUnkept refusal = iota // a one-shot pass: no memory to keep it in
+	refusalOnce                  // the mirror holds sprints for it: doubted once
+	refusalKept                  // believed, for sprintlessFor
+)
+
+// refused records the refusal. A board the mirror holds sprints for has
+// listed them before, so its first refusal is taken for a passing error and
+// only the next one in a row is believed.
+func (m *agileMemo) refused(board int64, hasSprints bool) refusal {
 	if m == nil {
-		return false
+		return refusalUnkept
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.noSprints == nil {
-		m.noSprints = map[int64]bool{}
+	if hasSprints && !m.doubted[board] {
+		if m.doubted == nil {
+			m.doubted = map[int64]bool{}
+		}
+		m.doubted[board] = true
+		return refusalOnce
 	}
-	m.noSprints[board] = true
-	return true
+	delete(m.doubted, board)
+	if m.noSprints == nil {
+		m.noSprints = map[int64]time.Time{}
+	}
+	m.noSprints[board] = m.clock()
+	return refusalKept
+}
+
+// answered ends a board's doubt: it listed its sprints.
+func (m *agileMemo) answered(board int64) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	delete(m.doubted, board)
+	delete(m.noSprints, board)
+	m.mu.Unlock()
 }
 
 func (m *agileMemo) reset() {
@@ -426,6 +524,7 @@ func (m *agileMemo) reset() {
 	}
 	m.mu.Lock()
 	m.noSprints = nil
+	m.doubted = nil
 	m.acted = nil
 	m.lastRead = time.Time{}
 	m.mu.Unlock()

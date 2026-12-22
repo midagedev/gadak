@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jira"
@@ -100,5 +101,77 @@ func TestAgileOneShotPassAsksEveryTime(t *testing.T) {
 	_, _, _, sprint := counts.snapshot()
 	if sprint[2] != 2 {
 		t.Fatalf("two one-shot passes asked the refusing board %d times, want 2 — no memory outside a loop", sprint[2])
+	}
+}
+
+// One failed answer about a board must not cost the mirror its sprints. The
+// listing replaces the table, so a board left out of it lost them; and since
+// the loop remembers a refusal, it lost them until gadak was restarted.
+func TestAgileFailedBoardKeepsItsSprints(t *testing.T) {
+	status := http.StatusOK
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/rest/agile/1.0/board" {
+			_, _ = w.Write([]byte(agileValues(agileBoard(1, "sprint board", "scrum", ""))))
+			return
+		}
+		asked++
+		if status != http.StatusOK {
+			http.Error(w, `{"errorMessages":["no"]}`, status)
+			return
+		}
+		_, _ = w.Write([]byte(agileValues(
+			`{"id":501,"name":"sprint 1","state":"active","originBoardId":1}`,
+			`{"id":502,"name":"shared","state":"active","originBoardId":77}`,
+		)))
+	}))
+	t.Cleanup(srv.Close)
+	client := jira.NewServer(srv.URL, "pat-token")
+	client.Retries, client.Backoff = 1, 0 // no sleeping in tests
+	db := agileScopeMirror(t, srv.URL)
+	cfg := &config.Config{Projects: []string{"NMB"}}
+	clock := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	opts := Options{agileMemo: &agileMemo{now: func() time.Time { return clock }}}
+	read := func(answer int) (sprints int) {
+		t.Helper()
+		status = answer
+		importAgile(context.Background(), client, cfg, db.DB, opts)
+		clock = clock.Add(10 * time.Minute)
+		if err := db.DB.QueryRow(`SELECT COUNT(*) FROM sprints`).Scan(&sprints); err != nil {
+			t.Fatal(err)
+		}
+		return sprints
+	}
+
+	if n := read(http.StatusOK); n != 2 {
+		t.Fatalf("sprints = %d after a good read, want 2", n)
+	}
+	for _, failure := range []int{http.StatusBadGateway, http.StatusBadGateway, http.StatusForbidden} {
+		if n := read(failure); n != 2 {
+			t.Fatalf("sprints = %d after a %d, want the 2 the mirror held", n, failure)
+		}
+	}
+	for _, refusal := range []int{http.StatusBadRequest, http.StatusNotFound} {
+		if n := read(refusal); n != 2 {
+			t.Fatalf("sprints = %d after one %d, want the 2 the mirror held", n, refusal)
+		}
+		if n := read(http.StatusOK); n != 2 {
+			t.Fatalf("sprints = %d once the board answers again after a %d, want 2", n, refusal)
+		}
+	}
+
+	// Refused twice running, the board really has none — and is asked again
+	// after an hour, when it may have.
+	read(http.StatusBadRequest)
+	if n := read(http.StatusBadRequest); n != 0 {
+		t.Fatalf("sprints = %d after two refusals in a row, want 0", n)
+	}
+	before := asked
+	if n := read(http.StatusOK); n != 0 || asked != before {
+		t.Fatalf("ten minutes later: %d sprints, %d more asks, want none of either", n, asked-before)
+	}
+	clock = clock.Add(sprintlessFor)
+	if n := read(http.StatusOK); n != 2 {
+		t.Fatalf("sprints = %d an hour later, want the 2 the board lists", n)
 	}
 }

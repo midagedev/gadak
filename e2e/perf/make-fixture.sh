@@ -89,14 +89,17 @@ INSERT INTO items (id, source_id, kind, external_id, key, title, body_text,
 
 -- parent_id is dropped on clones: a cloned hierarchy would nest N copies of the
 -- same tree under one root, which is not a shape any mirror produces.
-INSERT INTO pages (item_id, space_key, parent_id, version, status, body_adf, labels, excerpt)
+INSERT INTO pages_raw (item_id, space_key, parent_id, version, status, labels, excerpt)
   SELECT p.item_id || '-c' || c.n, p.space_key, '', p.version, p.status,
-         p.body_adf, p.labels, p.excerpt
+         p.labels, p.excerpt
   FROM seed_pages p, copies c;
+INSERT INTO page_bodies (item_id, body_adf)
+  SELECT p.item_id || '-c' || c.n, p.body_adf FROM seed_pages p, copies c;
 
-DELETE FROM pages WHERE item_id IN (
-  SELECT item_id FROM pages ORDER BY item_id LIMIT -1 OFFSET $PAGE_TARGET
+DELETE FROM pages_raw WHERE item_id IN (
+  SELECT item_id FROM pages_raw ORDER BY item_id LIMIT -1 OFFSET $PAGE_TARGET
 );
+DELETE FROM page_bodies WHERE item_id NOT IN (SELECT item_id FROM pages_raw);
 DELETE FROM items WHERE kind = 'page' AND id NOT IN (SELECT item_id FROM pages);
 COMMIT;
 SQL

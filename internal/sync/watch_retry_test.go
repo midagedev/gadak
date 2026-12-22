@@ -77,3 +77,37 @@ func TestWatchRetryIsPerSource(t *testing.T) {
 		t.Fatal("a failing jira source made confluence wait")
 	}
 }
+
+// The waits are ticks of the interval the loop had when it counted them.
+func TestWatchRetryWakeEndsTheWaitWhenTheIntervalChanges(t *testing.T) {
+	r := newWatchRetry()
+	for i := 0; i < 6; i++ {
+		r.ran("jira", errors.New("down"), 15*time.Second)
+	}
+	if r.due("jira") {
+		t.Fatal("a source that failed six times in a row is due at once")
+	}
+	r.wake()
+	if !r.due("jira") {
+		t.Fatal("after the interval changed the source still waits out ticks of the old one")
+	}
+}
+
+// A reconcile that comes due while a source waits is run on its next try.
+func TestWatchRetryKeepsTheReconcileItSkipped(t *testing.T) {
+	r := newWatchRetry()
+	r.owe("jira", false)
+	if r.owed["jira"] {
+		t.Fatal("a skipped ordinary tick owes a reconcile")
+	}
+	r.owe("jira", true)
+	r.owe("jira", false)
+	r.ran("jira", errors.New("down"), time.Minute)
+	if !r.owed["jira"] {
+		t.Fatal("the skipped reconcile was forgotten before a pass succeeded")
+	}
+	r.ran("jira", nil, time.Minute)
+	if r.owed["jira"] {
+		t.Fatal("a reconcile that ran is still owed")
+	}
+}

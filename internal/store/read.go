@@ -1986,6 +1986,30 @@ func (db *DB) Boards(ctx context.Context) ([]BoardRowWithSprints, error) {
 	return out, rows.Err()
 }
 
+// SprintRows answers one source's sprints as ReplaceAgile takes them, so a
+// pass that could not read a board can put its rows back unchanged.
+func (db *DB) SprintRows(ctx context.Context, sourceID string) ([]SprintRow, error) {
+	rows, err := db.sql.QueryContext(ctx, `
+		SELECT id, COALESCE(board_id, 0), name, COALESCE(goal, ''), COALESCE(state, ''),
+		       COALESCE(start_at, ''), COALESCE(end_at, ''), COALESCE(complete_at, ''),
+		       COALESCE(activated_at, ''), COALESCE(external_id, '')
+		FROM sprints WHERE source_id = ? ORDER BY id`, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SprintRow
+	for rows.Next() {
+		var s SprintRow
+		if err := rows.Scan(&s.ID, &s.BoardID, &s.Name, &s.Goal, &s.State,
+			&s.StartAt, &s.EndAt, &s.CompleteAt, &s.ActivatedAt, &s.ExternalID); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
 // SprintStates answers each mirrored sprint's state by id for one source —
 // what the sync pass compares a fetched issue's own sprint against to decide
 // whether the sprint listing needs reading again.

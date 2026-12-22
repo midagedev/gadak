@@ -33,9 +33,10 @@ var gzipPool = sync.Pool{New: func() any {
 // the wire and stays with the code that owns one.
 //
 // Only the types in gzipTypes, and only once the body passes gzipMin.
-// Attachment bytes, images, event streams and upgraded connections go
-// through untouched: the decision is made from the handler's own
-// Content-Type, and anything else is never buffered.
+// Images, event streams and upgraded connections go through untouched: the
+// decision is made from the handler's own Content-Type, and anything else is
+// never buffered. So does a response marked no-transform, which is how the
+// attachment routes keep the origin's length on what they stream.
 func Gzip(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !acceptsGzip(r) {
@@ -98,7 +99,8 @@ func (g *gzipResponse) WriteHeader(status int) {
 	g.status = status
 	h := g.Header()
 	bodyless := status == http.StatusNoContent || status == http.StatusNotModified || status < 200
-	if bodyless || h.Get("Content-Encoding") != "" || h.Get("Content-Range") != "" || !gzipType(h.Get("Content-Type")) {
+	if bodyless || h.Get("Content-Encoding") != "" || h.Get("Content-Range") != "" || !gzipType(h.Get("Content-Type")) ||
+		strings.Contains(h.Get("Cache-Control"), "no-transform") {
 		g.passThrough()
 	}
 }

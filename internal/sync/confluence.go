@@ -232,6 +232,7 @@ func runConfluencePass(ctx context.Context, c *confluence.Client, cfg *config.Co
 				return err
 			}
 		}
+		took(p.quietAsked)
 		for _, key := range backfills {
 			if err := p.syncBackfill(key); err != nil {
 				return err
@@ -257,6 +258,7 @@ func runConfluencePass(ctx context.Context, c *confluence.Client, cfg *config.Co
 			opts.logf("confluence: reconciled %d deleted pages", deleted)
 		}
 	}
+	took(p.quietScanned)
 
 	pruned, err := db.PruneConfluenceSpaces(ctx, ConfluenceSourceID, spaces)
 	if err != nil {
@@ -331,6 +333,8 @@ type confluencePass struct {
 	quietNow      map[string]bool
 	quietSkipAsk  map[string]bool
 	quietSkipScan map[string]bool
+	// Set when this pass took the quiet spaces' turn, called once it is done.
+	quietAsked, quietScanned func()
 
 	// thr is the pass-wide AIMD controller: one Throttle across backfills
 	// and chunks, so width earned in one chunk holds in the next.

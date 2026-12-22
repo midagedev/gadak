@@ -297,13 +297,17 @@ func failAttachmentFetch(w http.ResponseWriter, err error, what string) {
 // are about to stream: the artifact route's opaque-document guards, or the
 // content type with short private caching and the inline-safety guards
 // (GDK-1921 — both streaming exits used to spell this pair by hand).
+//
+// no-transform keeps Gzip off these bytes. They carry the origin's length, and
+// that is how a browser sees that the origin broke off halfway; compressed,
+// the cut-off file would end as a complete one.
 func applyContentPolicy(w http.ResponseWriter, r *http.Request, artifact bool, contentType string) {
 	if artifact {
 		setArtifactGuards(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", "private, max-age=300")
+	w.Header().Set("Cache-Control", "private, max-age=300, no-transform")
 	setAttachmentGuards(w, contentType)
 }
 
@@ -782,7 +786,7 @@ func artifactPolicy(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", artifactCSP(vendorCSPSource(r.Host, r.TLS != nil)))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cache-Control", "no-store, no-transform")
 }
 
 // setArtifactGuards is setAttachmentGuards' artifact-route counterpart:

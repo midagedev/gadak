@@ -181,3 +181,48 @@ func TestConfluenceQuietSpaceIsScannedDaily(t *testing.T) {
 		t.Fatalf("BBB pages = %d after the daily scan, want 0 — the deleted page stayed", n)
 	}
 }
+
+// A pass that fails before it reaches the quiet spaces has not taken their
+// turn. It used to: one failure on an active space put the quiet ones off by
+// another hour, and their deletion scan by another day.
+func TestConfluenceQuietTurnSurvivesAFailedPass(t *testing.T) {
+	f, client, db, memo, clock := quietFixture(t)
+	ctx := context.Background()
+	cfg := confCfg([]string{"AAA", "BBB"})
+	opts := Options{ConfluenceClient: client, wikiMemo: memo, Reconcile: true}
+
+	f.failIfCQLContains = `"AAA"`
+	if _, err := RunConfluence(ctx, cfg, db.DB, opts); err == nil {
+		t.Fatal("the pass did not fail — the fixture no longer refuses the active space")
+	}
+	f.failIfCQLContains = ""
+	delete(f.pages, "2001")
+	*clock = clock.Add(time.Minute)
+	f.searches = nil
+	if _, err := RunConfluence(ctx, cfg, db.DB, opts); err != nil {
+		t.Fatal(err)
+	}
+	// Two turns were at stake: the change ask, which carries a lastModified
+	// floor, and the deletion scan, which does not.
+	var asked, scanned int
+	for _, cql := range f.searches {
+		if !strings.Contains(cql, `"BBB"`) {
+			continue
+		}
+		if strings.Contains(strings.ToLower(cql), "lastmodified >") {
+			asked++
+		} else {
+			scanned++
+		}
+	}
+	if asked == 0 || scanned == 0 {
+		t.Fatalf("after a failed pass the quiet space got %d change asks and %d scans, want both: %v", asked, scanned, f.searches)
+	}
+	var n int
+	if err := db.DB.QueryRow(`SELECT COUNT(*) FROM pages WHERE space_key = 'BBB'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("BBB pages = %d, want 0 — the deletion scan's turn was spent by the failed pass", n)
+	}
+}

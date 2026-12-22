@@ -17,7 +17,8 @@ three quarters of the requests gadak sent to Jira. They are now read every ten
 minutes, and at once when a fetched issue sits in a sprint gadak does not hold
 or holds in another state. `gadak config set sprintIntervalSec 60` brings back
 the old pace, and `gadak sync` always reads them. A board that refuses its
-sprint listing is asked once, not every minute. A Confluence space whose pages
+sprint listing is asked again after an hour, not every minute, and one failed
+answer no longer drops the sprints the cache holds for that board. A Confluence space whose pages
 and comments have not changed in a week is asked once an hour instead of every
 minute (`quietSpaceIntervalSec`), and walked by the deletion check once a day;
 an empty space is no longer listed from the beginning on every tick. Page
@@ -26,7 +27,7 @@ check of a large wiki to a quarter of its requests. A workspace whose origin can
 be reached is retried after one minute, then two, then four, then every five,
 instead of on every tick for as long as gadak runs.
 
-**A large site's first sync and first load are lighter.** The first sync of an
+**A large site is lighter to fill, open and read.** The first sync of an
 empty cache no longer reads every issue key a second time when the origin's
 count held still during the walk and the cache holds exactly that many, and
 writing a batch no longer walks the whole issue table to find its children: an
@@ -39,9 +40,16 @@ no longer scans the table for its status map: 25 ms instead of 120 on an
 a page's body inside the row every list walks (schema 57), so a read that does
 not ask for them never touches them: on that 80,000-issue cache `gadak retro`
 takes 0.78 seconds instead of 1.09 and `gadak search --jql` 0.64 instead of
-0.93. The first run after upgrading reorganises the file once — 14 seconds for
-a 740 MB cache — says so, and other gadak commands started meanwhile wait for
-it instead of failing.
+0.93. The first run after upgrading reorganises the file once: 14 seconds for a
+740 MB cache. For a cache of 256 MB or more it says so, in the terminal, in a
+window on the desktop and on the page a browser is waiting for
+([GDK-2110]), and it refuses to start when the disk does not have about one and
+a half times the cache's size free. Restart any gadak that is still running from
+before the upgrade: the old process keeps reading, but an issue it writes
+reaches the origin and then fails to reach the cache. The desktop app also moves
+to Wails 3.0.0, which fixes a Windows notification that could run text from an
+issue title as PowerShell and a macOS hole that let a sandboxed attachment
+message the app's own window.
 
 ## v0.24.4 — 2026-12-17
 
@@ -2019,3 +2027,4 @@ priority sorting keyed on `priority_rank`.
 [GDK-2089]: https://gadak.dev/backlog/#/?ks=GDK-2089
 [GDK-2090]: https://gadak.dev/backlog/#/?ks=GDK-2090
 [GDK-2091]: https://gadak.dev/backlog/#/?ks=GDK-2091
+[GDK-2110]: https://gadak.dev/backlog/#/?ks=GDK-2110

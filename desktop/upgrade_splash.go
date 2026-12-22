@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -46,6 +47,11 @@ func runUpgradeSplashIfRequested(args []string) bool {
 	go func() {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		app.Quit()
+		// Quit does nothing before Run has started the application, and the
+		// parent can be done that soon: a refused rewrite closes the pipe at
+		// once. The window would then stay up for good.
+		time.Sleep(time.Second)
+		os.Exit(0)
 	}()
 	if err := app.Run(); err != nil {
 		log.Printf("cache-upgrade notice: %v", err)

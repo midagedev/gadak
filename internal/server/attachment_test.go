@@ -632,8 +632,8 @@ func assertArtifactHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
 	if got := rec.Header().Get("Referrer-Policy"); got != "no-referrer" {
 		t.Errorf("Referrer-Policy = %q, want no-referrer", got)
 	}
-	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
-		t.Errorf("Cache-Control = %q, want no-store", got)
+	if got := rec.Header().Get("Cache-Control"); got != "no-store, no-transform" {
+		t.Errorf("Cache-Control = %q, want no-store, no-transform", got)
 	}
 	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)

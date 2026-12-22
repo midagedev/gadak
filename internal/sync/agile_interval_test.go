@@ -259,3 +259,22 @@ func TestSprintCueCausesWithoutAnIssue(t *testing.T) {
 		}
 	}
 }
+
+// A sprint that is closed and opened again says "active" twice. Once the
+// mirror has held it as something else, the second time is news.
+func TestSprintCueHearsAReopenedSprint(t *testing.T) {
+	memo := &agileMemo{}
+	active, closed := map[int64]string{7: "active"}, []store.SprintRow{{ID: 7, State: "closed"}}
+	if !memo.news(active) {
+		t.Fatal("the first claim was not news")
+	}
+	memo.settled(closed) // the listing contradicts it: asking again would not help
+	if memo.news(active) {
+		t.Fatal("a claim the listing contradicts was news again")
+	}
+	memo.settled([]store.SprintRow{{ID: 7, State: "Active"}})
+	memo.settled(closed)
+	if !memo.news(active) {
+		t.Fatal("the reopened sprint was not news")
+	}
+}

@@ -169,3 +169,22 @@ func TestAPIHandlerItselfNeverCompresses(t *testing.T) {
 		t.Fatalf("the API handler answered with Content-Encoding %q — only a network listener may compress", enc)
 	}
 }
+
+// An attachment the origin breaks off halfway must not arrive as a complete
+// file: the length the origin promised is what tells the browser.
+func TestGzipLeavesAStreamedAttachmentItsLength(t *testing.T) {
+	res := gzipServe(t, func(w http.ResponseWriter, r *http.Request) {
+		upstream := &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}, "Content-Length": {"9000"}},
+			Body:       io.NopCloser(strings.NewReader(strings.Repeat("x", 5000))),
+		}
+		streamOriginResponse(w, r, upstream, false)
+	}, map[string]string{"Accept-Encoding": "gzip"})
+	if enc := res.Header.Get("Content-Encoding"); enc != "" {
+		t.Fatalf("Content-Encoding = %q on attachment bytes, want none", enc)
+	}
+	if body, err := io.ReadAll(res.Body); err == nil {
+		t.Fatalf("5000 of 9000 bytes read as a complete file (%d bytes, no error)", len(body))
+	}
+}

@@ -446,3 +446,41 @@ func TestRewritePendingReadsTheHeaderWithoutOpening(t *testing.T) {
 		t.Fatal("a file that is not SQLite is pending")
 	}
 }
+
+// A cache too small to announce is compacted too: without that a 249 MB file
+// stayed at 495 MB, half of it empty.
+func TestSmallCacheIsCompactedWithoutANotice(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gadak.db")
+	head, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head.Close()
+	raw := rewindToV56(t, path)
+	// Pages the rewrite has no use for, freed before it runs.
+	for _, stmt := range []string{
+		`CREATE TABLE filler (b BLOB)`,
+		`INSERT INTO filler WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n < 200) SELECT zeroblob(8192) FROM c`,
+		`DROP TABLE filler`,
+	} {
+		if _, err := raw.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw.Close()
+	if RewritePending(path) {
+		t.Fatal("a small cache asks for a notice")
+	}
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var free int
+	if err := db.QueryRow(`PRAGMA freelist_count`).Scan(&free); err != nil {
+		t.Fatal(err)
+	}
+	if free > 10 {
+		t.Fatalf("%d free pages left in the file, want it compacted", free)
+	}
+}

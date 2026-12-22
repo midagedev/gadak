@@ -23,10 +23,13 @@ const watchRetryCap = 5 * time.Minute
 type watchRetry struct {
 	streak map[string]int
 	skip   map[string]int
+	// owed holds the sources whose hourly reconcile came due on a tick they
+	// were waiting out: they run it on their next try instead of an hour on.
+	owed map[string]bool
 }
 
 func newWatchRetry() *watchRetry {
-	return &watchRetry{streak: map[string]int{}, skip: map[string]int{}}
+	return &watchRetry{streak: map[string]int{}, skip: map[string]int{}, owed: map[string]bool{}}
 }
 
 // due reports whether the source runs on this tick, spending one skipped
@@ -39,12 +42,24 @@ func (r *watchRetry) due(id string) bool {
 	return true
 }
 
+func (r *watchRetry) owe(id string, reconcile bool) {
+	if reconcile {
+		r.owed[id] = true
+	}
+}
+
+// wake ends every wait. The loop calls it when its interval changes: the
+// waits are counted in ticks, and nineteen of 15 seconds are not nineteen of
+// an hour.
+func (r *watchRetry) wake() { clear(r.skip) }
+
 // ran records a run's outcome and answers how long the source now waits
 // beyond the next tick — zero after a success and after a first failure.
 func (r *watchRetry) ran(id string, err error, every time.Duration) time.Duration {
 	if err == nil {
 		delete(r.streak, id)
 		delete(r.skip, id)
+		delete(r.owed, id)
 		return 0
 	}
 	r.streak[id]++
