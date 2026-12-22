@@ -71,6 +71,11 @@ const (
 // existing sync/init gates so a missing token still reads the same.
 var errNeedCredential = errors.New("origin: site, email and token are required")
 
+// errLinearNotJira is Client's Linear-only refusal: what needs a Jira client
+// (gadak api, fields, project, …) has nothing to reach there, and
+// errNeedCredential read as a broken setup.
+var errLinearNotJira = errors.New("origin: this workspace is on Linear, and this needs Jira's REST API, which Linear does not have")
+
 // errNoWikiOrigin is Wiki's Linear-only refusal. Linear has no
 // wiki; quoting errNeedCredential sent the user to fill a Jira site that
 // this workspace does not have.
@@ -179,6 +184,9 @@ func Client(cfg *config.Config) (*jira.Client, error) {
 		return jira.NewServer(cfg.Site, cfg.Token), nil
 	}
 	if cfg.Site == "" || cfg.Email == "" || cfg.Token == "" {
+		if cfg.HasLinearCredential() && cfg.Site == "" {
+			return nil, errLinearNotJira
+		}
 		return nil, errNeedCredential
 	}
 	return Connected(cfg.Site, cfg.Email, cfg.Token), nil

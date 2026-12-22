@@ -3439,7 +3439,9 @@ func TestOriginClientLinearOnlyNeedsAtlassian(t *testing.T) {
 	if err == nil {
 		t.Fatal("origin.Client succeeded with no Atlassian site")
 	}
-	const want = "origin: site, email and token are required"
+	// It asked for a site, an email and a token until 2026-12-23, which a
+	// Linear workspace is not missing.
+	const want = "origin: this workspace is on Linear, and this needs Jira's REST API, which Linear does not have"
 	if err.Error() != want {
 		t.Fatalf("origin.Client error = %q, want %q", err.Error(), want)
 	}

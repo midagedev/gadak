@@ -125,6 +125,21 @@ func TestPageCreateLinearOnlyNamesMissingWiki(t *testing.T) {
 	}
 }
 
+// What only Jira's API can answer must say so, not ask for a Jira site.
+func TestJiraOnlyCommandsNameLinear(t *testing.T) {
+	linearOnlyHome(t)
+	for name, run := range map[string]func() error{
+		"api":     func() error { return cmdAPI([]string{"/rest/api/3/myself"}) },
+		"graphql": func() error { return cmdAPI([]string{"POST", "/graphql", "--write", "--data", "{}"}) },
+		"fields":  func() error { return cmdFields(nil) },
+	} {
+		_, err := capture(t, run)
+		if err == nil || !strings.Contains(err.Error(), "Linear") || strings.Contains(err.Error(), "token are required") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestCreateLinearOnlyRoutesToLinear(t *testing.T) {
 	linearOnlyHome(t)
 	var creates int
