@@ -9,7 +9,6 @@
 韓国語を含む表の罫線が途切れず、変換中の文字は黒い枠ではなく、その位置に下線付きで表示されます。
 macOSアプリでは、システムの入力ソースで打ったハングルがそのまま入ります。以前は各音節の最初の字母しか入りませんでした([GDK-2123], [GDK-2124])。
 macOSアプリで2.6MBのテキストを取り込む時間は、33msから26msになりました。
-新しいエンジンなので、プログラムの画面が崩れて見えるときは`gadak config set terminal.renderer xterm`で元に戻せます。次に開くターミナルからxterm.jsで描画します([GDK-2115])。スマートフォンのアプリは引き続きxterm.jsを使います。
 カーソル位置を問い合わせるプログラムを使ったあとでターミナルを閉じて開き直すと、プロンプトに`3;88R`のような文字が入力される問題も直しました([GDK-2121])。シェルの起動が遅いときも、クリックせずにそのまま入力できます([GDK-2122])。
 
 **大きなサイトの取り込み、表示、読み取りが軽くなりました。**
@@ -1995,7 +1994,6 @@ Jiraサイトでも同じ意味になる軸をキーにします。解決の判�
 [GDK-2090]: https://gadak.dev/backlog/#/?ks=GDK-2090
 [GDK-2091]: https://gadak.dev/backlog/#/?ks=GDK-2091
 [GDK-2110]: https://gadak.dev/backlog/#/?ks=GDK-2110
-[GDK-2115]: https://gadak.dev/backlog/#/?ks=GDK-2115
 [GDK-2121]: https://gadak.dev/backlog/#/?ks=GDK-2121
 [GDK-2122]: https://gadak.dev/backlog/#/?ks=GDK-2122
 [GDK-2123]: https://gadak.dev/backlog/#/?ks=GDK-2123

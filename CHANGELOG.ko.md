@@ -11,10 +11,8 @@ WebAssembly로 컴파일했습니다. 한글이 든 표의 테두리가 끊기�
 글자가 검은 상자가 아니라 제자리에 밑줄과 함께 보입니다. macOS 앱에서 두벌식으로
 친 한글이 온전히 들어갑니다. 전에는 음절의 첫 자모만 들어갔습니다([GDK-2123], [GDK-2124]).
 macOS 앱에서 2.6MB
-텍스트를 받아들이는 시간이 33ms에서 26ms가 됐습니다. 새 엔진이라서, 프로그램
-화면이 이상하게 보이면 `gadak config set terminal.renderer xterm`으로 되돌릴 수
-있습니다. 다음에 여는 터미널부터 xterm.js로 그립니다([GDK-2115]). 폰 앱은 그대로
-xterm.js를 씁니다. 커서 위치를 물어보는 프로그램을 쓴 뒤 터미널을 닫았다 다시
+텍스트를 받아들이는 시간이 33ms에서 26ms가 됐습니다.
+커서 위치를 물어보는 프로그램을 쓴 뒤 터미널을 닫았다 다시
 열면 프롬프트에 `3;88R` 같은 글자가 입력되던 문제도 고쳤습니다([GDK-2121]).
 셸이 늦게 떠도 클릭하지 않고 바로 입력할 수 있습니다([GDK-2122]).
 
@@ -1933,7 +1931,6 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-2090]: https://gadak.dev/backlog/#/?ks=GDK-2090
 [GDK-2091]: https://gadak.dev/backlog/#/?ks=GDK-2091
 [GDK-2110]: https://gadak.dev/backlog/#/?ks=GDK-2110
-[GDK-2115]: https://gadak.dev/backlog/#/?ks=GDK-2115
 [GDK-2121]: https://gadak.dev/backlog/#/?ks=GDK-2121
 [GDK-2122]: https://gadak.dev/backlog/#/?ks=GDK-2122
 [GDK-2123]: https://gadak.dev/backlog/#/?ks=GDK-2123

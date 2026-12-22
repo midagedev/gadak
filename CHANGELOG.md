@@ -4,21 +4,19 @@
 
 ## v0.25.0 — 2026-12-22
 
-**The terminal draws with an engine of its own.** The pane in the desktop app and
-in the browser is now drawn by [yeoul](https://github.com/midagedev/yeoul), a
-terminal engine written for gadak in Rust and compiled to WebAssembly with
-[Rattle](https://github.com/anthropics/rattle), in place of xterm.js. The borders
-of a table with Korean in it join up, and a syllable you are still composing sits
-underlined in its own cells instead of in a black box. In the macOS app, Korean
-typed with the system's input method arrives whole, where only the first letter
-of each syllable did ([GDK-2123], [GDK-2124]), and 2.6 MB
-of text is taken in in 26 ms instead of 33. The engine is new: if a program
-looks wrong in it, `gadak config set terminal.renderer xterm` brings xterm.js
-back from the next pane you open ([GDK-2115]). The phone app still uses xterm.js.
-Closing and reopening the pane also no longer types stray characters such as
-`3;88R` at the prompt, which happened after a program had asked the terminal for
-its cursor position ([GDK-2121]), and a pane whose shell was slow to start takes
-the keyboard without a click ([GDK-2122]).
+**The terminal draws with an engine of its own.** The pane in the desktop app
+and in the browser is now drawn by [yeoul](https://github.com/midagedev/yeoul),
+a terminal engine written for gadak in Rust and compiled to WebAssembly with
+[Rattle](https://github.com/anthropics/rattle), in place of xterm.js. The
+borders of a table with Korean in it join up, and a syllable you are still
+composing sits underlined in its own cells instead of in a black box. In the
+macOS app, Korean typed with the system's input method arrives whole, where only
+the first letter of each syllable did ([GDK-2123], [GDK-2124]), and 2.6 MB of
+text is taken in in 26 ms instead of 33. Closing and reopening the pane also no
+longer types stray characters such as `3;88R` at the prompt, which happened
+after a program had asked the terminal for its cursor position ([GDK-2121]), and
+a pane whose shell was slow to start takes the keyboard without a click
+([GDK-2122]).
 
 **A large site is lighter to fill, open and read.** The first sync of an
 empty cache no longer reads every issue key a second time when the origin's
@@ -2044,7 +2042,6 @@ priority sorting keyed on `priority_rank`.
 [GDK-2090]: https://gadak.dev/backlog/#/?ks=GDK-2090
 [GDK-2091]: https://gadak.dev/backlog/#/?ks=GDK-2091
 [GDK-2110]: https://gadak.dev/backlog/#/?ks=GDK-2110
-[GDK-2115]: https://gadak.dev/backlog/#/?ks=GDK-2115
 [GDK-2121]: https://gadak.dev/backlog/#/?ks=GDK-2121
 [GDK-2122]: https://gadak.dev/backlog/#/?ks=GDK-2122
 [GDK-2123]: https://gadak.dev/backlog/#/?ks=GDK-2123
