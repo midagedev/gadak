@@ -265,15 +265,26 @@ func keptSprints(ctx context.Context, db *store.DB, seen map[int64]bool, read ma
 
 // mayStillShow decides a sprint made on a board this pass did not ask: gone
 // when a board that used to list it answered without it, and otherwise there
-// when a board that failed to answer listed it last or has no record yet.
+// when a board that failed to answer listed it last. A failed board with no
+// record speaks only for a sprint nobody has a record of: right after a start,
+// not for as long as some board keeps failing.
 func mayStillShow(sprint int64, read map[int64]map[int64]bool, unread map[int64]bool, shown map[int64]map[int64]bool) bool {
-	for board := range read {
-		if shown[board][sprint] {
+	recorded, failedLast := false, false
+	for board, last := range shown {
+		if !last[sprint] {
+			continue
+		}
+		if read[board] != nil {
 			return false
 		}
+		recorded = true
+		failedLast = failedLast || unread[board]
+	}
+	if recorded {
+		return failedLast
 	}
 	for board, failed := range unread {
-		if last, known := shown[board]; failed && (!known || last[sprint]) {
+		if failed && shown[board] == nil {
 			return true
 		}
 	}

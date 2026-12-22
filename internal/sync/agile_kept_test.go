@@ -151,3 +151,14 @@ func TestSprintCueEndsRefusalsOnAReconcilePass(t *testing.T) {
 		t.Fatal("the refusal outlived an unknown sprint")
 	}
 }
+
+// A board that has never answered says nothing about what other boards showed.
+func TestAgileSwitchedOffBoardLosesItsSprintsWhileAnotherNeverAnswers(t *testing.T) {
+	s := newKeptSite(t, agileBoard(1, "b", "scrum", ""), agileBoard(3, "closed off", "scrum", ""))
+	m := s.loop()
+	s.answer[1], s.answer[3] = []string{ownSprint}, 403
+	s.want(m, "good", "own")
+	s.answer[1] = 400
+	s.want(m, "refused once", "own")
+	s.want(m, "refused twice", "")
+}
