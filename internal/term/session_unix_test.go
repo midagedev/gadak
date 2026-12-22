@@ -636,6 +636,54 @@ func TestReattachReplaysRing(t *testing.T) {
 	readUntil(t, second, "gadak-still-live", 10*time.Second)
 }
 
+// A query that a client was there for has its answer, so the replay leaves it
+// out (GDK-2121). One printed while nobody was attached still waits for it, and
+// the first client that comes is the one that gives it.
+func TestReplayAsksOnlyWhatNobodyAnswered(t *testing.T) {
+	m := testManager(t, Config{Grace: 20 * time.Second})
+	s := shellSession(t, m, Options{Env: []string{"PS1=", "PS2="}})
+	const seen, waiting = "\x1b[6n", "\x1b[5n"
+	attach := func() *Attachment {
+		t.Helper()
+		a, err := s.Attach()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	first := attach()
+	if _, err := s.Write([]byte("printf '\\033[6n'; echo one-$((1)); sleep 1; printf '\\033[5n'; echo two-$((2))\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := readUntil(t, first, "one-1", 10*time.Second); !strings.Contains(got, seen) {
+		t.Fatalf("live output %q has no query", got)
+	}
+	first.Detach()
+	deadline := time.Now().Add(10 * time.Second)
+	printed := func() string {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return string(s.ring.bytes())
+	}
+	for !strings.Contains(printed(), "two-2") {
+		if time.Now().After(deadline) {
+			t.Fatal("the second query never came")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	for i, want := range []bool{true, false} {
+		a := attach()
+		got := readUntil(t, a, "two-2", 10*time.Second)
+		if strings.Contains(got, seen) {
+			t.Errorf("attachment %d is asked again: %q", i+2, got)
+		}
+		if strings.Contains(got, waiting) != want {
+			t.Errorf("attachment %d: the waiting query is there = %v, want %v: %q", i+2, !want, want, got)
+		}
+		a.Detach()
+	}
+}
+
 // ⑦ The reconnect grace, both directions: an unattached session is reaped
 // when it elapses, and reattaching inside it cancels the reap. Grace is
 // injected (Config.Grace) so this costs milliseconds, not a minute — the

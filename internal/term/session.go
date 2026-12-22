@@ -132,6 +132,9 @@ type Session struct {
 	attached     map[*Attachment]struct{}
 	lastOutputAt time.Time
 	bytesOut     int64
+	// answeredTo is bytesOut after the last chunk that a client got: queries
+	// up to there have their answers (queries.go).
+	answeredTo   int64
 	dropped      int
 	backlogMax   int64
 	coalesced    int64
@@ -327,7 +330,8 @@ func (s *Session) Attach() (*Attachment, error) {
 		done: make(chan struct{}),
 		wake: make(chan struct{}, 1),
 	}
-	if replay := s.ring.bytes(); len(replay) > 0 {
+	ring := s.ring.bytes()
+	if replay := replayFor(ring, len(ring)-int(s.bytesOut-s.answeredTo)); len(replay) > 0 {
 		// Seeded while still under s.mu and before this attachment is
 		// registered: the replay cannot interleave with live bytes, and no
 		// reader exists yet to contend for a.pending. Replay bytes count
@@ -343,6 +347,7 @@ func (s *Session) Attach() (*Attachment, error) {
 		}
 	}
 	s.attached[a] = struct{}{}
+	s.answeredTo = s.bytesOut
 	// A person arriving is the answer to the question the bell asked.
 	s.attention = false
 	s.stopGraceLocked()
@@ -491,6 +496,9 @@ func (s *Session) emit(p []byte) {
 		}
 	}
 	empty := len(s.attached) == 0
+	if !empty {
+		s.answeredTo = s.bytesOut
+	}
 	s.mu.Unlock()
 	for _, a := range dropped {
 		a.finish(End{Kind: EndDropped, Reason: ReasonSlow})
