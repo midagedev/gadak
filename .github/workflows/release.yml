@@ -136,14 +136,29 @@ jobs:
       MCP_PUBLISHER_VERSION: v1.8.1
       MCP_PUBLISHER_SHA256: e45e520892460732a4bdf37255576415d4a53ec171f8b913faf15bb1aef7cb77
     steps:
+      # The registry keeps the hash of a version for good. When this version is
+      # already there (a tag that was moved), its .mcpb has to stay as it is.
+      - name: Is this version in the registry already?
+        id: registry
+        run: |
+          code="$(curl -s -o /dev/null -w '%{http_code}' --retry 3 "https://registry.modelcontextprotocol.io/v0/servers/io.github.midagedev%2Fgadak/versions/${GITHUB_REF_NAME#v}")"
+          case "$code" in
+            200) echo "${GITHUB_REF_NAME} is registered; its .mcpb stays"; echo "held=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "held=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "the registry answered $code" >&2; exit 1 ;;
+          esac
+
       - uses: actions/checkout@v4
+        if: steps.registry.outputs.held != 'true'
 
       - name: Set up Node
+        if: steps.registry.outputs.held != 'true'
         uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
 
       - name: Install jsonschema for the server.json schema check
+        if: steps.registry.outputs.held != 'true'
         # Optional: without it build.sh still runs the registry-constraint
         # check and prints that the full schema validation did not run.
         continue-on-error: true
@@ -153,9 +168,11 @@ jobs:
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
       - name: Build .mcpb and server.json
+        if: steps.registry.outputs.held != 'true'
         run: bash tools/mcpb/build.sh "${GITHUB_REF_NAME}" out
 
       - name: Keep server.json with the run
+        if: steps.registry.outputs.held != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: mcpb-server-json
@@ -163,12 +180,13 @@ jobs:
           if-no-files-found: error
 
       - name: Attach .mcpb to the release
+        if: steps.registry.outputs.held != 'true'
         run: gh release upload "${GITHUB_REF_NAME}" out/gadak-*.mcpb --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install mcp-publisher
-        if: vars.MCP_REGISTRY_PUBLISH == 'true'
+        if: steps.registry.outputs.held != 'true' && vars.MCP_REGISTRY_PUBLISH == 'true'
         run: |
           if [[ "$(uname -m)" != "arm64" ]]; then
             echo "pinned mcp-publisher asset is darwin_arm64; this runner is $(uname -m)" >&2
@@ -180,7 +198,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/mcp-publisher.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
 
       - name: Check the asset answers the registry's HEAD request
-        if: vars.MCP_REGISTRY_PUBLISH == 'true'
+        if: steps.registry.outputs.held != 'true' && vars.MCP_REGISTRY_PUBLISH == 'true'
         # The registry HEADs the identifier without following redirects and
         # accepts 200, or a 3xx that carries a Location.
         run: |
@@ -193,9 +211,9 @@ jobs:
           exit 1
 
       - name: Log in to the MCP Registry (GitHub OIDC)
-        if: vars.MCP_REGISTRY_PUBLISH == 'true'
+        if: steps.registry.outputs.held != 'true' && vars.MCP_REGISTRY_PUBLISH == 'true'
         run: '"$RUNNER_TEMP/mcp-publisher" login github-oidc'
 
       - name: Publish server.json
-        if: vars.MCP_REGISTRY_PUBLISH == 'true'
+        if: steps.registry.outputs.held != 'true' && vars.MCP_REGISTRY_PUBLISH == 'true'
         run: '"$RUNNER_TEMP/mcp-publisher" publish out/server.json'

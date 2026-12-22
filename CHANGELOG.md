@@ -12,7 +12,8 @@ borders of a table with Korean in it join up, and a syllable you are still
 composing sits underlined in its own cells instead of in a black box. In the
 macOS app, Korean typed with the system's input method arrives whole, where only
 the first letter of each syllable did ([GDK-2123], [GDK-2124]), and 2.6 MB of
-text is taken in in 26 ms instead of 33. Closing and reopening the pane also no
+text is taken in in 26 ms instead of 33. What Vim, tmux or Claude Code copies
+reaches the clipboard ([GDK-2126]). Closing and reopening the pane also no
 longer types stray characters such as `3;88R` at the prompt, which happened
 after a program had asked the terminal for its cursor position ([GDK-2121]), and
 a pane whose shell was slow to start takes the keyboard without a click
@@ -30,7 +31,7 @@ no longer scans the table for its status map: 25 ms instead of 120 on an
 80,000-issue cache. And the cache no longer keeps an issue's source payload or
 a page's body inside the row every list walks (schema 57), so a read that does
 not ask for them never touches them: on that 80,000-issue cache `gadak retro`
-takes 0.78 seconds instead of 1.09 and `gadak search --jql` 0.64 instead of
+takes 0.78 seconds instead of 1.09 and `gadak search --jql` 0.18 instead of
 0.93. The first run after upgrading reorganises the file once: 14 seconds for a
 740 MB cache. For a cache of 256 MB or more it says so, in the terminal, in a
 window on the desktop and on the page a browser is waiting for
@@ -2046,3 +2047,4 @@ priority sorting keyed on `priority_rank`.
 [GDK-2122]: https://gadak.dev/backlog/#/?ks=GDK-2122
 [GDK-2123]: https://gadak.dev/backlog/#/?ks=GDK-2123
 [GDK-2124]: https://gadak.dev/backlog/#/?ks=GDK-2124
+[GDK-2126]: https://gadak.dev/backlog/#/?ks=GDK-2126

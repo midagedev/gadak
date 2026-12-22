@@ -150,6 +150,8 @@ release:
     name: gadak
   draft: false
   prerelease: auto
+  # A tag that is moved to a later commit publishes over its own files.
+  replace_existing_artifacts: true
   name_template: "gadak {{.Tag}}"
   footer: |
     ## Install / upgrade
