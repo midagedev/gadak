@@ -3,7 +3,7 @@ import { test, expect, drainTerminalSessions, paintedText, readTerm, termGeometr
 /*
  * `terminal.renderer` decides what draws the pane, and GADAK_E2E_TERMINAL sets
  * it for the whole suite (e2e/serve.sh). The other terminal specs hold for each
- * renderer and don't say which one they had, so this one does: a canvas run
+ * renderer and don't say which one they had, so this one does: a yeoul run
  * that fell back to xterm.js would be green and prove nothing.
  */
 const wanted = process.env.GADAK_E2E_TERMINAL || 'xterm'
@@ -18,7 +18,7 @@ test(`the pane is drawn by ${wanted}`, async ({ page }) => {
   await page.keyboard.press('Control+Backquote')
   await expect(page.getByTestId('terminal-pane')).toHaveAttribute('data-attached', 'true', { timeout: 20_000 })
   const element = await page.locator(TERMINAL_SCREEN).evaluate((el) => el.className)
-  expect(element).toBe(wanted === 'canvas' ? 'rvt-screen' : 'xterm-screen')
+  expect(element).toBe(wanted === 'yeoul' ? 'rvt-screen' : 'xterm-screen')
 })
 
 test('Korean is composed at the cursor and sent once', async ({ page }) => {

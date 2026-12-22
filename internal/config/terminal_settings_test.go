@@ -254,18 +254,18 @@ func TestTerminalRenderer(t *testing.T) {
 	if got := leaf.Get(c); got != "xterm" {
 		t.Errorf("default = %v, want xterm", got)
 	}
-	if err := leaf.Set(c, json.RawMessage(`"canvas"`)); err != nil {
+	if err := leaf.Set(c, json.RawMessage(`"yeoul"`)); err != nil {
 		t.Fatal(err)
 	}
-	if got := leaf.Get(c); got != "canvas" {
-		t.Errorf("after set = %v, want canvas", got)
+	if got := leaf.Get(c); got != "yeoul" {
+		t.Errorf("after set = %v, want yeoul", got)
 	}
 	// A Settings PUT writes the display pair and keeps the rest.
 	if err := ApplyTerminalDisplay(c, 900, true); err != nil {
 		t.Fatal(err)
 	}
-	if got := leaf.Get(c); got != "canvas" {
-		t.Errorf("after a display write = %v, want canvas", got)
+	if got := leaf.Get(c); got != "yeoul" {
+		t.Errorf("after a display write = %v, want yeoul", got)
 	}
 	if err := ApplyTerminalDisplay(c, 0, false); err != nil {
 		t.Fatal(err)
@@ -281,7 +281,7 @@ func TestTerminalRenderer(t *testing.T) {
 		setting Setting
 		raw     string
 	}{{leaf, `"ghostty"`}, {block, `{"renderer":"ghostty"}`}} {
-		if err := s.setting.Set(c, json.RawMessage(s.raw)); err == nil || !strings.Contains(err.Error(), "canvas") {
+		if err := s.setting.Set(c, json.RawMessage(s.raw)); err == nil || !strings.Contains(err.Error(), "yeoul") {
 			t.Errorf("set %s = %s: %v, want an error that names the choices", s.setting.Path, s.raw, err)
 		}
 	}

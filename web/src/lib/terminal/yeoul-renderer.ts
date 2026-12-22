@@ -1,5 +1,5 @@
 /*
- * The canvas renderer: the view and the engine in ./canvas behind the same
+ * yeoul, our own terminal engine with its canvas view, from ./yeoul behind the same
  * interface as xterm.js. Chosen by `terminal.renderer` (renderer.ts); only
  * then is any of this downloaded.
  *
@@ -10,8 +10,8 @@
  * again when the row under a resting pointer changes (GDK-1172).
  */
 
-import { cellText, loadEngine, TerminalView, type EngineModule } from './canvas/view'
-import wasmUrl from './canvas/rattle-vt.wasm?url'
+import { cellText, loadEngine, TerminalView, type EngineModule } from './yeoul/view'
+import wasmUrl from './yeoul/yeoul.wasm?url'
 import { findIssueKeyMatches } from './issue-links'
 import { watchChromeVars } from './protocol'
 import {
@@ -35,7 +35,7 @@ function engineModule(): Promise<EngineModule> {
   return engine
 }
 
-export async function createCanvasRenderer(): Promise<BehaviorTerminalRenderer> {
+export async function createYeoulRenderer(): Promise<BehaviorTerminalRenderer> {
   const module = await engineModule()
   const encoder = new TextEncoder()
   let dataCb: ((bytes: Uint8Array) => void) | null = null
@@ -61,7 +61,7 @@ export async function createCanvasRenderer(): Promise<BehaviorTerminalRenderer> 
   exposeTerm(hook(view))
 
   return {
-    name: 'canvas',
+    name: 'yeoul',
     get cols() {
       return view.cols
     },
@@ -121,8 +121,8 @@ export async function createCanvasRenderer(): Promise<BehaviorTerminalRenderer> 
   }
 }
 
-type CanvasHook = TermHook & {
-  name: 'canvas'
+type YeoulHook = TermHook & {
+  name: 'yeoul'
   view: TerminalView
   write(data: string, done?: () => void): void
   /** What a cell of the frame that is on the screen has, '' behind a wide character. */
@@ -130,10 +130,10 @@ type CanvasHook = TermHook & {
 }
 
 /** The part of xterm's API that the specs read, from the view. */
-function hook(view: TerminalView): CanvasHook {
+function hook(view: TerminalView): YeoulHook {
   const rowAt = (y: number) => view.engine.read(y - view.info.history)
   return {
-    name: 'canvas',
+    name: 'yeoul',
     view,
     textAt(row, col) {
       const cells = view.engine.row(row)

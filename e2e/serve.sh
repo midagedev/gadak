@@ -184,7 +184,7 @@ if [ -n "$E2E_SHELL" ]; then
 fi
 
 # GADAK_E2E_TERMINAL picks what draws the pane (terminal.renderer): the
-# terminal specs hold for each renderer. `npm run test:e2e:canvas` sets it.
+# terminal specs hold for each renderer. `npm run test:e2e:yeoul` sets it.
 if [ -n "$E2E_TERMINAL" ]; then
   echo "[e2e] terminal.renderer = ${E2E_TERMINAL} (GADAK_E2E_TERMINAL)"
   CFG_PATH="$CFG" CFG_TERMINAL="$E2E_TERMINAL" node --input-type=module -e '

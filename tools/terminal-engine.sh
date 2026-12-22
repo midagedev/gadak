@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Takes the canvas terminal view and its engine from a checkout of the engine's
-# repository into web/src/lib/terminal/canvas.
+# Takes yeoul, the terminal engine and its view, from a checkout of the engine's
+# repository into web/src/lib/terminal/yeoul.
 #
 #   tools/terminal-engine.sh <checkout>            sources and a rebuilt module
 #   tools/terminal-engine.sh <checkout> <module>   sources and a module built there already
@@ -12,7 +12,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$(cd "${1:?usage: tools/terminal-engine.sh <checkout> [module.wasm]}" && pwd)"
-OUT="$ROOT/web/src/lib/terminal/canvas"
+OUT="$ROOT/web/src/lib/terminal/yeoul"
 
 if [ -n "$(git -C "$SRC" status --porcelain)" ]; then
   echo "terminal-engine.sh: $SRC has changes that no commit names; commit them first" >&2
@@ -22,14 +22,16 @@ COMMIT="$(git -C "$SRC" rev-parse HEAD)"
 
 mkdir -p "$OUT"
 if [ -n "${2:-}" ]; then
-  cp "$2" "$OUT/rattle-vt.wasm"
+  cp "$2" "$OUT/yeoul.wasm"
 else
-  bash "$SRC/web/tools/build-wasm.sh" "$OUT/rattle-vt.wasm"
+  bash "$SRC/web/tools/build-wasm.sh" "$OUT/yeoul.wasm"
 fi
+# Any compiler may have made the module, so its interface is what counts.
+node "$SRC/web/tools/check-abi.mjs" "$OUT/yeoul.wasm"
 rm -rf "$OUT/view"
 cp -R "$SRC/web/view/src" "$OUT/view"
 cat >"$OUT/SOURCE" <<EOF
-The files in view/ and rattle-vt.wasm are copies from the rattle-vt repository.
+The files in view/ and yeoul.wasm are copies from the repository of the yeoul engine.
 Do not edit them here: tools/terminal-engine.sh <checkout> writes them.
 
 commit: $COMMIT

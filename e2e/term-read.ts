@@ -110,7 +110,7 @@ export async function readTermLines(page: TermPageLike): Promise<string[]> {
 
 /*
  * What the pane's renderer put on the screen. Two draw it (`terminal.renderer`):
- * xterm.js with elements, and the canvas view with pixels. A spec asks here and
+ * xterm.js with elements, and yeoul with pixels on a canvas. A spec asks here and
  * does not know which one it has, so the same assertion holds for both.
  */
 
@@ -130,7 +130,7 @@ type DrawnHook = {
   rows: number
   // xterm.js: the cell size is on the render service, which is internal API.
   _core?: { _renderService?: { dimensions?: { css?: { cell?: { width?: number; height?: number } } } } }
-  // The canvas view.
+  // yeoul.
   view?: { cell: { width: number; height: number }; screen: HTMLCanvasElement }
   textAt?: (row: number, col: number) => string
 }

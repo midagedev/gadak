@@ -323,7 +323,7 @@ function servedSourceDigest(root: string, seed: string): string {
   let digest = git
   const shell = process.env.GADAK_E2E_SHELL
   if (shell) digest = `${digest} shell=${shell}`
-  // The same for GADAK_E2E_TERMINAL: a canvas run on a server that a plain run
+  // The same for GADAK_E2E_TERMINAL: a yeoul run on a server that a plain run
   // left would prove xterm.js a second time.
   const terminal = process.env.GADAK_E2E_TERMINAL
   if (terminal) digest = `${digest} terminal=${terminal}`

@@ -327,9 +327,9 @@ func validateTerminalWorkingDir(s string) (string, error) {
 	return s, nil
 }
 
-// TerminalRenderers are the values of terminal.renderer: xterm.js, and the
-// canvas view on our own engine (web/src/lib/terminal/canvas).
-var TerminalRenderers = []string{DefaultTerminalRenderer, "canvas"}
+// TerminalRenderers are the values of terminal.renderer: xterm.js, and yeoul,
+// our own engine with its canvas view (web/src/lib/terminal/yeoul).
+var TerminalRenderers = []string{DefaultTerminalRenderer, "yeoul"}
 
 // validateTerminalRenderer accepts "" (default) or one of TerminalRenderers.
 // The default is stored as "", so an untouched block stays absent.
@@ -743,7 +743,7 @@ func buildSettings() []Setting {
 			},
 		},
 		stringSetting("terminal.renderer", "terminal",
-			"what draws the terminal pane: xterm (default) or canvas (our own engine, "+
+			"what draws the terminal pane: xterm (default) or yeoul (our own engine, "+
 				"experimental); read when a pane opens",
 			func(c *Config) string { return cmp.Or(string(c.EffectiveTerminal().Renderer), DefaultTerminalRenderer) },
 			func(v string) (string, error) {

@@ -3,8 +3,8 @@
  *
  * xterm.js + fit addon, entered through dynamic import() so the library
  * stays out of the main bundle until a terminal is actually opened. It is
- * the default; `terminal.renderer` can name the canvas view on our own engine
- * instead (./canvas-renderer), which is experimental.
+ * the default; `terminal.renderer` can name yeoul, our own engine,
+ * instead (./yeoul-renderer), which is experimental.
  */
 
 /*
@@ -574,12 +574,12 @@ async function configuredRenderer(): Promise<string> {
 }
 
 export async function createRenderer(): Promise<BehaviorTerminalRenderer> {
-  if ((await configuredRenderer()) === 'canvas') {
-    const { createCanvasRenderer } = await import('./canvas-renderer')
+  if ((await configuredRenderer()) === 'yeoul') {
+    const { createYeoulRenderer } = await import('./yeoul-renderer')
     try {
-      return await createCanvasRenderer()
+      return await createYeoulRenderer()
     } catch (err) {
-      console.error('gadak: the canvas terminal did not load, using xterm.js', err)
+      console.error('gadak: the yeoul terminal did not load, using xterm.js', err)
     }
   }
   return createXtermRenderer()

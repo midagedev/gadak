@@ -542,8 +542,8 @@ session. A missing `workingDir` falls back to the default with one log line
 naming the path.
 
 `renderer` picks what draws the pane: `xterm` (the default, xterm.js) or
-`canvas`, a view on gadak's own terminal engine that is still experimental.
-`gadak config set terminal.renderer canvas` applies from the next time a pane
+`yeoul`, gadak's own terminal engine, which is still experimental.
+`gadak config set terminal.renderer yeoul` applies from the next time a pane
 opens. `GET settings/` carries it when it is not the default; `PUT settings/`
 leaves it as stored.
 
