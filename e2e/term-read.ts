@@ -116,13 +116,13 @@ export async function readTermLines(page: TermPageLike): Promise<string[]> {
 
 /** The painted grid, columns by rows cells and nothing around them. */
 export const TERMINAL_SCREEN =
-  '[data-testid="terminal-pane"] :is(.xterm-screen, .rvt-screen)'
+  '[data-testid="terminal-pane"] :is(.xterm-screen, .yeoul-screen)'
 
 /** The renderer's root, which has the element that takes the keys. */
-export const TERMINAL_ROOT = ':is(.xterm, .rvt)'
+export const TERMINAL_ROOT = ':is(.xterm, .yeoul)'
 
 /** The element whose ground shows wherever the grid doesn't reach. */
-export const TERMINAL_GROUND = ':is(.xterm-viewport, .rvt)'
+export const TERMINAL_GROUND = ':is(.xterm-viewport, .yeoul)'
 
 type DrawnHook = {
   name?: string
@@ -149,7 +149,7 @@ export async function termGeometry(page: TermPageLike): Promise<TermGeometry> {
   return page.evaluate(() => {
     const t = (window as unknown as { __gadakTerm?: DrawnHook }).__gadakTerm
     const cell = t?.view?.cell ?? t?._core?._renderService?.dimensions?.css?.cell
-    const screen = document.querySelector('.xterm-screen, .rvt-screen')
+    const screen = document.querySelector('.xterm-screen, .yeoul-screen')
     return {
       cols: t?.cols ?? 0,
       rows: t?.rows ?? 0,

@@ -18,7 +18,7 @@ test(`the pane is drawn by ${wanted}`, async ({ page }) => {
   await page.keyboard.press('Control+Backquote')
   await expect(page.getByTestId('terminal-pane')).toHaveAttribute('data-attached', 'true', { timeout: 20_000 })
   const element = await page.locator(TERMINAL_SCREEN).evaluate((el) => el.className)
-  expect(element).toBe(wanted === 'yeoul' ? 'rvt-screen' : 'xterm-screen')
+  expect(element).toBe(wanted === 'yeoul' ? 'yeoul-screen' : 'xterm-screen')
 })
 
 test('Korean is composed at the cursor and sent once', async ({ page }) => {

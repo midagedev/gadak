@@ -48,7 +48,7 @@ const DEFAULTS: Settings = {
   optionIsMeta: false,
   wheelRows: 3,
   screenReader: false,
-  hostName: 'rattle-vt',
+  hostName: 'yeoul',
   label: 'Terminal',
 }
 
@@ -180,15 +180,15 @@ export class TerminalView {
     this.#mac = /Mac|iP(hone|ad|od)/.test(navigator.platform)
 
     const root = (this.element = document.createElement('div'))
-    root.className = 'rvt'
+    root.className = 'yeoul'
     root.style.cssText = 'position:relative;overflow:hidden;width:100%;height:100%;box-sizing:border-box;cursor:text;user-select:none;-webkit-user-select:none;touch-action:pinch-zoom'
     const canvas = (this.#canvas = document.createElement('canvas'))
-    canvas.className = 'rvt-screen'
+    canvas.className = 'yeoul-screen'
     canvas.setAttribute('aria-hidden', 'true')
     canvas.style.cssText = 'display:block'
     this.#context = canvas.getContext('2d', { alpha: false })!
     const field = (this.#field = document.createElement('textarea'))
-    field.className = 'rvt-input'
+    field.className = 'yeoul-input'
     for (const [name, value] of Object.entries({
       'aria-label': this.settings.label,
       'aria-multiline': 'false',
@@ -204,8 +204,8 @@ export class TerminalView {
     // doesn't compose in a field of one pixel. It isn't seen, and the pointer goes through it.
     field.style.cssText = 'position:absolute;margin:0;padding:0;border:0;outline:0;resize:none;overflow:hidden;opacity:0;pointer-events:none;white-space:pre;background:transparent;z-index:1'
     const thumb = (this.#thumb = document.createElement('div'))
-    thumb.className = 'rvt-thumb'
-    thumb.style.cssText = 'position:absolute;right:2px;width:6px;border-radius:3px;opacity:0;transition:opacity .2s;z-index:2;cursor:default'
+    thumb.className = 'yeoul-thumb'
+    thumb.style.cssText = 'position:absolute;top:0;right:2px;width:6px;border-radius:3px;opacity:0;transition:opacity .2s;z-index:2;cursor:default'
     root.append(canvas, field, thumb)
 
     this.#ratio = devicePixelRatio || 1
@@ -342,9 +342,12 @@ export class TerminalView {
   }
 
   fit(): void {
+    this.#place = null
     this.#checkRatio()
     const size = this.proposal()
     if (size) this.resize(size.cols, size.rows)
+    // The element can have changed without another number of cells.
+    this.#schedule()
   }
 
   focus(): void {
@@ -408,12 +411,12 @@ export class TerminalView {
     const hidden = 'position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden;opacity:0;pointer-events:none;white-space:pre;z-index:-1'
     const rows = document.createElement('div')
     rows.setAttribute('role', 'list')
-    rows.className = 'rvt-rows'
+    rows.className = 'yeoul-rows'
     rows.style.cssText = hidden
     const live = document.createElement('div')
     live.setAttribute('role', 'log')
     live.setAttribute('aria-live', 'polite')
-    live.className = 'rvt-live'
+    live.className = 'yeoul-live'
     live.style.cssText = hidden
     this.element.append(rows, live)
     this.#reader = { rows, live, told: this.#numberOf(this.#info.cursor.row), timer: undefined }
@@ -429,7 +432,7 @@ export class TerminalView {
   #remeasure(): void {
     this.#painter.metrics = this.#measure()
     this.#resizeCanvas()
-    this.#insist = true
+    // The same frame in another size. It isn't a reason to show what a program has only half drawn.
     this.#paint()
   }
 
@@ -450,6 +453,7 @@ export class TerminalView {
     this.#canvas.style.width = `${width / this.#ratio}px`
     this.#canvas.style.height = `${height / this.#ratio}px`
     this.#painter.forget()
+    this.#place = null
     this.#allStale = true
   }
 
@@ -569,23 +573,39 @@ export class TerminalView {
     this.#blinkOn = true
   }
 
-  /** Where the text starts in the element. */
-  #origin(): { x: number; y: number } {
-    return { x: this.#canvas.offsetLeft, y: this.#canvas.offsetTop }
+  /**
+   * Where the text starts in the element, and the element's height. Reading them makes the browser lay the page out, so
+   * they are kept until `fit` or a new cell size: a frame that reads them after it moved something pays for a layout.
+   */
+  #place: { x: number; y: number; height: number } | null = null
+
+  #placed(): { x: number; y: number; height: number } {
+    if (this.#place) return this.#place
+    const place = { x: this.#canvas.offsetLeft, y: this.#canvas.offsetTop, height: this.element.clientHeight }
+    // Not before the element is laid out.
+    if (place.height > 0) this.#place = place
+    return place
   }
+
+  /** What the field's style was made from, as it is only written if it changes. */
+  #fieldKey = ''
 
   #placeField(): void {
     const { cursor } = this.#info.frame
     const { width, height } = this.cell
-    const { x, y } = this.#origin()
+    const { x, y } = this.#placed()
     const row = Math.min(Math.max(cursor.row, 0), this.#info.rows - 1)
     const left = Math.min(cursor.col, this.#info.cols - 2) * width
+    const { fontSize, fontFamily } = this.settings
+    const key = [x, y, row, left, width, height, this.#info.cols, fontSize, fontFamily].join(' ')
+    if (key === this.#fieldKey) return
+    this.#fieldKey = key
     Object.assign(this.#field.style, {
       left: `${x + left}px`,
       top: `${y + row * height}px`,
       width: `${Math.max(2 * width, this.#info.cols * width - left)}px`,
       height: `${height}px`,
-      font: `${this.settings.fontSize}px ${this.settings.fontFamily}`,
+      font: `${fontSize}px ${fontFamily}`,
       lineHeight: `${height}px`,
     })
   }
@@ -709,18 +729,26 @@ export class TerminalView {
     }, 900)
   }
 
+  #thumbKey = ''
+  #thumbTop = 0
+
   #placeThumb(): void {
     const { history, rows, frame } = this.#info
+    const key = `${history} ${rows} ${frame.offset} ${frame.alternate} ${this.#placed().height} ${this.#painter.palette[256]}`
+    if (key === this.#thumbKey) return
+    this.#thumbKey = key
     const style = this.#thumb.style
     if (history === 0 || frame.alternate) {
       style.display = 'none'
       return
     }
-    const room = this.element.clientHeight - 4
+    const room = this.#placed().height - 4
     const height = Math.max(24, (room * rows) / (history + rows))
     style.display = ''
     style.height = `${height}px`
-    style.top = `${2 + ((room - height) * (history - frame.offset)) / history}px`
+    this.#thumbTop = 2 + ((room - height) * (history - frame.offset)) / history
+    // Not `top`, which would need a layout for each frame of scrolling.
+    style.transform = `translateY(${this.#thumbTop}px)`
     style.backgroundColor = css(this.#painter.palette[256]!)
   }
 
@@ -999,7 +1027,7 @@ export class TerminalView {
     add(this.#thumb, 'pointerdown', (event: PointerEvent) => {
       event.preventDefault()
       event.stopPropagation()
-      grip = event.clientY - this.#thumb.offsetTop
+      grip = event.clientY - this.#thumbTop
       this.#thumb.setPointerCapture(event.pointerId)
     })
     add(this.#thumb, 'mousedown', (event: MouseEvent) => {
@@ -1193,6 +1221,8 @@ export class TerminalView {
     this.#field.style.pointerEvents = 'none'
     this.#field.value = ''
     this.#input.clear()
+    // The menu had it elsewhere.
+    this.#fieldKey = ''
     this.#placeField()
   }
 

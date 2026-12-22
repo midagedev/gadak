@@ -1,4 +1,5 @@
-// The terminal inside WebAssembly. `web/binding/src/abi.rs` describes the other side.
+// The terminal inside WebAssembly. `web/binding/ABI.md` has the whole interface, and any module that keeps to it will do.
+// It needs no shared memory, no threads and no cross-origin isolation.
 
 /** Most bytes that the module takes at once. */
 const INPUT = 65536
@@ -31,27 +32,27 @@ export const ANY_UNDERLINE = 8 | 128 | 256 | 512 | 1024
 type Exports = {
   memory: WebAssembly.Memory
 } & Record<
-  | 'rvt_new'
-  | 'rvt_input'
-  | 'rvt_feed'
-  | 'rvt_set_name'
-  | 'rvt_set_colors'
-  | 'rvt_set_scrollback'
-  | 'rvt_resize'
-  | 'rvt_reset'
-  | 'rvt_scroll_to'
-  | 'rvt_look'
-  | 'rvt_drawn'
-  | 'rvt_info'
-  | 'rvt_first_row'
-  | 'rvt_palette'
-  | 'rvt_row'
-  | 'rvt_read'
-  | 'rvt_copy'
-  | 'rvt_link'
-  | 'rvt_take_title'
-  | 'rvt_take_replies'
-  | 'rvt_text',
+  | 'yeoul_new'
+  | 'yeoul_input'
+  | 'yeoul_feed'
+  | 'yeoul_set_name'
+  | 'yeoul_set_colors'
+  | 'yeoul_set_scrollback'
+  | 'yeoul_resize'
+  | 'yeoul_reset'
+  | 'yeoul_scroll_to'
+  | 'yeoul_look'
+  | 'yeoul_drawn'
+  | 'yeoul_info'
+  | 'yeoul_first_row'
+  | 'yeoul_palette'
+  | 'yeoul_row'
+  | 'yeoul_read'
+  | 'yeoul_copy'
+  | 'yeoul_link'
+  | 'yeoul_take_title'
+  | 'yeoul_take_replies'
+  | 'yeoul_text',
   (...args: number[]) => number
 >
 
@@ -150,9 +151,17 @@ export class Engine {
   #words: Uint32Array
 
   constructor(module: EngineModule, cols: number, rows: number, scrollback: number) {
-    this.#wasm = new WebAssembly.Instance(module, {}).exports as Exports
-    this.#handle = this.#wasm.rvt_new(cols, rows, scrollback)
-    this.#input = this.#wasm.rvt_input(this.#handle)
+    // A module may report a panic before it stops; one that doesn't import this just stops. Either way the caller gets a
+    // `RuntimeError`.
+    let memory: WebAssembly.Memory | undefined
+    const panic = (at: number, length: number) => {
+      const text = memory ? decoder.decode(new Uint8Array(memory.buffer, at >>> 0, length >>> 0)) : ''
+      throw new WebAssembly.RuntimeError(`the terminal engine: ${text}`)
+    }
+    this.#wasm = new WebAssembly.Instance(module, { yeoul: { panic } }).exports as Exports
+    memory = this.#wasm.memory
+    this.#handle = this.#wasm.yeoul_new(cols, rows, scrollback)
+    this.#input = this.#wasm.yeoul_input(this.#handle) >>> 0
     this.#bytes = new Uint8Array(this.#wasm.memory.buffer)
     this.#words = new Uint32Array(this.#wasm.memory.buffer)
   }
@@ -177,7 +186,7 @@ export class Engine {
 
   #text(length: number): string {
     if (length <= 0) return ''
-    const at = this.#wasm.rvt_text(this.#handle)
+    const at = this.#wasm.yeoul_text(this.#handle) >>> 0
     this.#refresh()
     return decoder.decode(this.#bytes.subarray(at, at + length))
   }
@@ -187,8 +196,8 @@ export class Engine {
     for (let at = 0; at < bytes.length; at += INPUT) {
       const part = bytes.subarray(at, at + INPUT)
       this.#fill(part)
-      this.#wasm.rvt_feed(this.#handle, part.length)
-      const answers = this.#text(this.#wasm.rvt_take_replies(this.#handle))
+      this.#wasm.yeoul_feed(this.#handle, part.length)
+      const answers = this.#text(this.#wasm.yeoul_take_replies(this.#handle))
       if (answers) reply(answers)
     }
   }
@@ -196,42 +205,42 @@ export class Engine {
   setName(name: string): void {
     const bytes = encoder.encode(name).subarray(0, 256)
     this.#fill(bytes)
-    this.#wasm.rvt_set_name(this.#handle, bytes.length)
+    this.#wasm.yeoul_set_name(this.#handle, bytes.length)
   }
 
   /** 16 colours of the palette, then foreground, background and cursor, as 0xRRGGBB. */
   setColors(colors: number[]): void {
     this.#fill(Uint8Array.from(colors.flatMap((rgb) => [rgb >> 16, (rgb >> 8) & 255, rgb & 255])))
-    this.#wasm.rvt_set_colors(this.#handle)
+    this.#wasm.yeoul_set_colors(this.#handle)
   }
 
   setScrollback(rows: number): void {
-    this.#wasm.rvt_set_scrollback(this.#handle, rows)
+    this.#wasm.yeoul_set_scrollback(this.#handle, rows)
   }
 
   resize(cols: number, rows: number): void {
-    this.#wasm.rvt_resize(this.#handle, cols, rows)
+    this.#wasm.yeoul_resize(this.#handle, cols, rows)
   }
 
   reset(): void {
-    this.#wasm.rvt_reset(this.#handle)
+    this.#wasm.yeoul_reset(this.#handle)
   }
 
   scrollTo(offset: number): void {
-    this.#wasm.rvt_scroll_to(this.#handle, Math.max(0, offset))
+    this.#wasm.yeoul_scroll_to(this.#handle, Math.max(0, offset))
   }
 
   /** Takes a new frame. False if a program is in the middle of drawing one, unless the caller insists. */
   look(insist: boolean): boolean {
-    return this.#wasm.rvt_look(this.#handle, insist ? 1 : 0) !== 0
+    return this.#wasm.yeoul_look(this.#handle, insist ? 1 : 0) !== 0
   }
 
   drawn(): void {
-    this.#wasm.rvt_drawn(this.#handle)
+    this.#wasm.yeoul_drawn(this.#handle)
   }
 
   info(): Info {
-    const at = this.#wasm.rvt_info(this.#handle) >>> 2
+    const at = this.#wasm.yeoul_info(this.#handle) >>> 2
     this.#refresh()
     const n = this.#words.subarray(at, at + 16)
     return {
@@ -259,12 +268,13 @@ export class Engine {
 
   /** The number of the oldest row that is kept. A row keeps its number until the width changes. */
   firstRow(): number {
-    return this.#wasm.rvt_first_row(this.#handle)
+    const part = (high: number) => this.#wasm.yeoul_first_row(this.#handle, high) >>> 0
+    return part(1) * 2 ** 32 + part(0)
   }
 
   /** 256 colours, then foreground, background and cursor. */
   palette(): Uint32Array {
-    const at = this.#wasm.rvt_palette(this.#handle) >>> 2
+    const at = this.#wasm.yeoul_palette(this.#handle) >>> 2
     this.#refresh()
     return this.#words.slice(at, at + 259)
   }
@@ -288,26 +298,26 @@ export class Engine {
 
   /** A row of the frame. */
   row(at: number): RowData | null {
-    return this.#row(this.#wasm.rvt_row(this.#handle, at))
+    return this.#row(this.#wasm.yeoul_row(this.#handle, at))
   }
 
   /** A row as it is now: `0..rows` are the screen, -1 is the newest one in the scrollback. */
   read(line: number): RowData | null {
-    return this.#row(this.#wasm.rvt_read(this.#handle, line))
+    return this.#row(this.#wasm.yeoul_read(this.#handle, line))
   }
 
   copy(from: [number, number], to: [number, number], block: boolean): string {
-    return this.#text(this.#wasm.rvt_copy(this.#handle, ...from, ...to, block ? 1 : 0))
+    return this.#text(this.#wasm.yeoul_copy(this.#handle, ...from, ...to, block ? 1 : 0))
   }
 
   /** The target of the hyperlink at a cell, or ''. */
   link(line: number, col: number): string {
-    return this.#text(this.#wasm.rvt_link(this.#handle, line, col))
+    return this.#text(this.#wasm.yeoul_link(this.#handle, line, col))
   }
 
   /** The title, if there is a new one since the last call. */
   takeTitle(): string | null {
-    const length = this.#wasm.rvt_take_title(this.#handle)
+    const length = this.#wasm.yeoul_take_title(this.#handle)
     return length < 0 ? null : this.#text(length)
   }
 }

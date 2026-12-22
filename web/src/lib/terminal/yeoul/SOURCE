@@ -1,4 +1,4 @@
 The files in view/ and yeoul.wasm are copies from the repository of the yeoul engine.
 Do not edit them here: tools/terminal-engine.sh <checkout> writes them.
 
-commit: 30bc4bc3414a0175ef548a6870341059708cb041
+commit: 8e37607cf45554af1a189eff42c5a42b08610bd4
