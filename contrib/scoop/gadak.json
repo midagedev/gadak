@@ -8,11 +8,11 @@
     "architecture": {
         "64bit": {
             "url": "https://github.com/midagedev/gadak/releases/download/v0.25.0/gadak_0.25.0_windows_amd64.zip",
-            "hash": "7b4540af0746b9e9bc02b03d4472f2e578bb8a31eab22b224f054708802df947"
+            "hash": "5960e35de724b9aa640c9713608e8fc5d321c716541c2a59db295e9650b600a3"
         },
         "arm64": {
             "url": "https://github.com/midagedev/gadak/releases/download/v0.25.0/gadak_0.25.0_windows_arm64.zip",
-            "hash": "766e90589498e934d43822264fd83186cf1e070fb695719974975ac437d358a6"
+            "hash": "7d76d368a1a27d2deb4984155ee9bd87ccac23440ab7ab467880f549c773ea26"
         }
     },
     "bin": "gadak.exe",
