@@ -23,6 +23,14 @@ for the rules that override preference, [`AGENTS.md`](../AGENTS.md) for
 the working rules (they apply to humans too), and
 [`SECURITY.md`](../SECURITY.md) for what must be reported privately.
 
+## Contributions made with agents are welcome
+
+Use a coding agent for the code, the issue or the pull request, as much as you
+like. Much of gadak is written that way. Point it at
+[`AGENTS.md`](../AGENTS.md) first. The bar is the same as for any other
+change: it does what the description says, and the checks in "Before Sending
+Changes" were really run.
+
 ## Development Setup
 
 Requirements: Go 1.25+, Node.js 20+.
