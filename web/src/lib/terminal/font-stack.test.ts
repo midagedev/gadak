@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest'
  * 2026-08-28 — GDK-1043 recurrence gate. A Linux CI cannot assert font
  * pixels — fontconfig resolves the same families differently — but it can
  * hold the ORDER that makes box glyphs join on macOS WebKit: Menlo first
- * (its ink overshoots the cell xterm derives; SF Mono undershoots it), and
+ * (its ink overshoots the cell; SF Mono undershoots it), and
  * the Hangul gothics before the bare generic so a sans-class fallback can
  * never reach the box glyphs (measured vgaps=150, cell 12.03 when it does).
  * Pinned as text against app.css, which is the single owner of the stack.

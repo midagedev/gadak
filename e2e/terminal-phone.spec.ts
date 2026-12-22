@@ -25,7 +25,7 @@ async function bootPhone(page: Page): Promise<void> {
   await expect(page.getByTestId('issue-layout')).toBeVisible({ timeout: 30_000 })
 }
 
-/** Whether the pane's xterm helper textarea is the focused element. */
+/** Whether the pane's terminal's textarea is the focused element. */
 const paneHoldsFocus = (page: Page): Promise<boolean> =>
   page.evaluate(() => {
     const ta = document.querySelector('[data-testid="terminal-pane"] textarea')

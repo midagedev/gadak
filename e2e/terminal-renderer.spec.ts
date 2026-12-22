@@ -1,24 +1,24 @@
-import { test, expect, drainTerminalSessions, paintedText, readTerm, termGeometry, TERMINAL_ROOT, TERMINAL_SCREEN } from './helpers'
-
-/*
- * `terminal.renderer` decides what draws the pane, and GADAK_E2E_TERMINAL sets
- * it for the whole suite (e2e/serve.sh). The other terminal specs hold for each
- * renderer and don't say which one they had, so this one does: a yeoul run
- * that fell back to xterm.js would be green and prove nothing.
- */
-const wanted = process.env.GADAK_E2E_TERMINAL || 'yeoul'
+import { test, expect, drainTerminalSessions, paintedText, readTerm, termGeometry, TERMINAL_ROOT } from './helpers'
 
 test.afterEach(async ({ page }) => {
   await drainTerminalSessions(page)
 })
 
-test(`the pane is drawn by ${wanted}`, async ({ page }) => {
+// Nothing else can draw the pane, so an engine that did not load has to be said,
+// and has to have another try.
+test('an engine that does not load is said, and tried again', async ({ page }) => {
+  await page.route('**/*.wasm', (route) => route.abort())
   await page.goto('/')
   await expect(page.getByTestId('issue-layout')).toBeVisible({ timeout: 30_000 })
   await page.keyboard.press('Control+Backquote')
+  const status = page.getByTestId('terminal-status')
+  await expect(status).toBeVisible({ timeout: 20_000 })
+  await expect(status).toHaveRole('button')
+  await page.unroute('**/*.wasm')
+  await status.click()
   await expect(page.getByTestId('terminal-pane')).toHaveAttribute('data-attached', 'true', { timeout: 20_000 })
-  const element = await page.locator(TERMINAL_SCREEN).evaluate((el) => el.className)
-  expect(element).toBe(wanted === 'yeoul' ? 'yeoul-screen' : 'xterm-screen')
+  await expect.poll(async () => (await readTerm(page)).trim()).not.toBe('')
+  await expect(status).toHaveCount(0)
 })
 
 // The pane hides its terminal behind "connecting" when that takes long, and a
@@ -49,8 +49,7 @@ test('Korean is composed at the cursor and sent once', async ({ page }) => {
   await page.keyboard.type("printf '<%s>\\n' ")
   for (const text of ['ㅎ', '하', '한']) await compose(text)
   await cdp.send('Input.insertText', { text: '한' })
-  // Nobody types the next syllable within the same millisecond, and xterm.js
-  // now and then loses it if the driver does.
+  // Nobody types the next syllable within the same millisecond.
   await expect.poll(() => readTerm(page)).toContain(`' 한`)
   for (const text of ['ㄱ', '그', '글']) await compose(text)
   await cdp.send('Input.insertText', { text: '글' })
@@ -64,7 +63,6 @@ test('Korean is composed at the cursor and sent once', async ({ page }) => {
 
 // vim, tmux and Claude Code copy with OSC 52 (GDK-2126).
 test('a program copies, only into the clipboard of the pane in use and only once', async ({ page, context }) => {
-  test.skip(wanted !== 'yeoul', 'xterm.js ignores it')
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/')
   await expect(page.getByTestId('issue-layout')).toBeVisible({ timeout: 30_000 })

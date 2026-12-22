@@ -6,9 +6,9 @@
  *   - attaches a SECOND WebSocket to the pane's own PTY session and counts
  *     the output bytes the browser receives (the serve broadcasts to every
  *     attachment),
- *   - reads the xterm buffer through the pane's __gadakTerm hook,
+ *   - reads the terminal's buffer through the pane's __gadakTerm hook,
  *   - collects page errors (the GDK-1045 parser death surfaced as
- *     `ReferenceError: i is not defined` inside xterm's requestMode).
+ *     `ReferenceError: i is not defined`).
  *
  * Verdict:
  *   RENDER  bytes arrived AND the buffer changed — the pane path is alive
@@ -51,7 +51,7 @@ const MARKER = 'STALL-MARK:42'
 const usage = () => {
   console.log(`usage: node tools/term-stall-probe.mjs [command...]
 
-Separates "output bytes arrived in the browser" from "the xterm buffer
+Separates "output bytes arrived in the browser" from "the terminal's buffer
 changed" for the terminal pane — the one-command answer to a TUI that shows
 nothing in the pane. Runs the command (default: the GDK-1045 DECRQM
 reproducer) in a fresh pane against a cold \`gadak serve\` on :${PORT}
@@ -183,7 +183,7 @@ async function main() {
 
     // Second attachment to the same PTY: everything the shell writes is
     // broadcast here too, so rx counts exactly the bytes the browser COULD
-    // render — independent of whether the pane's xterm actually does.
+    // render — independent of whether the pane actually does.
     const list = await (await fetch(`${BASE}/api/v1/terminal/sessions/`)).json()
     const sid = list.sessions?.[0]?.id
     // Throw, never die(), inside the try: process.exit would skip the

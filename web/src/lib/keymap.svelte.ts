@@ -60,7 +60,7 @@ export function isEditableTarget(el: EventTarget | null): boolean {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) {
     return true
   }
-  // Terminal host (xterm canvas / helper textarea) — GDK-864. closest is
+  // Terminal host (canvas / its textarea) — GDK-864. closest is
   // the duck-typed keymap tests keep running in node.
   return fromTerminalHost(el)
 }
@@ -231,7 +231,7 @@ function dispatchKeyCommand(e: KeyboardEvent, cmd: KeyCommand, host: GlobalKeyHo
      * GDK-1250: walk the session roster. The sessions singleton lives in a
      * runes module, and this file's unit tests run in the plugin-less vitest
      * project (vitest.config.ts keeps it that way on purpose), so it is
-     * reached the way renderer.ts reaches xterm — dynamically, on first
+     * reached the way renderer.ts reaches the engine — dynamically, on first
      * use. App.svelte imports the pane statically, so the module is loaded
      * long before any terminal opens; this resolve is a cache hit.
      */

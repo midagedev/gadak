@@ -109,7 +109,7 @@ iterates `system`, `light`, `dark`, `ink`, `ember`
 ### `appearance.terminal`
 
 The terminal dock's own appearance (GDK-1357): `dark` (the default, stored
-as the zero value) paints the dark palette under every app theme — xterm's
+as the zero value) paints the dark palette under every app theme — the usual
 ANSI palette is a dark-ground palette, and on paper 9 of its 16 colours fall
 under 3.0:1 — while `follow` hands the dock the app's palette. Settings →
 Terminal, or `gadak config set appearance.terminal follow`. Anything else is
@@ -403,7 +403,7 @@ above).
 **The fonts axis (GDK-896 R4) — `mono-terminal`, the terminal pane
 stack.** `ui.tokens.fonts` carries font stacks where the other axes carry
 lengths. One token today: `mono-terminal`, the CSS variable
-`--font-mono-terminal` the xterm renderer reads when a terminal opens:
+`--font-mono-terminal` the terminal reads when a terminal opens:
 
 ```console
 $ gadak config set ui.tokens.fonts.mono-terminal "'JetBrains Mono', Menlo, monospace"
@@ -500,7 +500,7 @@ is nothing to say, and a client-supplied value is ignored.
 | `actor` | object or absent | absent = no acting identity; `kind` is `agent` (the default) or `person` — a person block may omit `slug` and derives it from `name` (`person:<dashed-name>`, never longer than 128 bytes); env `GADAK_ACTOR` (`slug\|display name`) overrides, and Claude Code sessions are auto-detected when both are unset (both always agent) | `gadak me set "Your Name"` (person) / web or phone Settings → the person's name field, shown on a built-in origin only (Settings PUT takes just the two person verbs: `{"name", "kind": "person"}` sets, `{}` clears; any other shape is left as stored) / `gadak config set actor 'slug\|display name'` (agent) / `config.json` (never team-exported) | Next origin session; writes to the built-in tracker (local or paired) carry `X-Issuetap-Actor` (plus `X-Issuetap-Actor-Type: person` for a person block) and attribute to that account. Never sent to Jira or Linear |
 | `locale` | string | _(empty)_ = English; `en` \| `ko` \| `ja` \| `de` | `gadak config set locale ko` / `config.json` (not on Settings UI or Settings PUT) | Built-in tracker only: the origin's display-name language — status / issue-type / priority / field names and agent aliases all follow it. Changing it rebuilds the mirror on the next sync (display names are cached). A Jira workspace ignores it: its language is the Atlassian account's |
 | `confluence.spaces` | string[] | `[]` = every team space (global, collaboration, knowledge_base); personal spaces only if named (`internal/config/config.go`) | Settings → Sources / `gadak config set confluence.spaces` (or `wiki.spaces`) | Next wiki pass |
-| `terminal` | `{shell, workingDir, scrollback, cursorBlink, renderer}` | absent = all defaults (see below) | `scrollback`/`cursorBlink`: Settings → Terminal or `gadak config set terminal.<leaf>`; `renderer`: `gadak config set terminal.renderer`; `shell`/`workingDir`: `gadak config set terminal.<leaf>` **only** (never on Settings PUT — GDK-1069, see below; never team-exported — they are this machine's paths) | Next terminal session create; a block set replaces the whole object, a leaf set merges; Settings PUT merges the two display fields onto the stored block |
+| `terminal` | `{shell, workingDir, scrollback, cursorBlink}` | absent = all defaults (see below) | `scrollback`/`cursorBlink`: Settings → Terminal or `gadak config set terminal.<leaf>`; `shell`/`workingDir`: `gadak config set terminal.<leaf>` **only** (never on Settings PUT — GDK-1069, see below; never team-exported — they are this machine's paths) | Next terminal session create; a block set replaces the whole object, a leaf set merges; Settings PUT merges the two display fields onto the stored block |
 
 The space list *is* the scope: drop a space and the next Confluence pass
 removes it from the mirror; add one and that space is fetched from the start
@@ -540,12 +540,6 @@ the pane — new sessions pick a change up immediately; a kept session that is
 reattached inside the grace window keeps the defaults until its next fresh
 session. A missing `workingDir` falls back to the default with one log line
 naming the path.
-
-`renderer` picks what draws the pane: `yeoul` (the default, gadak's own
-terminal engine) or `xterm` (xterm.js, what drew it before v0.25).
-`gadak config set terminal.renderer xterm` applies from the next time a pane
-opens. `GET settings/` carries it when it is not the default; `PUT settings/`
-leaves it as stored.
 
 ### `groupQuery`
 

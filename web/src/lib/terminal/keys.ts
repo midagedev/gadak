@@ -137,14 +137,14 @@ const BAR: Record<BarKey, BarSend> = {
  *   no modifier, DECCKM             ESC O A
  *   any modifier, either mode       ESC [ 1 ; <mask+1> A
  *
- * That table is not invented here. It is what the shipped xterm.js sends
- * for a hardware keyboard — `node_modules/@xterm/xterm/lib/xterm.js`,
- * `evaluateKeyboardEvent`, keyCodes 35–40:
+ * That table is not invented here. It is what xterm sends for a hardware
+ * keyboard, and what our view sends (./yeoul/view/keys.ts); taken from
+ * xterm.js 6.0.0, `evaluateKeyboardEvent`, keyCodes 35–40:
  *
  *     case 38: … o.key = a ? ESC+"[1;"+(a+1)+"A" : t ? ESC+"OA" : ESC+"[A"
  *
  * where `t` is DECCKM and `a` is the modifier mask. The bar writes to the
- * socket directly instead of going through xterm's keyboard path, so
+ * socket directly instead of going through the view's keyboard path, so
  * without this the same arrow sent different bytes depending on whether it
  * came from a bluetooth keyboard or from the screen — the release audit's
  * "same action, same affordance" axis, failing on the phone's own bar.

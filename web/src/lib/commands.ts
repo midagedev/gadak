@@ -388,7 +388,7 @@ export const COMMANDS: readonly CommandDef[] = [
   /*
    * GDK-1250/GDK-1251: the four Ctrl+Shift chords the app owns while the VT
    * holds focus — renderer.ts isAppChord is the door that lets them out of
-   * xterm, so they never reach the PTY. Chords are ev.code, not ev.key:
+   * the terminal, so they never reach the PTY. Chords are ev.code, not ev.key:
    * Shift turns '[' into '{' on a US layout and into something else on every
    * other one, and the binding is to the physical key. Registered ahead of
    * toggle-terminal on purpose — the matcher is first-chord-wins and that

@@ -33,8 +33,8 @@ describe('cjkMetricAdjust', () => {
   it('scales a Hangul face onto exactly two Menlo cells', () => {
     const pct = cjkMetricAdjust(MENLO_W, HANGUL)
     expect(pct).toBe(139.202)
-    // The point of the number: the scaled advance is two cells, so xterm has
-    // nothing left to pad with.
+    // The point of the number: the scaled advance is two cells, so the
+    // renderer has nothing left to fill.
     expect((HANGUL * pct!) / 100).toBeCloseTo(MENLO_W * 2, 5)
   })
 

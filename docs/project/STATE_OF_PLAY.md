@@ -74,8 +74,8 @@ is a real write, which found migrate dropping status categories (GDK-1361).
 Under it, 0.18.1 (2026-08-26), **the patch where the terminal cleans up
 after itself**, same-day on top of **the release where the agent moves in**
 (0.18.0). `gadak serve` owns a PTY behind `/api/v1/terminal/` and one session core
-feeds three renderers — the web pane (xterm.js, the single web renderer since
-the ghostty-web default lost a measured shootout, GDK-1041 — parity on
+feeds three renderers — the web pane (yeoul since 0.25.0; xterm.js before it, the
+single web renderer since the ghostty-web default lost a measured shootout, GDK-1041 — parity on
 throughput, IME composition and alt-screen at 189 KB gzip heavier, so the
 dependency went away), the desktop app (a wails GoStream, because a WebSocket
 cannot ride a custom scheme and the app opens no port), and a paired phone. A

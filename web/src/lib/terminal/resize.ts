@@ -17,7 +17,7 @@
 //
 // Measured 2026-08-29 (headless 390x844 and the iOS simulator, both):
 // sessions created at cols 10 / rows 5 while the pane rendered 48x42. The
-// client's own rendering is unaffected — xterm draws at its real width — so
+// client's own rendering is unaffected — the terminal draws at its real width — so
 // nothing looks wrong until a child asks the kernel, which is every TUI:
 // SIGWINCH says 10x5 and the program lays itself out for it.
 //
@@ -45,7 +45,7 @@ export type TimerHandle = ReturnType<typeof setTimeout>
  * production passes the window timers.
  *
  * The font wait is not belt-and-braces: a terminal's cell size IS its font
- * metrics, and xterm measures them from a rendered span. On a cold dev
+ * metrics, and the renderer measures them. On a cold dev
  * server the mono face lands after every one of the delays above, and the
  * element never changes size, so no ResizeObserver callback ever comes to
  * correct it — the measured 10x5 came back on a run where the timed ticks

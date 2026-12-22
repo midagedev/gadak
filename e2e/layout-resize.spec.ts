@@ -324,12 +324,12 @@ test.describe('the terminal dock grip', () => {
    * went red where macOS was green (run 34664828627, 2/2 including the retry).
    *
    * A live pane takes the keyboard: TerminalPane's `onAttached` calls
-   * `renderer.focus()`, so the caret lands in xterm's helper textarea. From
+   * `renderer.focus()`, so the caret lands in the terminal's textarea. From
    * there the VT owns Ctrl chords — renderer.ts `isAppChord` lets exactly the
    * Backquote family through and nothing else, by design, because Ctrl+K is
    * the shell's kill-line. Playwright's `ControlOrMeta` then hides the split:
-   * it is Meta on macOS, which xterm has no binding for and which bubbles to
-   * the app, and Control on Linux, which xterm consumes. Measured on this
+   * it is Meta on macOS, which the terminal has no binding for and which bubbles to
+   * the app, and Control on Linux, which the terminal consumes. Measured on this
    * machine with the dock focused: Control+k -> 0 palette rows, Meta+k -> 1.
    *
    * So these tests leave the VT first, with the chord the product ships for
@@ -346,7 +346,7 @@ test.describe('the terminal dock grip', () => {
     await page.keyboard.press('Control+Shift+Backquote')
     // Out of the VT, not out of the pane: terminal-focus-strip parks the
     // caret on the active tab, which lives inside TerminalPane. What matters
-    // is that xterm's helper textarea no longer holds it, because that is the
+    // is that the terminal's textarea no longer holds it, because that is the
     // element whose key handler claims Ctrl chords.
     await expect
       .poll(() =>

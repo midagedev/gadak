@@ -16,7 +16,7 @@ import {
  *
  * A detail panel closed on camera came back with nobody touching a card, and
  * stood over the board's Done column for a whole take. The cause is this
- * file's subject: xterm activates a link on mouseup wherever the pointer
+ * file's subject: the terminal activates a link on mouseup wherever the pointer
  * happens to be, and a terminal is something people click *at* — to start
  * typing, to put the caret back. The recording rig clicks the same fixed
  * point in the pane before every command it types; when an issue key had

@@ -49,7 +49,7 @@ const CEILINGS: Record<string, { lines: number; state: number }> = {
   // that strip's CSS. The rule itself is pure and lives in
   // lib/terminal/hangul-hold.ts; what is here is the wiring. 1619 → 1686;
   // $state unchanged (the strip is the field, so its content is the state).
-  'Shell.svelte': { lines: 1686, state: 18 },
+  'Shell.svelte': { lines: 1674, state: 18 },
   // Raised 2026-09-16 for GDK-1966 (hosted mode): the hosted connection
   // section (page host + the viewer sentence from GET viewer/) plus hosted
   // guards on the roster read, the scan entries, the terminal endpoint line

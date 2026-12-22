@@ -7,14 +7,16 @@
  * here. The phone imports across the repo boundary the same way it already
  * imports the protocol.
  *
- * xterm lays a CJK codepoint across two cells and derives the cell from the
- * *Latin* face's advance, then pads the difference with per-span
- * letterSpacing. It does not scale the glyph. So when the face that draws
+ * A terminal lays a CJK codepoint across two cells and derives the cell from
+ * the *Latin* face's advance. xterm.js, which drew the pane when this was
+ * measured, padded the difference with per-span letterSpacing; our view
+ * centres the glyph and widens it a little, which narrows the void and does
+ * not close it. So when the face that draws
  * 한글 is narrower than two cells, every syllable gets a visible void after
  * it and a sentence reads as if it were spaced out — measured on
  * docs/media/terminal-hero-poster.ko.png (2026-09-08) and reproduced from
  * the DOM: Menlo at 13px gives cell.width 7.8333, two cells 15.667, while
- * Apple SD Gothic Neo's 가 advances 0.865em = 11.245 — so xterm stamps
+ * Apple SD Gothic Neo's 가 advances 0.865em = 11.245 — so xterm.js stamped
  * `letterSpacing: 4.41667px` on the Hangul spans (Hiragino's 1.0em kana get
  * 2.66667px). The Latin on the same row is untouched, which is why every
  * gate stayed green: nothing in the repo measured the gap.
@@ -226,7 +228,7 @@ export function pickCjkMetricFace(
  * A `@font-face` that declares no `font-weight`/`font-style` is a regular
  * face, and on WebKit a bold request does not resolve to it — the run falls
  * through to the raw system face, draws at that face's own advance, and
- * xterm pulls the difference back with letterSpacing. Measured on WebKit
+ * xterm.js pulled the difference back with letterSpacing. Measured on WebKit
  * 2026-09-10, which is the engine the desktop app and the phone run:
  * -0.427px per syllable on every bold and bold-italic Hangul run, against
  * 0.0104px at regular weight. Chromium resolves the same request to the

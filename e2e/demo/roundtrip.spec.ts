@@ -184,7 +184,7 @@ async function runLine(page: Page, line: string, fast = false): Promise<number> 
 /**
  * Click an issue key printed in the terminal, the way a person does.
  *
- * xterm paints on a canvas, so there is no element to click: the link lives
+ * The terminal paints on a canvas, so there is no element to click: the link lives
  * at a cell coordinate. This finds the key in the buffer, converts (col,row)
  * to viewport pixels through the renderer's own measured cell size, and
  * clicks there. Returns false — never throws — when the key is not on screen
@@ -215,7 +215,7 @@ async function clickTerminalKey(page: Page, key: string): Promise<boolean> {
       }
     ).__gadakTerm
     const screen = document.querySelector<HTMLElement>(
-      '[data-testid="terminal-pane"] :is(.xterm-screen, .yeoul-screen)',
+      '[data-testid="terminal-pane"] .yeoul-screen',
     )
     if (!t || !screen) return null
     const buf = t.buffer.active

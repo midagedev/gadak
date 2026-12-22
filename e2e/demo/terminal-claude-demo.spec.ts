@@ -129,12 +129,8 @@ async function typeWithInputMethod(page: Page, text: string): Promise<void> {
   await cdp.detach()
 }
 
-/**
- * Every character that the engine has on the screen is in pixels too. Only for
- * yeoul: xterm.js has elements, whose text is there painted or not.
- */
+/** Every character that the engine has on the screen is in pixels too. */
 async function expectAllPainted(page: Page): Promise<void> {
-  if (process.env.GADAK_E2E_TERMINAL === 'xterm') return
   const missing = async () => {
     const onScreen = await page.evaluate(() => {
       const t = (window as unknown as {
@@ -298,11 +294,7 @@ test.describe('terminal claude demo', () => {
     const pane = page.getByTestId('terminal-pane')
     await expect(pane).toBeVisible()
     await expect(pane).toHaveAttribute('data-attached', 'true', { timeout: 30_000 })
-    // The take is about one renderer, and a yeoul that failed to load falls
-    // back to xterm.js.
-    await expect(page.locator(TERMINAL_SCREEN)).toHaveClass(
-      process.env.GADAK_E2E_TERMINAL === 'xterm' ? 'xterm-screen' : 'yeoul-screen',
-    )
+    await expect(page.locator(TERMINAL_SCREEN)).toBeVisible()
     // The beta mark came off in 0.19 (GDK-1024) — asserted absent, so a
     // revert cannot quietly put it back into a recording.
     await expect(page.getByTestId('terminal-beta')).toHaveCount(0)

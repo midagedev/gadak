@@ -26,7 +26,7 @@ export type DebugAttrName =
   | 'detailCache'
   | 'lastDashOpen'
   | 'panelOpen'
-  /** The terminal pane's width said three ways — `pty/xterm/rendered`
+  /** The terminal pane's width said three ways — `pty/terminal/rendered`
    *  (GDK-1844). "The glyph at the fold vanished" is first the question of
    *  which of the three disagrees, and the answer used to need a debugger. */
   | 'termWidths'

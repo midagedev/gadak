@@ -516,10 +516,8 @@ test.describe('terminal session strip', () => {
     await typeLine(page, `printf '%s\\n' ${key}`)
     await expect.poll(async () => readTerm(page)).toContain(key!)
 
-    // xterm's own screen layer sits over the glyph rows and eats pointer
-    // events, so Playwright's actionability check never clears on the span.
-    // Aim the real mouse at the glyphs' box instead — which is also how a
-    // person reaches an xterm link: hover to arm the linkifier, then click.
+    // The key is pixels, not an element, so aim the real mouse at its box —
+    // which is also how a person reaches it.
     await expect
       .poll(() => paintedBox(page, key!), {
         message: 'the key should be painted alone on its row',
@@ -533,15 +531,10 @@ test.describe('terminal session strip', () => {
      * The pointer is still where typeLine's focus click parked it — on a
      * row of the freshly opened pane that was empty then, and on a shell
      * that prints no startup banner (e2e/ci-shell.sh, the CI runner's) the
-     * key lands on exactly that row. That is the GDK-1172 trap: xterm
-     * 6.0.0 asks a link provider once per buffer line and keeps the answer
-     * for as long as the pointer stays on the line, so the cached "no
-     * links" would make this click open nothing. The renderer now re-asks
-     * when the line under the resting pointer changes (renderer.ts,
-     * registerIssueLinks), so the click goes straight in — no detour over a
-     * neighbouring row. Measured 2026-08-30 without the fix under `npm run
-     * test:e2e:wide-prompt`: the detail panel stayed hidden for the full
-     * 20s. Keep this a direct click; the detour would hide a regression.
+     * key lands on exactly that row. That is the GDK-1172 trap: a
+     * terminal that keeps its answer for the row under a resting pointer
+     * would make this click open nothing, as xterm.js did (2026-08-30: the
+     * detail panel stayed hidden for the full 20s). Keep this a direct click; the detour would hide a regression.
      */
     await page.mouse.click(x, y)
 

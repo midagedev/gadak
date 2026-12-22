@@ -14,12 +14,13 @@ import {
 /*
  * GDK-1045 (2026-08-27). A TUI that probes modes with DECRQM (`CSI ? Pn $ p` —
  * crush sends `ESC[?2026$p` as part of its synchronized-output handshake)
- * used to blank the pane entirely. Root cause was never in xterm or in our
- * source: the vite build downleveled the `||=` in xterm's requestMode for the
+ * used to blank the pane entirely, when xterm.js drew it. Root cause was never
+ * in xterm.js or in our source: the vite build downleveled the `||=` in xterm's requestMode for the
  * default es2020-ish target into `(void 0 || (i = {}))` with `i` undeclared,
  * so the ESM bundle threw ReferenceError inside _innerWrite and every byte
  * after the query in that write chunk was dropped. Fixed by pinning
- * build.target in vite.config.ts — see the attribution comment there.
+ * build.target in vite.config.ts. What it holds today is that the engine
+ * answers such a probe and goes on with what follows it.
  *
  * This gate runs against the built bundle (e2e/serve.sh runs `npm run build`
  * and serves dist/app); the defect does not exist in dev-server output, so a
@@ -29,7 +30,7 @@ import {
  * timed out with the buffer ending at the echoed command line — no marker
  * and not even the returning prompt (the whole chunk after the query was
  * dropped) — and the page had logged `ReferenceError: i is not defined`
- * from xterm.
+ * from xterm.js.
  */
 
 async function boot(page: Page): Promise<string[]> {
@@ -53,8 +54,7 @@ async function openPane(page: Page): Promise<void> {
 
 async function focusTerm(page: Page): Promise<void> {
   const pane = page.getByTestId('terminal-pane')
-  // The renderer helper textarea is positioned off-canvas (xterm
-  // `.xterm-helper-textarea`). Click the host, then focus the textarea.
+  // The terminal's textarea is see-through and lets the pointer pass. Click the host, then focus the textarea.
   const host = pane.locator('[data-gadak-editable]')
   if (await host.count()) {
     await host.first().click({ position: { x: 24, y: 24 } })
@@ -115,7 +115,7 @@ test.describe('terminal mode reports', () => {
     await typeLine(page, "printf '\\033[?2026$p\\033[?1$pGDK1045-AFTER:%s\\n' \"$((6*7))\"")
     await expect.poll(async () => readTerm(page)).toContain('GDK1045-AFTER:42')
 
-    // Later chunks still parse. A healthy xterm answers each DECRQM with a
+    // Later chunks still parse. A healthy terminal answers each DECRQM with a
     // DECRPM the shell reads as input, so fragments like `/1;2$y` are sitting
     // on the current line — Ctrl-C discards it, and a second computed marker
     // then proves the pane is still parsing whole chunks.

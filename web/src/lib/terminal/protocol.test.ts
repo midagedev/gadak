@@ -96,7 +96,7 @@ describe('GDK-1109 chrome-variable parity (protocol ⟷ app.css ⟷ renderers)',
     }
   })
 
-  // GDK-1358: the sixteen ANSI slots are tokens too — one per xterm ITheme
+  // GDK-1358: the sixteen ANSI slots are tokens too — one per theme
   // key, declared in app.css under every palette (theme-check holds the
   // per-palette parity; this holds the list against the stylesheet).
   test('every ANSI variable the list names is declared in app.css', () => {
@@ -140,13 +140,13 @@ describe('GDK-1109 chrome-variable parity (protocol ⟷ app.css ⟷ renderers)',
    * chrome once fails this before anyone flips a phone to dark at sunset.
    */
   test('both renderers subscribe to the shared watcher', () => {
-    for (const path of ['renderer.ts', '../../../../mobile/src/lib/terminal/renderer.ts']) {
+    for (const path of ['yeoul-renderer.ts', '../../../../mobile/src/lib/terminal/renderer.ts']) {
       const src = readFileSync(resolve(HERE, path), 'utf8')
       expect(src, `${path} must import the shared watcher`).toContain('watchChromeVars')
       // GDK-1357: the web renderer reads the chrome off the pane's host
-      // (`chromeTheme(scope)`), so the argument list is open here.
+      // (`chromeTheme(host)`), so the argument list is open here.
       expect(src, `${path} must re-apply the chrome, not only read it once`).toMatch(
-        /term\.options\.theme\s*=\s*chromeTheme\([^)]*\)/,
+        /watchChromeVars\([\s\S]*?view\.setTheme\(chromeTheme\([^)]*\)\)/,
       )
     }
   })

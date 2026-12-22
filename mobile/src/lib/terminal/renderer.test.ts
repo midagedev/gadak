@@ -1,74 +1,102 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
-import {
-  fontFamily,
-  readBufferOffset,
-  readBufferType,
-  readMouseTrackingMode,
-  terminalFontSize,
-} from './renderer'
-import { TERMINAL_CHROME_VARS } from '../../../../web/src/lib/terminal/protocol'
-
-/*
- * GDK-899 — the reads that feed the scroll router's context. They are pure
- * filters because the contract is "a term lacking the field reads the safe
- * default, never throws": `window.__gadakTerm` is typed TermHook precisely so
- * a partial double can sit there (a double that only renders), and the frozen
- * module's routing must not wobble on one. vitest runs this tree in the node
- * environment (vite.config.ts `test.environment`), so a live createRenderer
- * is out of reach by design — the guards are the part that needed pinning,
- * and the wiring is pinned as a source contract below.
- */
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createRenderer, fontFamily, terminalFontSize } from './renderer'
+import { TERMINAL_ANSI_VARS, TERMINAL_CHROME_VARS } from '../../../../web/src/lib/terminal/protocol'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const rendererSrc = readFileSync(join(here, 'renderer.ts'), 'utf8')
 
-describe('GDK-899 — readMouseTrackingMode', () => {
-  it("passes xterm's four tracking modes through unchanged", () => {
-    for (const mode of ['x10', 'vt200', 'drag', 'any'] as const) {
-      expect(readMouseTrackingMode(mode)).toBe(mode)
+/*
+ * vitest runs this tree in the node environment (vite.config.ts), where there
+ * is no canvas, so a double stands in for the view. The real one is
+ * mobile/e2e/shell.spec.ts and termfont.spec.ts.
+ */
+const view = vi.hoisted(() => ({
+  calls: [] as unknown[][],
+  settings: {} as Record<string, unknown>,
+  info: {
+    history: 100,
+    offset: 30,
+    modes: { mouse: 'none', alternateScreen: false, applicationCursor: false },
+  },
+  listeners: {} as Record<string, (ev: { preventDefault(): void }) => void>,
+}))
+vi.mock('../../../../web/src/lib/terminal/yeoul-shared', () => ({
+  engineModule: async () => ({}),
+  exposeTerm: () => {},
+}))
+// It measures glyphs on a canvas.
+vi.mock('../../../../web/src/lib/terminal/cjk-metric', () => ({
+  installCjkMetricFaces: ({ stack }: { stack: string }) => stack,
+}))
+vi.mock('../../../../web/src/lib/terminal/yeoul/view', () => ({
+  TerminalView: class {
+    info = view.info
+    element = {
+      addEventListener: (name: string, fn: (ev: { preventDefault(): void }) => void) => {
+        view.listeners[name] = fn
+      },
     }
+    constructor(_module: unknown, settings: Record<string, unknown>) {
+      view.settings = settings
+      for (const name of ['setScrollback', 'setCursor', 'setFont', 'fit', 'scrollBy', 'focus']) {
+        Object.assign(this, { [name]: (...args: unknown[]) => view.calls.push([name, ...args]) })
+      }
+    }
+    dispose() {}
+  },
+}))
+afterEach(() => {
+  view.calls.length = 0
+  Object.assign(view.info.modes, { mouse: 'none', alternateScreen: false, applicationCursor: false })
+})
+
+describe('GDK-899 — what the scroll router and the key bar read', () => {
+  it('has the router\'s name for each mode of the engine', async () => {
+    const renderer = await createRenderer()
+    const seen = ['none', 'click', 'drag', 'motion'].map((mouse) => {
+      view.info.modes.mouse = mouse
+      return renderer.mouseTrackingMode()
+    })
+    expect(seen).toEqual(['none', 'vt200', 'drag', 'any'])
   })
 
-  it("reads 'none' for anything else modes could carry — a double must not throw", () => {
-    expect(readMouseTrackingMode('none')).toBe('none')
-    expect(readMouseTrackingMode(undefined)).toBe('none')
-    // Not hypothetical strings: an unparsed double, a future xterm rename.
-    expect(readMouseTrackingMode('vt200-px')).toBe('none')
-    expect(readMouseTrackingMode(0)).toBe('none')
+  it('has the buffer and the cursor keys', async () => {
+    const renderer = await createRenderer()
+    expect([renderer.bufferType(), renderer.cursorKeyMode()]).toEqual(['normal', 'normal'])
+    Object.assign(view.info.modes, { alternateScreen: true, applicationCursor: true })
+    expect([renderer.bufferType(), renderer.cursorKeyMode()]).toEqual(['alternate', 'application'])
+  })
+
+  it('counts the viewport from the top, and scrolls to the history with a negative number', async () => {
+    const renderer = await createRenderer()
+    expect(renderer.viewport()).toEqual({ viewportY: 70, baseY: 100 })
+    renderer.scrollLines(-3)
+    expect(view.calls).toEqual([['scrollBy', -3]])
   })
 })
 
-describe('GDK-899 — readBufferType', () => {
-  it("is alternate only when the active buffer says so", () => {
-    expect(readBufferType('alternate')).toBe('alternate')
-    expect(readBufferType('normal')).toBe('normal')
-    expect(readBufferType(undefined)).toBe('normal')
+describe('GDK-896 — behavior lands on the live terminal', () => {
+  it('applies each response, and has no opinion of its own', async () => {
+    const renderer = await createRenderer()
+    expect(view.settings).not.toHaveProperty('scrollback')
+    expect(view.settings).not.toHaveProperty('cursorBlink')
+    renderer.applyBehavior({ scrollback: 9000, cursorBlink: true })
+    expect(view.calls).toEqual([['setScrollback', 9000], ['setCursor', { cursorBlink: true }]])
   })
 })
 
-describe('GDK-899 — readBufferOffset', () => {
-  it('defaults a missing or non-finite offset to 0, never NaN into the thumb', () => {
-    expect(readBufferOffset(undefined)).toBe(0)
-    expect(readBufferOffset(Number.NaN)).toBe(0)
-    expect(readBufferOffset(Number.POSITIVE_INFINITY)).toBe(0)
-    expect(readBufferOffset(17)).toBe(17)
-    expect(readBufferOffset(0)).toBe(0)
-  })
-})
-
-describe('GDK-899 — renderer wiring (source contract)', () => {
-  it('every new read is optional-chained through the pure filters', () => {
-    expect(rendererSrc).toContain('readMouseTrackingMode(term.modes?.mouseTrackingMode)')
-    expect(rendererSrc).toContain('readBufferType(term.buffer?.active?.type)')
-    expect(rendererSrc).toContain('readBufferOffset(term.buffer?.active?.viewportY)')
-    expect(rendererSrc).toContain('readBufferOffset(term.buffer?.active?.baseY)')
-  })
-
-  it('scrollLines guards the call the same way', () => {
-    expect(rendererSrc).toContain('term.scrollLines?.(n)')
+describe('GDK-1986 — the terminal never takes the focus from the .ime field', () => {
+  it('only draws, and stops the mouse event that iOS sends after a tap', async () => {
+    const renderer = await createRenderer()
+    expect(view.settings.interactive).toBe(false)
+    renderer.focus()
+    expect(view.calls).toEqual([])
+    const preventDefault = vi.fn()
+    view.listeners.mousedown({ preventDefault })
+    expect(preventDefault).toHaveBeenCalled()
   })
 })
 
@@ -81,12 +109,15 @@ describe('GDK-899 — renderer wiring (source contract)', () => {
  * reads the names through the shared list and never re-spells one.
  */
 describe('GDK-1109 — chrome variable names come from the shared protocol list', () => {
-  it('every chrome slot is read through TERMINAL_CHROME_VARS', () => {
-    for (const [slot, name] of Object.entries(TERMINAL_CHROME_VARS)) {
-      expect(rendererSrc, `${slot} must be read via TERMINAL_CHROME_VARS (${name})`).toContain(
-        `TERMINAL_CHROME_VARS.${slot}`,
-      )
+  it('every slot is read by the name in the shared lists', async () => {
+    vi.stubGlobal('document', { documentElement: {} })
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: (name: string) => ` ${name}` }))
+    try {
+      await createRenderer()
+    } finally {
+      vi.unstubAllGlobals()
     }
+    expect(view.settings.theme).toEqual({ ...TERMINAL_CHROME_VARS, ...TERMINAL_ANSI_VARS })
   })
 
   it('no chrome name is re-spelled as a literal in this renderer', () => {
@@ -103,10 +134,9 @@ describe('GDK-1109 — chrome variable names come from the shared protocol list'
  *
  * Safari zooms the page when a focused form control's font-size is under
  * 16px. The token comment used to read that as a tax on the grid: shrink the
- * glyphs for more columns, and iOS zooms on the xterm helper textarea. It
- * does not, because that textarea is never focused here — the renderer runs
- * `disableStdin: true` (display only; the PTY echo paints), and its `focus()`
- * has no caller anywhere in this app. Every focus in the shell goes to the
+ * glyphs for more columns, and iOS zooms on the terminal's own field. It
+ * does not, because the view has none here — it is made with
+ * `interactive: false` (display only; the PTY echo paints). Every focus in the shell goes to the
  * app's own IME field, which is 16px by token.
  *
  * So the invariant worth pinning is not the grid size — it is those two
@@ -118,13 +148,9 @@ describe('GDK-1109 — chrome variable names come from the shared protocol list'
 describe('GDK-900 — nothing focusable in the shell is under the iOS zoom floor', () => {
   const IOS_ZOOM_FLOOR_PX = 16
 
-  it('the terminal is display-only, so its sub-16px sink cannot be focused', () => {
-    expect(rendererSrc).toContain('disableStdin: true')
-    // Wiring term.focus() to anything is the change this test exists to
-    // catch: it would put xterm's helper textarea — sized from the grid
-    // token, below the floor — one tap away from the keyboard.
-    const shellSrc = readFileSync(join(here, '..', '..', 'screens', 'Shell.svelte'), 'utf8')
-    expect(shellSrc).not.toMatch(/\b(renderer|term)\??\.focus\(\)/)
+  it('the terminal is display-only, so it has no field that could be focused', async () => {
+    await createRenderer()
+    expect(view.settings.interactive).toBe(false)
   })
 
   it('the field that does take focus is at or above the floor', () => {
@@ -141,7 +167,7 @@ describe('GDK-900 — nothing focusable in the shell is under the iOS zoom floor
  *
  * GDK-1043 split --font-mono-terminal off from --font-mono on the web for a
  * measured reason: WebKit resolves ui-monospace to SF Mono, whose box-glyph
- * ink (15.31css at 13px) undershoots the 16css cell xterm derives, leaving a
+ * ink (15.31css at 13px) undershoots the 16css cell, leaving a
  * 1px seam at every row boundary; Menlo joins by overshoot on both engines.
  * --font-mono still leads with ui-monospace, on purpose — it is the app-wide
  * face, where box grids never occur.
@@ -181,7 +207,7 @@ describe('GDK-1131 — the terminal font stack comes from --font-mono-terminal',
 
   it('the live renderer asks for the font through this reader, not a private literal', () => {
     // The construction site is what shipped the defect: `fontFamily()` used
-    // to read --font-mono directly and hand xterm a hardcoded SF Mono stack
+    // to read --font-mono directly and hand the terminal a hardcoded SF Mono stack
     // beneath it.
     //
     // GDK-1597 wrapped the call rather than replaced it — the stack still
@@ -202,8 +228,7 @@ describe('GDK-1131 — the terminal font stack comes from --font-mono-terminal',
   })
 
   it('shares the CJK cell fit with the web renderer instead of copying it', () => {
-    // GDK-1597: xterm pads a CJK cell with letterSpacing rather than
-    // scaling the glyph, and the correction is a ratio to whichever Latin
+    // GDK-1597: the correction is a ratio to whichever Latin
     // face the platform resolved. One owner for it, in the module the phone
     // already imports — a phone-local copy is how the chrome-variable
     // defect (GDK-1109) happened one directory over.
@@ -226,9 +251,7 @@ describe('GDK-1131 — the terminal font stack comes from --font-mono-terminal',
  * reading --text-terminal (the inline override termprefs.ts writes is
  * indistinguishable from the token to this reader, which is the point), and
  * a pane that already exists must be able to take a new size live — the
- * option plus a fit, because new metrics mean a new grid. The unit project
- * cannot mount an xterm here, so the live half is a source contract on the
- * wiring and the e2e (mobile/e2e/termfont.spec.ts) measures the real pane.
+ * font plus a fit, because new metrics mean a new grid. The e2e (mobile/e2e/termfont.spec.ts) measures the real pane.
  */
 describe('GDK-901 — the grid size follows --text-terminal and can change live', () => {
   it('terminalFontSize reads the variable through the injectable reader', () => {
@@ -241,18 +264,9 @@ describe('GDK-901 — the grid size follows --text-terminal and can change live'
     expect(terminalFontSize(() => 'not-a-size')).toBe(16)
   })
 
-  it('setFontSize exists on the renderer and refits after the option', () => {
-    // Order is the contract: the option first, then the fit — the fit must
-    // measure the new size, and onResize (wired to the driver's single
-    // sender in Shell.svelte) is what tells the server.
-    expect(rendererSrc).toContain('setFontSize(px: number)')
-    expect(rendererSrc).toContain('term.options.fontSize = px')
-    expect(rendererSrc).toMatch(/term\.options\.fontSize = px\n[\s\S]*?fitAddon\.fit\(\)/)
-    // The fit is guarded: a display:none pane has no box, and the addon's
-    // floor (2×1) as gospel is the exact defect paneLaidOut() closed for
-    // the driver (GDK-1154). An unguarded fit here would reflow the local
-    // buffer of a hidden-but-mounted shell whenever Settings moved the
-    // size under it.
-    expect(rendererSrc).toMatch(/host\.clientWidth > 0 \|\| host\.clientHeight > 0/)
+  it('sets the font first and then fits, as the fit has to measure the new size', async () => {
+    const renderer = await createRenderer()
+    renderer.setFontSize(17)
+    expect(view.calls).toEqual([['setFont', { fontSize: 17 }], ['fit']])
   })
 })

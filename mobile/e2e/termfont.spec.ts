@@ -10,7 +10,7 @@
  * The spec speaks structure, never copy: the label key is the desk's catalog
  * (DESIGN.md §3.6) and no assertion reads it. What is asserted is the three
  * surfaces the preference owns — the CSS variable, the persisted key, and
- * the live xterm options object — plus the one deletion rule that keeps 13
+ * the live terminal's options — plus the one deletion rule that keeps 13
  * the token's own value rather than a stored duplicate.
  */
 import { type Page } from '@playwright/test'

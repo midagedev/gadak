@@ -1,44 +1,24 @@
 /*
- * yeoul, our own terminal engine with its canvas view, from ./yeoul behind the same
- * interface as xterm.js. The default of `terminal.renderer` (renderer.ts);
- * downloaded when the first pane opens.
+ * The web pane's renderer: yeoul, our own terminal engine, with its canvas
+ * view (./yeoul). Downloaded when the first pane opens.
  *
- * What renderer.ts works around in xterm.js has no counterpart here, because
- * the view was written against those defects: a composition is sent once
- * (GDK-1095), box glyphs meet between rows (GDK-1043), and a link is looked up
- * again when the row under a resting pointer changes (GDK-1172).
- *
- * The corrected CJK faces are shared with xterm.js (GDK-1597). The view centres
- * a narrow character in its two cells and widens it a little, but which face
- * fits best is the stack's business.
+ * The view centres a narrow character in its two cells and widens it a little,
+ * but which CJK face fits best is the stack's business (GDK-1597).
  */
 
-import { cellText, loadEngine, TerminalView, type EngineModule } from './yeoul/view'
+import { TerminalView } from './yeoul/view'
 import { copyText } from '../copy-text'
-import wasmUrl from './yeoul/yeoul.wasm?url'
 import { installCjkMetricFaces } from './cjk-metric'
 import { findIssueKeyMatches } from './issue-links'
 import { watchChromeVars } from './protocol'
+import { engineModule, exposeTerm } from './yeoul-shared'
 import {
   chromeTheme,
-  exposeTerm,
   fontFamily,
   isAppChord,
   terminalFontSize,
   type BehaviorTerminalRenderer,
-  type TermHook,
 } from './renderer'
-
-let engine: Promise<EngineModule> | null = null
-
-/** Downloaded and compiled once. A failure is not kept, so the next pane tries again. */
-function engineModule(): Promise<EngineModule> {
-  engine ??= loadEngine(wasmUrl).catch((err: unknown) => {
-    engine = null
-    throw err
-  })
-  return engine
-}
 
 export async function createYeoulRenderer(): Promise<BehaviorTerminalRenderer> {
   const module = await engineModule()
@@ -60,7 +40,7 @@ export async function createYeoulRenderer(): Promise<BehaviorTerminalRenderer> {
         if (by === 'key' || (document.hasFocus() && view.element.contains(document.activeElement))) void copyText(text)
       },
       // A program names the target, and its text can say something else. So the
-      // address is shown first, which is what xterm.js does as well.
+      // address is shown first.
       hyperlink: (uri, { hadFocus }) => {
         if (!hadFocus || !/^https?:\/\//i.test(uri)) return
         if (window.confirm(uri)) window.open(uri, '_blank', 'noopener')
@@ -68,7 +48,7 @@ export async function createYeoulRenderer(): Promise<BehaviorTerminalRenderer> {
       failure: (err) => console.error('gadak: the terminal engine failed and started again', err),
     },
   )
-  exposeTerm(hook(view))
+  exposeTerm(view)
 
   return {
     name: 'yeoul',
@@ -127,68 +107,6 @@ export async function createYeoulRenderer(): Promise<BehaviorTerminalRenderer> {
       chromeWatch?.stop()
       view.dispose()
       exposeTerm(undefined)
-    },
-  }
-}
-
-type YeoulHook = TermHook & {
-  name: 'yeoul'
-  view: TerminalView
-  write(data: string, done?: () => void): void
-  /** What a cell of the frame that is on the screen has, '' behind a wide character. */
-  textAt(row: number, col: number): string
-}
-
-/** The part of xterm's API that the specs read, from the view. */
-function hook(view: TerminalView): YeoulHook {
-  const rowAt = (y: number) => view.engine.read(y - view.info.history)
-  return {
-    name: 'yeoul',
-    view,
-    textAt(row, col) {
-      const cells = view.engine.row(row)
-      return cells ? cellText(cells, col) : ''
-    },
-    write(data, done) {
-      view.write(data)
-      done?.()
-    },
-    get cols() {
-      return view.cols
-    },
-    get rows() {
-      return view.rows
-    },
-    get options() {
-      const { scrollback, cursorBlink, theme } = view.settings
-      return { scrollback, cursorBlink, theme }
-    },
-    buffer: {
-      active: {
-        get length() {
-          return view.info.history + view.rows
-        },
-        get viewportY() {
-          return view.info.history - view.info.offset
-        },
-        get baseY() {
-          return view.info.history
-        },
-        get type() {
-          return view.info.modes.alternateScreen ? 'alternate' : 'normal'
-        },
-        getLine(y) {
-          const row = rowAt(y)
-          if (!row) return undefined
-          let text = ''
-          for (let col = 0; col < row.cells.length; col++) text += cellText(row, col)
-          return {
-            // As xterm has it: the row that goes on, not the one before it.
-            isWrapped: rowAt(y - 1)?.wrapped ?? false,
-            translateToString: (trimRight) => (trimRight ? text.trimEnd() : text),
-          }
-        },
-      },
     },
   }
 }

@@ -535,7 +535,7 @@ func UIDimensionVars(u *UIConfig) (vars map[string]string, warns []tokencheck.Vi
 //
 // The terminal font stack becomes config: the token that owns the terminal
 // pane's family list (--font-mono-terminal, declared in app.css and read by
-// the xterm renderer) rides the same ui.tokens wrapper as colors and dims.
+// the terminal's renderer) rides the same ui.tokens wrapper as colors and dims.
 // The catalog is a Go-owned table on purpose — dim-catalog.json is a numeric
 // contract (float + unit) that tokencheck parses, a font stack is a
 // free-form string, and mixing the two would break ParseValue/relations for

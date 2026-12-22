@@ -24,11 +24,11 @@
   /*
     Phone terminal size (GDK-865, settled by GDK-900). This is a reading
     decision and nothing else: the iOS input-zoom floor (§3.2) does not
-    reach the grid, because xterm's keystroke sink is never focused here —
-    the renderer is `disableStdin: true` and its `focus()` has no caller.
+    reach the grid, because the terminal has no field of its own here — the
+    view is made with `interactive: false`.
     Focus goes to the app's own IME field at `--text-body` (16px), which is
-    what actually keeps the app off the zoom trigger. Both facts are pinned
-    in lib/terminal/renderer.test.ts; break either and this token is back on
+    what actually keeps the app off the zoom trigger. It is pinned
+    in lib/terminal/renderer.test.ts; break it and this token is back on
     the hook.
 
     13px is the same size the desktop grid uses. Measured on an iPhone 17

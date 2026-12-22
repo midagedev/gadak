@@ -116,7 +116,7 @@
    * keyboard, one thumb). Switching closes the current stream and attaches
    * the chosen one; the serve's 256 KiB reconnect ring is replayed on
    * attach, so what comes back is the tail of that session, not a local
-   * per-session scrollback. The phone keeps one xterm instance and resets it
+   * per-session scrollback. The phone keeps one terminal instance and resets it
    * on every attach, so scrollback *older* than the ring does not survive a
    * switch — the renderer has no per-session buffer to keep it in, and
    * giving it one is a bigger change than this round (reported).
@@ -208,7 +208,7 @@
   /**
    * A hidden pane has no size to report. The Shell lives inside the tabs
    * column and is display:none while another tab is up (App.svelte), and
-   * xterm's fit on a zero box answers with its floor — 10x5 — which the
+   * a fit on a zero box may answer with its floor — 10x5 — which the
    * pane then shipped to the PTY as gospel. Measured (GDK-1154): a session
    * created correctly at 48x34 ended the take at 10x5 with resizes=1, the
    * one resize being the tour switching back to the Issues tab. The size
@@ -279,7 +279,8 @@
         if (status.kind === 'dropped' && !droppedAllowsRestart(status.reason)) return
         status = { kind: 'connecting' }
         driver.revive()
-        void startNew().catch(onCreateFail)
+        // Without a renderer it was the engine that did not load.
+        void (renderer ? startNew().catch(onCreateFail) : activate())
       }
       return
     }
@@ -631,7 +632,14 @@
   async function ensureRenderer(): Promise<boolean> {
     if (renderer) return true
     if (!hostEl) return false
-    renderer = await createRenderer()
+    try {
+      renderer = await createRenderer()
+    } catch (err) {
+      if (cancelled) return false
+      driver.markUnavailable()
+      status = { kind: 'unavailable', cause: 'failed', detail: err instanceof Error ? err.message : String(err) }
+      return false
+    }
     if (cancelled) {
       renderer.dispose()
       renderer = null
@@ -641,14 +649,14 @@
     // Behavior starts at the server's default values (GDK-896 R3); a
     // create response overrides them in startNew. The kept-session paths
     // (activate/reattachNow) never create, so without this a reattach
-    // would run on xterm's own 1000-line default until the next fresh
+    // would run on the view's own default until the next fresh
     // session — the web pane's boot path applies the same fallback.
     renderer.applyBehavior({
       scrollback: TERMINAL_SCROLLBACK_FALLBACK,
       cursorBlink: TERMINAL_CURSOR_BLINK_FALLBACK,
     })
     renderer.fit()
-    // Route xterm's own resize through the driver's single sender rather
+    // Route the terminal's own resize through the driver's single sender rather
     // than repeating it here. A duplicate used to advance the size cache
     // and *then* try to send on a socket that was not live — so the cache
     // recorded a size the server had never been told, every later check
@@ -731,7 +739,7 @@
   // touch pixels accumulate in a sub-row offset and only whole rows are
   // committed, so a slow drag keeps its fraction of a row instead of losing
   // it at each commit. Sign: deltaY is `lastY - y`, so a downward finger
-  // pull (older rows revealed) is negative — the convention of xterm's
+  // pull (older rows revealed) is negative — the convention of the renderer's
   // scrollLines and of scroll-gesture.ts. The routing decision itself is the
   // frozen pure module; this block only converts pixels to lines and
   // dispatches the module's result.
@@ -819,7 +827,7 @@
     scrollVelocity = 0
     touchMoved = false
     // A second finger ends the gesture rather than starting a pinch: there is
-    // no zoom surface here (orca scales a transformed surface; gadak's xterm
+    // no zoom surface here (orca scales a transformed surface; gadak's terminal
     // sits in the webview directly).
     if (e.touches.length !== 1) {
       touchDead = true
@@ -1575,26 +1583,6 @@
   }
   .paper.short {
     width: 32%;
-  }
-  .host :global(.xterm),
-  .host :global(.xterm-viewport),
-  .host :global(.xterm-screen) {
-    height: 100%;
-    width: 100%;
-    background: var(--color-bg-base);
-  }
-  .host :global(.xterm-viewport) {
-    overflow-x: hidden;
-  }
-  /* xterm's own scrollbar is hidden (orca's rule, both selectors): the
-     transient indicator below replaces it, and a native scrollbar under a
-     touch gesture is the double-scroll this task removes. */
-  .host :global(.xterm-scrollable-element > .xterm-scrollbar),
-  .host :global(.xterm-scrollbar) {
-    display: none !important;
-    width: 0 !important;
-    opacity: 0 !important;
-    pointer-events: none !important;
   }
   .scroll-indicator {
     position: absolute;

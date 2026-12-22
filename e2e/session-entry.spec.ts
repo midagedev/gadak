@@ -47,8 +47,8 @@ test.describe('entering an issue’s session', () => {
     await page.getByTestId('terminal-new').click()
     await expect(stripRow(page, boundId)).toHaveAttribute('data-selected', 'false')
 
-    // Focus sits in the xterm textarea after the clicks above, and inside a
-    // terminal Ctrl+K belongs to the shell (kill-line) — on Linux xterm
+    // Focus sits in the terminal's textarea after the clicks above, and inside a
+    // terminal Ctrl+K belongs to the shell (kill-line) — on Linux the terminal
     // feeds it to the PTY and the palette never opens (CI run 33339818811;
     // macOS's ⌘K masked this locally). Enter through the visible door the
     // toolbar offers instead, which is also the gesture being filmed.

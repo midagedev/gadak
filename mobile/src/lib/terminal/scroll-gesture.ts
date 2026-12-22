@@ -15,11 +15,11 @@
 // `hint` — the UI shows "use the arrow keys", which is exactly what scrolls it.
 //
 // Pure over plain data — the renderer holds the live modes and passes them in.
-// Direction convention (matches xterm's `scrollLines`): `lines < 0` scrolls UP
+// Direction convention (matches the renderer's `scrollLines`): `lines < 0` scrolls UP
 // toward history, `lines > 0` scrolls DOWN. The pixels → lines conversion and
 // its sign live at the call site; this module only encodes the decision.
 
-/** xterm's public mouse-tracking mode (`term.modes.mouseTrackingMode`). */
+/** What a program wants of the mouse, by the names of xterm's modes. */
 export type MouseTrackingMode = 'none' | 'x10' | 'vt200' | 'drag' | 'any'
 export type BufferType = 'normal' | 'alternate'
 

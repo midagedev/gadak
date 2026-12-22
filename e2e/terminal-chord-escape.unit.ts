@@ -6,13 +6,13 @@ import { expect, test } from 'vitest'
 /*
  * GDK-1815 (CI run 34664828627, both attempts): a live terminal pane owns the
  * keyboard. TerminalPane's `onAttached` calls `renderer.focus()`, and from
- * xterm's helper textarea the VT keeps every Ctrl chord except the Backquote
+ * the terminal's textarea the VT keeps every Ctrl chord except the Backquote
  * family (web/src/lib/terminal/renderer.ts `isAppChord`) — Ctrl+K is the
  * shell's kill-line and staying the shell's is correct.
  *
  * What this lint refuses is one spelling, not one chord. `ControlOrMeta` is
- * Meta on macOS, which xterm has no binding for and which reaches the app,
- * and Control on the Linux runner, which xterm consumes. So a spec that opens
+ * Meta on macOS, which the terminal has no binding for and which reaches the app,
+ * and Control on the Linux runner, which the terminal consumes. So a spec that opens
  * the dock and then presses `ControlOrMeta+<key>` passes on the machine it was
  * written on and fails only in CI. Measured here with the dock focused:
  * Control+k -> 0 palette rows, Meta+k -> 1.
@@ -38,7 +38,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..')
 const SKIP_DIRS = new Set(['.tmp', 'node_modules', 'test-results'])
 
-/** Toggling the dock open — the act that hands the keyboard to xterm. */
+/** Toggling the dock open — the act that hands the keyboard to the terminal. */
 const OPENS_DOCK = "press('Control+Backquote')"
 /** Leaving the VT with the pane still open — terminal-focus-strip. */
 const LEAVES_VT = "press('Control+Shift+Backquote')"
@@ -88,7 +88,7 @@ test('a ControlOrMeta chord is never pressed while the terminal dock holds the k
   const offenders = chordsInsideTheVT([join(ROOT, 'e2e'), join(ROOT, 'mobile/e2e')])
   expect(
     offenders,
-    'ControlOrMeta resolves to Control on the Linux runner, where xterm consumes it — ' +
+    'ControlOrMeta resolves to Control on the Linux runner, where the terminal consumes it — ' +
       'green on macOS, red only in CI. Leave the VT first with ' +
       "page.keyboard.press('Control+Shift+Backquote') (commands.ts terminal-focus-strip), " +
       `after the pane reports data-attached:\n${offenders.join('\n')}`,

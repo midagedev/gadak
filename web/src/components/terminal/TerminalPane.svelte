@@ -230,7 +230,7 @@
       publishDebugAttr('termWidths', () => {
         const m = renderer?.metrics()
         const rendered = m && m.cellWidth > 0 ? m.screenWidth / m.cellWidth : 0
-        // pty/xterm/rendered. Fractional rendered cols is the interesting
+        // pty/terminal/rendered. Fractional rendered cols is the interesting
         // case, so it is not rounded away.
         return `${cols}/${m?.cols ?? 0}/${rendered.toFixed(2)}`
       })
@@ -238,7 +238,7 @@
     }
 
     /**
-     * A pane with no box has no size to report: xterm's fit answers from a
+     * A pane with no box has no size to report: a fit answers from a
      * zero rect with its floor — 10x5 — and shipping that to the PTY tells
      * every child in it to lay out for a ten-column terminal. Measured on
      * the phone pane, which is display:none behind another tab (GDK-1154).
@@ -336,7 +336,8 @@
           if (status.kind === 'dropped' && !droppedAllowsRestart(status.reason)) return
           status = { kind: 'none' }
           driver.revive()
-          void startNew().catch(onCreateFail)
+          // Without a renderer it was the engine that did not load.
+          void (renderer ? startNew().catch(onCreateFail) : boot())
         }
         return
       }
@@ -346,7 +347,20 @@
 
     async function boot(): Promise<void> {
       if (!hostEl) return
-      renderer = await createRenderer()
+      try {
+        renderer = await createRenderer()
+      } catch (err) {
+        // The engine did not load. The status line says so, and Enter tries
+        // again. The session is left as it is, since nothing is wrong with it.
+        if (cancelled) return
+        driver.markUnavailable()
+        status = {
+          kind: 'unavailable',
+          cause: 'failed',
+          detail: err instanceof Error ? err.message : String(err),
+        }
+        return
+      }
       // The soft-key row's DECCKM witness (GDK-1995): the live renderer for
       // the cursor-key question only. Cleared with everything else below.
       rendererForKeys = renderer
@@ -358,14 +372,14 @@
       // Behavior starts at the server's default values (GDK-896 R2); a
       // create response overrides them below. The kept-session path never
       // creates, so without this a reopen-in-grace pane would run on
-      // xterm's own 1000-line default until its next fresh session.
+      // the view's own default until its next fresh session.
       renderer.applyBehavior({
         scrollback: TERMINAL_SCROLLBACK_FALLBACK,
         cursorBlink: TERMINAL_CURSOR_BLINK_FALLBACK,
       })
       renderer.fit()
       renderer.onData(handleTerminalData)
-      // Route xterm's own resize through the driver's single sender rather
+      // Route the terminal's own resize through the driver's single sender rather
       // than repeating it here. A duplicate used to advance the size cache
       // and *then* try to send on a socket that was not live — so the cache
       // recorded a size the server had never been told, every later check

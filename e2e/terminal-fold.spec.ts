@@ -4,7 +4,7 @@
  * Reported against docs/media/terminal-hero.ja.mp4: in the clip's last
  * frame a full-width `作` and an ASCII `n` are both missing at the same x,
  * each one character past the right edge of a line. The round that measured
- * it found the pane innocent — at the clip's own geometry the PTY, xterm and
+ * it found the pane innocent — at the clip's own geometry the PTY, the terminal and
  * the painted grid all said 144 — and the TUI in the frame had laid its text
  * out to column 145. What survives here is the half that is ours: the three
  * widths must agree, and a glyph that lands in the last cell must be in the
@@ -16,7 +16,7 @@
  * e2e/demo/terminal-claude.config.ts) and in `ja`, where the CJK metric
  * faces (GDK-1597) are the ones in play.
  *
- * Both reads, always. `readTerm` walks xterm's buffer, which can hold a
+ * Both reads, always. `readTerm` walks the terminal's buffer, which can hold a
  * glyph the DOM renderer clips or drifts off the row; the painted rows are
  * the other owner, and a buffer-only assertion cannot tell them apart.
  *
@@ -61,7 +61,7 @@ async function paintedText(page: Page, mark: string): Promise<string> {
   return read()
 }
 
-/** Write raw bytes into the VT and wait for xterm's parser to drain — write()
+/** Write raw bytes into the VT and wait for the terminal's parser to drain — write()
  *  is asynchronous, so reading the buffer without the callback reads the
  *  state before the payload. */
 async function vtWrite(page: Page, data: string): Promise<void> {
@@ -95,7 +95,7 @@ async function openPane(page: Page): Promise<void> {
   // how long a cold serve takes. We read the render service's cell
   // dimensions — the metric that actually moves when the face lands — via
   // the same `(window as any).__gadakTerm` surface the assertions below
-  // already use; the DOM proxy (.xterm-rows computed styles) only reflects
+  // already use; the DOM proxy (an element's computed styles) only reflects
   // the row box, which does not move with the cell width. The 3.5s deadline
   // is the old sleep as a ceiling: if the geometry never stabilizes we
   // proceed exactly as before.
@@ -120,14 +120,14 @@ test.describe('the terminal pane keeps the glyph in the folding cell (GDK-1844)'
   /*
    * The three widths, at the geometry the clip was recorded at.
    *
-   * GDK-1154 already holds PTY == xterm from the first prompt. What it does
+   * GDK-1154 already holds PTY == terminal from the first prompt. What it does
    * not measure is the third number — the painted grid — and that is the one
    * the report accused: `renderer.ts` open() forces
    * `term.element.style.width = '100%'`, which is 41px wider than the fitted
    * grid here. Measured: the slack is unused space to the right of the last
-   * column, not a column xterm believes in and cannot paint.
+   * column, not a column the terminal believes in and cannot paint.
    */
-  test('the PTY, xterm and the painted grid agree about the width', async ({ page }) => {
+  test('the PTY, the terminal and the painted grid agree about the width', async ({ page }) => {
     test.setTimeout(120_000)
     await openPane(page)
 
@@ -155,7 +155,7 @@ test.describe('the terminal pane keeps the glyph in the folding cell (GDK-1844)'
 
     expect(
       ptyCols,
-      `the PTY and xterm disagree: stty "${stty}" vs xterm ${JSON.stringify(drawn)}`,
+      `the PTY and the terminal disagree: stty "${stty}" vs the terminal ${JSON.stringify(drawn)}`,
     ).toBe(drawn.cols)
 
     // The painted grid, to the cell. Whole columns, not a fraction: a grid
@@ -164,7 +164,7 @@ test.describe('the terminal pane keeps the glyph in the folding cell (GDK-1844)'
     const renderedCols = drawn.screenWidth / drawn.cell
     expect(
       renderedCols,
-      `xterm believes ${drawn.cols} columns but paints ${renderedCols.toFixed(2)} ` +
+      `the terminal believes ${drawn.cols} columns but paints ${renderedCols.toFixed(2)} ` +
         `(screen ${drawn.screenWidth}px / cell ${drawn.cell}px)`,
     ).toBeCloseTo(drawn.cols, 1)
 
@@ -172,10 +172,10 @@ test.describe('the terminal pane keeps the glyph in the folding cell (GDK-1844)'
     // a debugger.
     const attr = await page.locator('html').getAttribute('data-term-widths')
     expect(attr, 'the termWidths debug attribute is missing').not.toBeNull()
-    const [attrPty, attrXterm, attrRendered] = (attr ?? '').split('/').map(Number)
-    expect({ pty: attrPty, xterm: attrXterm }, `data-term-widths="${attr}"`).toEqual({
+    const [attrPty, attrTerminal, attrRendered] = (attr ?? '').split('/').map(Number)
+    expect({ pty: attrPty, terminal: attrTerminal }, `data-term-widths="${attr}"`).toEqual({
       pty: drawn.cols,
-      xterm: drawn.cols,
+      terminal: drawn.cols,
     })
     expect(attrRendered, `data-term-widths="${attr}"`).toBeCloseTo(drawn.cols, 1)
   })

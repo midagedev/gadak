@@ -32,6 +32,11 @@ export interface Settings {
   optionIsMeta: boolean
   /** Rows for each notch of a wheel. */
   wheelRows: number
+  /**
+   * False for a page that brings a field, gestures and a scroll bar of its own, as an app for a phone may: the view draws,
+   * and takes no key, pointer or focus. Only when the view is made.
+   */
+  interactive: boolean
   /** Offers the text to screen readers, as they can't read a canvas. */
   screenReader: boolean
   /** What a program is told that asks for the terminal's name (XTVERSION). */
@@ -54,6 +59,7 @@ const DEFAULTS: Settings = {
   boldIsBright: true,
   optionIsMeta: false,
   wheelRows: 3,
+  interactive: true,
   screenReader: false,
   hostName: 'yeoul',
   label: 'Terminal',
@@ -124,6 +130,13 @@ const LONGEST_UPDATE = 1000
 /** How long a composition stays at the cursor after it was sent, if no output comes. */
 const ECHO = 120
 const BLINK = 530
+
+type Listen = (
+  target: EventTarget,
+  name: string,
+  listener: (event: never) => void,
+  options?: AddEventListenerOptions,
+) => void
 
 const encoder = new TextEncoder()
 
@@ -223,7 +236,9 @@ export class TerminalView {
     const thumb = (this.#thumb = document.createElement('div'))
     thumb.className = 'yeoul-thumb'
     thumb.style.cssText = 'position:absolute;top:0;right:2px;width:6px;border-radius:3px;opacity:0;transition:opacity .2s;z-index:2;cursor:default'
-    root.append(canvas, field, thumb)
+    root.append(canvas)
+    if (this.settings.interactive) root.append(field, thumb)
+    else root.style.cursor = root.style.touchAction = ''
 
     this.#ratio = devicePixelRatio || 1
     this.#painter = new Painter(this.#context, this.#measure(), readTheme(this.settings.theme))
@@ -281,6 +296,11 @@ export class TerminalView {
 
   get focused(): boolean {
     return this.#focused
+  }
+
+  /** The compiled engine, for another view. */
+  get module(): EngineModule {
+    return this.#module
   }
 
   /** For reading rows. */
@@ -991,16 +1011,13 @@ export class TerminalView {
 
   #listen(): void {
     const { element: root } = this
-    const add = (
-      target: EventTarget,
-      name: string,
-      listener: (event: never) => void,
-      options?: AddEventListenerOptions,
-    ) => {
+    const add: Listen = (target, name, listener, options) => {
       target.addEventListener(name, listener as EventListener, options)
       this.#cleanups.push(() => target.removeEventListener(name, listener as EventListener, options))
     }
 
+    this.#watchScreen(add)
+    if (!this.settings.interactive) return
     add(this.#field, 'focus', () => this.#setFocus(true))
     add(this.#field, 'blur', () => this.#setFocus(false))
     add(root, 'paste', (event: ClipboardEvent) => {
@@ -1075,7 +1092,10 @@ export class TerminalView {
       const part = Math.min(Math.max((event.clientY - grip - 2) / Math.max(room, 1), 0), 1)
       this.#scrollTo(Math.round((1 - part) * this.#info.history))
     })
+  }
 
+  /** What changes the picture and isn't input. */
+  #watchScreen(add: Listen): void {
     // A font that arrives late has other cells.
     const fonts = document.fonts as FontFaceSet | undefined
     if (fonts) {

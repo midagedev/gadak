@@ -1,7 +1,7 @@
 /*
  * The terminal dock's own appearance (GDK-1357): dark or follow.
  *
- * The dock paints the dark palette under every app theme by default. xterm's
+ * The dock paints the dark palette under every app theme by default. The usual
  * ANSI palette is a dark-ground palette — measured on paper (#f4efe4), 9 of
  * its 16 colours fall under 3.0:1 (yellow 2.19, bright yellow 1.08, bright
  * white 1.01) — and a band of ink under a paper page is also the seam the

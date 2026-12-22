@@ -4,8 +4,9 @@
 
 ## v0.25.0 — 2026-12-22
 
-**The terminal draws with an engine of its own.** The pane in the desktop app
-and in the browser is now drawn by [yeoul](https://github.com/midagedev/yeoul),
+**The terminal draws with an engine of its own.** The pane in the desktop app,
+in the browser and on the phone's screen is now drawn by
+[yeoul](https://github.com/midagedev/yeoul),
 a terminal engine written for gadak in Rust and compiled to WebAssembly with
 [Rattle](https://github.com/anthropics/rattle), in place of xterm.js. The
 borders of a table with Korean in it join up, and a syllable you are still

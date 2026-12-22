@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * cjk-cell-fit — does a CJK glyph fill the two cells xterm gave it? (GDK-1597)
+ * cjk-cell-fit — does a CJK glyph fill its two cells? (GDK-1597)
  *
  * The defect this measures is perceptual, and the axis that missed it was
  * the absence of a perceptual axis: `web/src/lib/terminal/font-stack.test.ts`
@@ -9,9 +9,10 @@
  * "라 벨 별  비 율 ... 만 들 겠 습 니 다" — a void after every syllable.
  * A gate that measures the name of a font can never see that.
  *
- * So this measures pixels. xterm lays a CJK codepoint across two cells,
- * derives the cell from the *Latin* advance, and pads the difference with
- * per-span letterSpacing rather than scaling the glyph. The visible
+ * So this measures pixels. The numbers here are from xterm.js, which drew
+ * the pane then: it laid a CJK codepoint across two cells, derived the cell
+ * from the *Latin* advance, and padded the difference with per-span
+ * letterSpacing rather than scaling the glyph. The visible
  * signature is therefore very specific: inside a run of CJK with no spaces,
  * voids appear at a fixed width that is a large fraction of a cell — wider
  * than the hairline breaks inside a syllable, narrower than a space.
@@ -51,24 +52,18 @@
  * the thing most likely to move this bar — re-derive from a fresh table
  * rather than nudging the constant.
  *
- * In --render mode there is a second, exact assertion that needs no
- * threshold at all: xterm's per-span `letterSpacing` *is* the padding, and
- * it is readable from the DOM. 4.405px on the Hangul spans before this
- * round, -0.001px after. Pixels are what a capture gives; letterSpacing is
- * what the live pane gives, and the live pane is asserted on the exact
- * number.
- *
  * Every measurement is printed, not just the verdict — "what is the CJK
  * spacing in this capture" is meant to be one command.
  *
- * macOS note: like tools/glyph-joint-check, the verdicts are about font
+ * To measure the pane as it is, take a picture of it: TERMINAL_SHOT_DIR with
+ * `capture CJK cell fit` in e2e/terminal.spec.ts.
+ *
+ * macOS note: the verdicts are about font
  * resolution on this platform. A Linux run can explore; it must not gate.
  *
  * Usage
- *   node tools/cjk-cell-fit.mjs                      render the pane, judge
- *   node tools/cjk-cell-fit.mjs --no-fix             ... without GDK-1597
- *   node tools/cjk-cell-fit.mjs --engine=webkit      the desktop/phone engine
  *   node tools/cjk-cell-fit.mjs --advances           candidate-face table
+ *   ... --engine=webkit                              the desktop/phone engine
  *   node tools/cjk-cell-fit.mjs --png docs/media/terminal-hero-poster.ko.png \
  *        --crop 40,670,900,230 --cell 8
  *
@@ -85,7 +80,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
 const require_ = createRequire(import.meta.url)
 const { chromium, webkit } = require_(path.join(ROOT, 'node_modules', 'playwright'))
-const esbuild = require_(path.join(ROOT, 'node_modules', 'esbuild'))
 
 // ── Thresholds ─────────────────────────────────────────────────────────────
 // Derived 2026-09-09 (GDK-1597) from the three populations tabulated in the
@@ -94,66 +88,6 @@ const esbuild = require_(path.join(ROOT, 'node_modules', 'esbuild'))
 // first cut at 6.0 / +5.0 was wrong.
 const MAX_ABS = Number(process.env.CJK_MAX_ABS ?? 9.0)
 const MAX_OVER_LATIN = Number(process.env.CJK_MAX_OVER_LATIN ?? 8.0)
-// The exact contract, --render only: xterm's per-span letterSpacing is the
-// padding itself. Zero within a rounding hair; 0.05px is a tenth of the
-// smallest padding this defect has ever produced.
-const MAX_SPAN_PAD = Number(process.env.CJK_MAX_SPAN_PAD ?? 0.05)
-/*
- * Why per-span advance is printed and not asserted (GDK-1743, 2026-09-10).
- *
- * The standing hypothesis for the two spaced-out lines was that they had
- * missed the adjusted @font-face — a bold or italic run falling through to
- * the raw system face, drawing at its own narrow advance. If that happened,
- * letterSpacing would read 0 over a visibly short run and this tool's exact
- * axis would be blind to it. So the run's own advance looked like the
- * missing contract.
- *
- * It is not one, because xterm does not leave the advance free. Measured by
- * intervention on 2026-09-10: with U+AC00-D7AF deliberately removed from
- * the Hangul range — the most complete way a span can miss the correction —
- * every Hangul run still measured 15.664px per glyph against a 15.667px
- * cell pair, and letterSpacing went to 4.41667px instead. xterm sizes the
- * span to the cells it owns and pads whatever is left; the padding is
- * therefore the whole signal, and an advance assertion could never go red.
- * Asserting it would be a target dressed as a contract.
- *
- * It is still printed, per style and per wrap half, because it is what
- * makes the letterSpacing number legible: 4.41667px of padding on a
- * 15.667px pair is a third of the run.
- */
-/** Every codepoint xterm lays across two cells — the whole padded surface.
- *  Kept in step with CJK_METRIC_UNICODE_RANGE in
- *  web/src/lib/terminal/cjk-metric.ts. */
-const WIDE_RE =
-  /[\u1100-\u11FF\u2E80-\u2EFF\u3000-\u303F\u3040-\u30FF\u3130-\u318F\u31F0-\u31FF\u3200-\u32FF\u3400-\u4DBF\u4E00-\u9FFF\uA960-\uA97F\uAC00-\uD7AF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]/
-/*
- * The subset the padding is *asserted* on: the syllables, kana and
- * ideographs that carry the text, and the ones this defect was reported
- * against. CJK punctuation and the fullwidth/compatibility forms are
- * measured and printed but not asserted, and the reason is a real limit
- * rather than a convenience: `size-adjust` is a single uniform factor, and
- * a CJK face's punctuation does not share its syllables' advance. Measured
- * 2026-09-09 — in Apple SD Gothic Neo 가 advances 0.865em while 。 advances
- * 0.7738em, so the factor that lands 가 on two cells (139.202%) leaves 。
- * 1.66px short. That residual is 70% smaller than the 5.59px it was before
- * this round, and no font trick closes it; a face with uniform CJK advances
- * would, which is the bundling question left to the lead. Asserting it here
- * would make the gate a target instead of a contract.
- *
- * Addendum 2026-09-10 (GDK-1743, GDK-1736): on this machine the residual is
- * zero, because Apple SD Gothic Neo is not the face that gets picked.
- * pickCjkMetricFace takes the *least* correction, which is AppleGothic, and
- * AppleGothic advances 、。，．「」 at 1.0em — exactly its 가. So does
- * Hiragino Sans for its kana. The factor that lands a syllable on two cells
- * lands the punctuation there too, and the styles pane measures 0.01px of
- * padding across 「완료」，. The air a reader still sees after 、 is that
- * glyph's own side bearing, which is how 、 is drawn in a fullwidth box, not
- * a cell the renderer left unfilled. The paragraph above stays because the
- * limit it describes is real and returns the moment the pick changes — it
- * is a property of the face, not of the code.
- */
-const ASSERT_RE =
-  /[\u1100-\u11FF\u3040-\u30FF\u3130-\u318F\u31F0-\u31FF\u3400-\u4DBF\u4E00-\u9FFF\uA960-\uA97F\uAC00-\uD7AF\uF900-\uFAFF]/
 // The void-run band, in cells. Below MID_LO are the hairline breaks inside a
 // syllable and between Latin letters; above MID_HI is a space.
 const MID_LO = 0.4
@@ -162,57 +96,6 @@ const MID_HI = 0.8
 // the verdict is re-reported at 30 and 60 so a result that flips on the
 // threshold is visible rather than silent.
 const TH = Number(process.env.CJK_TH ?? 40)
-
-// ── Sample text ────────────────────────────────────────────────────────────
-// Row 0 and 1 are the two scripts the recordings actually show, taken from
-// the poster's own output so the measurement is of the shipped sentence.
-// Row 2 is the Latin reference on the same frame — same face, same size,
-// same background — which is what makes the comparison a comparison.
-const ROWS = [
-  '라벨별 비율 대시보드를 만들겠습니다.',
-  'ラベル別の比率ダッシュボードを作ります。',
-  'Made 1 scratchpad edit, ran 1 shell command',
-]
-const CJK_ROWS = [0, 1]
-const LATIN_ROWS = [2]
-
-/*
- * The second pane: the same syllables under every attribute a TUI actually
- * emits, plus a line long enough to wrap (GDK-1743).
- *
- * Kept apart from ROWS on purpose. ROWS carries the pixel thresholds, which
- * were derived from three specific populations (see the header) and stay
- * comparable only while the sample does; and a wrapping line renders as two
- * inked bands, which would break the row-to-role mapping that mode asserts.
- * This pane is measured on the exact axes instead — per-span letterSpacing
- * and per-span advance — which need no threshold derivation at all.
- *
- * The attributes are the ones the report named: the echoed user prompt and
- * the continuation half of a wrapped bullet were the two lines a vision
- * pass called spaced-out, and dim/bold/italic were the standing hypothesis
- * for why. Every style is here so the answer is measured rather than
- * argued, and so a later @font-face that forgets `font-weight` is caught by
- * a gate instead of by an eye on a poster.
- */
-const STYLE_ROWS = [
-  ['normal', '\u001b[0m라벨별 비율 대시보드'],
-  ['bold', '\u001b[1m라벨별 비율 대시보드\u001b[0m'],
-  ['dim', '\u001b[2m라벨별 비율 대시보드\u001b[0m'],
-  ['italic', '\u001b[3m라벨별 비율 대시보드\u001b[0m'],
-  ['bold-italic', '\u001b[1;3m라벨별 비율 대시보드\u001b[0m'],
-  // The echoed prompt: xterm draws an inverse run as its own spans over a
-  // painted background, which is also what blinds the --png band mode.
-  ['inverse (echoed prompt)', '\u001b[7m라벨별 비율\u001b[0m'],
-  ['kana bold', '\u001b[1mラベル別の比率\u001b[0m'],
-  // Wider than STYLE_COLS, so xterm wraps it and the continuation half is
-  // re-sliced into fresh spans — the second hypothesis, measured.
-  // Fullwidth punctuation: the ja half of the report (GDK-1736). Measured,
-  // not asserted — see styleFindings.
-  ['punctuation ko', '라벨 분포가 확인됐습니다、 만들었습니다。 「완료」，'],
-  ['punctuation ja', 'ラベル分布、確認しました。「完了」，'],
-  ['wrapped', '이슈 라벨별 비율을 백분율로 보여주는 대시보드를 지금 만들어줘 라벨은 여러 개 가질 수 있어'],
-]
-const STYLE_COLS = 36
 
 // ── Candidate faces (--advances) ───────────────────────────────────────────
 // The 1:2 question, answered by measurement rather than by reputation. A
@@ -246,11 +129,15 @@ if (!['chromium', 'webkit'].includes(engineName)) {
   process.exit(64)
 }
 const OUT = path.resolve(val('--out', path.join(__dirname, 'cjk-cell-fit.out')))
-const applyFix = !flag('--no-fix')
 const asJson = flag('--json')
 
+if (!flag('--advances') && !val('--png')) {
+  console.error('cjk-cell-fit: --png <file> --crop x,y,w,h, or --advances')
+  process.exit(64)
+}
+
 // ── The measurement, as a string the page evaluates ────────────────────────
-// One implementation for both modes: given an ImageData-backed grid it finds
+// Given an ImageData-backed grid it finds
 // text lines, then per line the void runs inside the line's ink extent.
 const MEASURE_FN = `
 function measureBand(data, w, h, th) {
@@ -378,86 +265,9 @@ function scoreLine(line, cell, th) {
   }
 }
 
-/** The exact axis: every span whose text is wide must carry no padding.
- *  --render only — a PNG has no DOM. Returns finding strings. */
-function spanPadFindings(spans) {
-  const findings = []
-  const noted = []
-  for (const [i, row] of spans.entries()) {
-    for (const s of row) {
-      if (!s.t || !WIDE_RE.test(s.t)) continue
-      const pad = s.ls ? parseFloat(s.ls) : 0
-      if (Math.abs(pad) <= MAX_SPAN_PAD) continue
-      const line =
-        `row${i} ${JSON.stringify(s.t.slice(0, 12))}: xterm padded the cell by ${pad}px ` +
-        `(|pad| > ${MAX_SPAN_PAD})`
-      if (ASSERT_RE.test(s.t)) findings.push(`${line} — the glyph does not fill its two cells`)
-      else noted.push(`${line} — punctuation/compatibility form, measured not asserted`)
-    }
-  }
-  return { findings, noted }
-}
-
-/*
- * The styles pane, judged on the two exact axes.
- *
- * `rows` is what the page handed back: one entry per inked terminal row,
- * each a list of {t, ls, w} spans. `labels` maps a row onto the style that
- * wrote it — a wrapping line owns more than one row, so the mapping is
- * carried, not computed.
- *
- * Only spans whose every codepoint is wide are judged. A mixed span would
- * make the expected advance a sum over two cell widths, and xterm does not
- * produce one here; asserting a span the renderer never emits would be
- * measuring the harness.
- */
-function styleFindings(rows, labels, cell) {
-  const findings = []
-  const table = []
-  const noted = []
-  const want = cell * 2
-  for (const [i, row] of rows.entries()) {
-    const label = labels[i] ?? `row${i}`
-    for (const sp of row) {
-      const chars = [...(sp.t ?? '')]
-      if (!chars.length || !chars.every((c) => WIDE_RE.test(c))) continue
-      const pad = sp.ls ? parseFloat(sp.ls) : 0
-      const per = sp.w / chars.length
-      const off = per - want
-      /*
-       * Punctuation is measured and printed, never asserted — the same
-       * limit the band mode records. `size-adjust` is one uniform factor
-       * and a face's punctuation need not share its syllables' advance.
-       *
-       * On the faces this actually picks it does: measured 2026-09-10,
-       * AppleGothic and Hiragino Sans both advance 、。，．「」 at 1.0em,
-       * exactly their 가/あ, so the factor that lands a syllable on two
-       * cells lands the punctuation there too and the padding reads 0.
-       * (GDK-1736's 1.66px residual was measured against Apple SD Gothic
-       * Neo, which loses the pick to AppleGothic because it needs more
-       * correction.) The visible air after 、 is then the glyph's own side
-       * bearing — 、 draws in the lower-left of its fullwidth box by
-       * design — and not a cell the renderer failed to fill.
-       */
-      if (!chars.some((c) => ASSERT_RE.test(c))) {
-        noted.push({ label, t: sp.t, n: chars.length, ls: pad, per, off })
-        continue
-      }
-      table.push({ label, t: sp.t, n: chars.length, ls: pad, per, off })
-      if (Math.abs(pad) > MAX_SPAN_PAD) {
-        findings.push(
-          `${label} ${JSON.stringify(sp.t.slice(0, 10))}: xterm padded the cell by ${pad}px ` +
-            `(|pad| > ${MAX_SPAN_PAD}) — the glyph does not fill its two cells`,
-        )
-      }
-    }
-  }
-  return { findings, table, noted }
-}
-
-function verdict(cjk, latin, spanFindings = []) {
+function verdict(cjk, latin) {
   const ref = latin.length ? Math.max(...latin.map((l) => l.midVoidRatio)) : 0
-  const findings = [...spanFindings]
+  const findings = []
   for (const c of cjk) {
     if (c.midVoidRatio > MAX_ABS) {
       findings.push(`line y=${c.y0}-${c.y1}: midVoidRatio ${c.midVoidRatio}% > MAX_ABS ${MAX_ABS}%`)
@@ -471,8 +281,8 @@ function verdict(cjk, latin, spanFindings = []) {
   return { latinRef: ref, findings, pass: findings.length === 0 }
 }
 
-function report(title, cjk, latin, extra = {}, spanFindings = []) {
-  const v = verdict(cjk, latin, spanFindings)
+function report(title, cjk, latin, extra = {}) {
+  const v = verdict(cjk, latin)
   console.log(`\n── ${title} ───────────────────────────────────`)
   for (const [k, x] of Object.entries(extra)) console.log(`   ${k}: ${x}`)
   console.log(
@@ -619,249 +429,12 @@ async function modePng(browser) {
   return { mode: 'png', file, crop, cell, lines: scored, verdict: v }
 }
 
-// ── Mode: --render (default) ───────────────────────────────────────────────
-/** app.css's --font-mono-terminal, read from the file so the tool can never
- *  drift from the shipped token. Locale block last wins, like the browser. */
-function shippedStack(lang) {
-  const css = fs.readFileSync(path.join(ROOT, 'web/src/app.css'), 'utf8')
-  const all = [...css.matchAll(/--font-mono-terminal:\s*([^;]+);/g)].map((m) =>
-    m[1].replace(/\s+/g, ' ').trim(),
-  )
-  if (!all.length) throw new Error('cjk-cell-fit: app.css declares no --font-mono-terminal')
-  // Two declarations today: the default block and the ja override. Pick by
-  // which declaration the locale's own block carries.
-  const jaBlockStart = css.search(/:root:lang\(ja\)|\[lang\^?=['"]?ja/)
-  if (lang?.startsWith('ja') && all.length > 1) return all[all.length - 1]
-  if (jaBlockStart < 0 && all.length > 1) return all[0]
-  return all[0]
-}
-
-/** cjk-metric.ts's own installCjkMetricFaces, bundled for the page — the gate
- *  measures the shipped module, not a copy of its algorithm. */
-function bundleProtocol() {
-  const r = esbuild.buildSync({
-    entryPoints: [path.join(ROOT, 'web/src/lib/terminal/cjk-metric.ts')],
-    bundle: true,
-    format: 'iife',
-    globalName: 'GadakProtocol',
-    write: false,
-    platform: 'browser',
-    target: 'es2020',
-  })
-  return r.outputFiles[0].text
-}
-
-/*
- * The styles pane: one terminal, one screenshot, the two exact axes.
- *
- * Rendered as its own page rather than as extra ROWS because it wraps on
- * purpose and the band mode maps rows onto roles by index.
- */
-async function renderStylesPane(browser, { stack, lang, XTERM_JS, XTERM_CSS, PROTOCOL }) {
-  const written = STYLE_ROWS.map(([, text]) => text)
-  const html =
-    `<!DOCTYPE html><html lang="${lang}"><head><meta charset="utf-8"><style>${XTERM_CSS}\n` +
-    'html,body{margin:0;padding:0;background:#111}#t{width:420px;height:280px}\n' +
-    `</style></head><body><div id="t"></div>\n<script>${XTERM_JS}</script>\n` +
-    `<script>${PROTOCOL}</script>\n<script>\n` +
-    `const STACK = ${JSON.stringify(stack)};\n` +
-    `const APPLY = ${JSON.stringify(applyFix)};\n` +
-    `const ROWS = ${JSON.stringify(written)};\n` +
-    `const used = APPLY ? GadakProtocol.installCjkMetricFaces({ stack: STACK }) : STACK;\n` +
-    `const term = new Terminal({ fontFamily: used, fontSize: 13, allowTransparency: false,\n` +
-    `  theme: { background: '#111111', foreground: '#e6e0d4' }, cols: ${STYLE_COLS}, rows: ${written.length + 4} });\n` +
-    `term.open(document.getElementById('t'));\nterm.write(ROWS.join('\\r\\n'));\n` +
-    `window.__diag = () => {\n` +
-    `  const d = term._core._renderService.dimensions;\n` +
-    `  const rows = [...document.querySelectorAll('.xterm-rows > div')]\n` +
-    `    .map(r => [...r.children]\n` +
-    `      .filter(s => s.textContent && s.textContent.trim())\n` +
-    `      .map(s => ({ t: s.textContent, ls: s.style.letterSpacing || '',\n` +
-    `                   w: s.getBoundingClientRect().width })))\n` +
-    `    .filter(r => r.length);\n` +
-    `  return { cell: d.css.cell, rows };\n` +
-    `};\n` +
-    `requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => { window.__ready = 1 }, 200)));\n` +
-    '</script></body></html>'
-
-  const page = await browser.newPage({ viewport: { width: 460, height: 300 }, deviceScaleFactor: 2 })
-  await page.setContent(html, { waitUntil: 'load' })
-  await page.waitForFunction('window.__ready')
-  const diag = await page.evaluate(() => window.__diag())
-  const shot = path.join(OUT, `styles-${engineName}-${applyFix ? 'fix' : 'nofix'}.png`)
-  await page.locator('#t').screenshot({ path: shot })
-  await page.close()
-
-  // Rows come back in written order; the wrapped entry is the only one that
-  // owns more than one, and it is the last, so anything past the written
-  // count belongs to it. Assert that rather than assume it — a sample that
-  // wrapped where it was not meant to would silently relabel every row.
-  const labels = []
-  for (const [label] of STYLE_ROWS) labels.push(label)
-  const extra = diag.rows.length - written.length
-  if (extra < 0) {
-    console.error(
-      `cjk-cell-fit: styles pane wrote ${written.length} lines but only ${diag.rows.length} inked — ` +
-        `the sample did not render as written, so the style labels cannot be trusted.`,
-    )
-    process.exit(3)
-  }
-  for (let i = 0; i < extra; i++) labels.push(`${STYLE_ROWS.at(-1)[0]} (continuation ${i + 1})`)
-  if (extra === 0) {
-    console.error(
-      `cjk-cell-fit: the wrapped sample did not wrap at ${STYLE_COLS} cols — ` +
-        `the continuation half is what this pane exists to measure.`,
-    )
-    process.exit(3)
-  }
-
-  const { findings, table, noted } = styleFindings(diag.rows, labels, diag.cell.width)
-  console.log(`\n── styles & wrap ${engineName} ${applyFix ? '(GDK-1597 applied)' : '(--no-fix)'} ─────────`)
-  console.log(`   shot: ${path.relative(ROOT, shot)}`)
-  console.log(`   two cells = ${(diag.cell.width * 2).toFixed(3)}px   asserted: |letterSpacing| <= ${MAX_SPAN_PAD}px`)
-  console.log('   advance/glyph is printed, not asserted — xterm sizes the span to its cells either way.')
-  console.log('   style                        run          n   letterSpacing   advance/glyph   off')
-  for (const r of table) {
-    console.log(
-      `   ${r.label.padEnd(28)} ${JSON.stringify(r.t.slice(0, 6)).padEnd(12)} ${String(r.n).padStart(2)} ` +
-        `${r.ls.toFixed(5).padStart(14)} ${r.per.toFixed(3).padStart(15)} ${r.off.toFixed(3).padStart(7)}`,
-    )
-  }
-  if (noted.length) {
-    console.log('   measured, not asserted (punctuation and compatibility forms):')
-    for (const r of noted) {
-      console.log(
-        `   ${r.label.padEnd(28)} ${JSON.stringify(r.t.slice(0, 6)).padEnd(12)} ${String(r.n).padStart(2)} ` +
-          `${r.ls.toFixed(5).padStart(14)} ${r.per.toFixed(3).padStart(15)} ${r.off.toFixed(3).padStart(7)}`,
-      )
-    }
-  }
-  if (!findings.length) {
-    console.log('   PASS — every style and both wrap halves fill their two cells.')
-  } else {
-    console.log('   FAIL — a style or a wrap half is not on the grid:')
-    for (const f of findings) console.log(`     ${f}`)
-  }
-  return { shot, cell: diag.cell.width, table, findings, pass: findings.length === 0 }
-}
-
-async function modeRender(browser) {
-  fs.mkdirSync(OUT, { recursive: true })
-  const XTERM_JS = fs.readFileSync(path.join(ROOT, 'node_modules/@xterm/xterm/lib/xterm.js'), 'utf8')
-  const XTERM_CSS = fs.readFileSync(path.join(ROOT, 'node_modules/@xterm/xterm/css/xterm.css'), 'utf8')
-  const PROTOCOL = bundleProtocol()
-  const lang = val('--lang', 'ko-KR')
-  const stack = val('--stack', shippedStack(lang))
-  const results = []
-
-  for (const [tag, sample] of [['cjk', ROWS]]) {
-    const html =
-      `<!DOCTYPE html><html lang="${lang}"><head><meta charset="utf-8"><style>${XTERM_CSS}\n` +
-      'html,body{margin:0;padding:0;background:#111}#t{width:760px;height:120px}\n' +
-      `</style></head><body><div id="t"></div>\n<script>${XTERM_JS}</script>\n` +
-      `<script>${PROTOCOL}</script>\n<script>\n` +
-      `const STACK = ${JSON.stringify(stack)};\n` +
-      `const APPLY = ${JSON.stringify(applyFix)};\n` +
-      `const ROWS = ${JSON.stringify(sample)};\n` +
-      `const used = APPLY ? GadakProtocol.installCjkMetricFaces({ stack: STACK }) : STACK;\n` +
-      // fontSize 13 (--text-terminal), no lineHeight/letterSpacing — the
-      // values web/src/lib/terminal/renderer.ts termOptions() ships.
-      `const term = new Terminal({ fontFamily: used, fontSize: 13, allowTransparency: false,\n` +
-      `  theme: { background: '#111111', foreground: '#e6e0d4' }, cols: 58, rows: ${sample.length + 1} });\n` +
-      `term.open(document.getElementById('t'));\nterm.write(ROWS.join('\\r\\n'));\n` +
-      `window.__diag = () => {\n` +
-      `  const d = term._core._renderService.dimensions;\n` +
-      `  const spans = [...document.querySelectorAll('.xterm-rows > div')].map(r =>\n` +
-      `    [...r.children].map(s => ({ t: s.textContent, ls: s.style.letterSpacing || '' })));\n` +
-      `  return { cell: d.css.cell, used, faces: (document.getElementById('gadak-cjk-metric-faces')||{}).textContent || '', spans };\n` +
-      `};\n` +
-      `requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => { window.__ready = 1 }, 200)));\n` +
-      '</script></body></html>'
-
-    const page = await browser.newPage({ viewport: { width: 800, height: 180 }, deviceScaleFactor: 2 })
-    await page.setContent(html, { waitUntil: 'load' })
-    await page.waitForFunction('window.__ready')
-    const diag = await page.evaluate(() => window.__diag())
-    const shot = path.join(OUT, `${tag}-${engineName}-${applyFix ? 'fix' : 'nofix'}.png`)
-    await page.locator('#t').screenshot({ path: shot })
-    const b64 = fs.readFileSync(shot).toString('base64')
-    const raw = await page.evaluate(
-      async ([b64, th, fn]) => {
-        // eslint-disable-next-line no-eval
-        eval(fn)
-        const img = new Image()
-        img.src = 'data:image/png;base64,' + b64
-        await img.decode()
-        const c = document.createElement('canvas')
-        c.width = img.width
-        c.height = img.height
-        c.getContext('2d').drawImage(img, 0, 0)
-        // eslint-disable-next-line no-undef
-        return measureBand(c.getContext('2d').getImageData(0, 0, img.width, img.height).data, img.width, img.height, th)
-      },
-      [b64, TH, MEASURE_FN],
-    )
-    await page.close()
-
-    // deviceScaleFactor 2, so the shot's cell is twice the CSS cell. The
-    // tool knows the cell from xterm itself here — no guessing.
-    const cell = diag.cell.width * 2
-    const scored = raw.lines.map((l) => scoreLine(l, cell, TH))
-    // Rows were written in a known order and every one of them inked, so
-    // the row index maps straight onto the sample. Assert that rather than
-    // assume it: a dropped row would silently move every role.
-    if (scored.length !== sample.length) {
-      console.error(
-        `cjk-cell-fit: wrote ${sample.length} rows but found ${scored.length} inked text lines ` +
-          `in ${shot} — the sample did not render as written, so the roles cannot be trusted.`,
-      )
-      process.exit(3)
-    }
-    console.log(`\n   stack in use: ${diag.used}`)
-    console.log(`   xterm cell: ${diag.cell.width.toFixed(4)} x ${diag.cell.height} css px`)
-    console.log(`   declared faces: ${diag.faces ? '\n     ' + diag.faces.split('\n').join('\n     ') : '(none)'}`)
-    console.log('   xterm per-span letterSpacing (the padding, straight from the DOM):')
-    for (const [i, r] of diag.spans.entries()) {
-      const s = r.filter((x) => x.t && x.t.trim()).map((x) => `${JSON.stringify(x.t)}=${x.ls || 'default'}`)
-      if (s.length) console.log(`     row${i}: ${s.join('  ')}`.slice(0, 300))
-    }
-    const { findings: spanFindings, noted: spanNoted } = spanPadFindings(diag.spans)
-    for (const n of spanNoted) console.log(`   residual (not asserted): ${n}`)
-    const v = report(
-      `render ${engineName} ${applyFix ? '(GDK-1597 applied)' : '(--no-fix)'}`,
-      CJK_ROWS.map((i) => scored[i]),
-      LATIN_ROWS.map((i) => scored[i]),
-      {
-        shot: path.relative(ROOT, shot),
-        lang,
-        'max |span padding| (asserted glyphs)': `${Math.max(
-          0,
-          ...diag.spans.flat().filter((x) => x.t && ASSERT_RE.test(x.t)).map((x) => Math.abs(parseFloat(x.ls) || 0)),
-        ).toFixed(5)}px (limit ${MAX_SPAN_PAD})`,
-      },
-      spanFindings,
-    )
-    results.push({ mode: 'render', engine: engineName, applyFix, shot, cell, diag, lines: scored, verdict: v })
-  }
-  const styles = await renderStylesPane(browser, { stack, lang, XTERM_JS, XTERM_CSS, PROTOCOL })
-  const out = results[0]
-  out.styles = styles
-  // One verdict for the run: the band axis and the styles axis both gate.
-  out.verdict = {
-    ...out.verdict,
-    findings: [...out.verdict.findings, ...styles.findings],
-    pass: out.verdict.pass && styles.pass,
-  }
-  return out
-}
-
 // ── main ───────────────────────────────────────────────────────────────────
 const browser = await (engineName === 'webkit' ? webkit : chromium).launch()
 let result
 try {
   if (flag('--advances')) result = { mode: 'advances', rows: await modeAdvances(browser) }
-  else if (val('--png')) result = await modePng(browser)
-  else result = await modeRender(browser)
+  else result = await modePng(browser)
 } finally {
   await browser.close()
 }

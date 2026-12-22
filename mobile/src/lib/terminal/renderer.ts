@@ -1,22 +1,23 @@
-// Phone terminal renderer (GDK-865). xterm.js + fit addon only: the phone
-// must not resolve ghostty-web (WASM, megabytes) or the webgl addon (paints
-// a blank canvas headless — measured on the web side).
+// Phone terminal renderer (GDK-865): yeoul, the same engine and view as the
+// web pane, told to draw and nothing else. Keystrokes come from the screen's
+// own .ime field and the key bar, scrolling from the touch gesture in
+// Shell.svelte, so the view gets no field, no thumb and no focus.
 //
-// The contract (TerminalRenderer, createUtf8StreamDecoder,
-// TERMINAL_CHROME_VARS) lives in web/src/lib/terminal/protocol.ts so this
-// file never imports web/src/lib/terminal/renderer.ts, which holds
-// `import('ghostty-web')`. Chrome colour *names* come from that shared
-// list (GDK-1109); the fallback values are phone-owned.
+// The contract (TerminalRenderer, TERMINAL_CHROME_VARS) lives in
+// web/src/lib/terminal/protocol.ts so this file never imports
+// web/src/lib/terminal/renderer.ts, which is the web app's. Colour *names*
+// come from that shared list (GDK-1109).
 
 import {
-  createUtf8StreamDecoder,
+  TERMINAL_ANSI_VARS,
   TERMINAL_CHROME_VARS,
   terminalFontFamily,
   type TerminalRenderer,
   watchChromeVars,
 } from '../../../../web/src/lib/terminal/protocol'
 import { installCjkMetricFaces } from '../../../../web/src/lib/terminal/cjk-metric'
-import { neutraliseHelperTextarea } from './helper-textarea'
+import { TerminalView } from '../../../../web/src/lib/terminal/yeoul/view'
+import { engineModule, exposeTerm } from '../../../../web/src/lib/terminal/yeoul-shared'
 import type { CursorKeyMode } from '../../../../web/src/lib/terminal/keys'
 import type { BufferType, MouseTrackingMode } from './scroll-gesture'
 
@@ -38,7 +39,7 @@ function cssVar(name: string, fallback: string): string {
  * leads with ui-monospace on purpose (app-wide face, code chips and tables
  * where a box grid never occurs), --font-mono-terminal is the one that leads
  * with Menlo, because WebKit resolves ui-monospace to SF Mono, whose
- * box-glyph ink undershoots the cell xterm derives — a 1px seam at every
+ * box-glyph ink undershoots the cell — a 1px seam at every
  * row boundary. The phone read --font-mono until GDK-1131, so the one
  * surface where box drawing actually matters — a full-screen TUI on a
  * 48-column phone grid — was the one still riding the seam the web had
@@ -48,59 +49,12 @@ export function fontFamily(read: (name: string) => string = readCssVar): string 
   return terminalFontFamily(read)
 }
 
-/** Chrome colours only — ANSI palette stays the library default so a light
- *  paper theme does not invert black/white. Variable names come from the
- *  shared protocol list (GDK-1109); the phone's fallbacks are empty so
- *  xterm's own default stands until the stylesheet loads. */
-function chromeTheme(): {
-  background: string
-  foreground: string
-  cursor: string
-  cursorAccent: string
-  selectionBackground: string
-} {
-  return {
-    background: cssVar(TERMINAL_CHROME_VARS.background, ''),
-    foreground: cssVar(TERMINAL_CHROME_VARS.foreground, ''),
-    cursor: cssVar(TERMINAL_CHROME_VARS.cursor, ''),
-    cursorAccent: cssVar(TERMINAL_CHROME_VARS.cursorAccent, ''),
-    selectionBackground: cssVar(TERMINAL_CHROME_VARS.selectionBackground, ''),
-  }
-}
-
-type TermHook = {
-  /** Live DEC private modes; `modes` is xterm's public getter. */
-  modes?: {
-    applicationCursorKeysMode?: boolean
-    /** xterm's union, kept as a plain string so a partial double still fits. */
-    mouseTrackingMode?: string
-  }
-  buffer?: {
-    active?: {
-      type?: string
-      length: number
-      viewportY?: number
-      baseY?: number
-      getLine(y: number): { translateToString(trimRight?: boolean): string } | undefined
-    }
-  }
-  scrollLines?(n: number): void
-  cols: number
-  rows: number
-}
-
-declare global {
-  interface Window {
-    /** Underlying xterm Terminal, tests only (GDK-865). */
-    __gadakTerm?: TermHook
-    // __gadakShellDrop lives in ./transport, beside the seam that sets it.
-  }
-}
-
-function exposeTerm(term: TermHook | undefined): void {
-  if (typeof window === 'undefined') return
-  if (term) window.__gadakTerm = term
-  else delete window.__gadakTerm
+/** The chrome and the sixteen ANSI colours, by the names the web pane reads
+ *  (GDK-1109). A token that is missing is '', and the view has its own colour
+ *  for that until the stylesheet is there. */
+function chromeTheme(): Record<string, string> {
+  const vars = { ...TERMINAL_CHROME_VARS, ...TERMINAL_ANSI_VARS }
+  return Object.fromEntries(Object.entries(vars).map(([slot, name]) => [slot, cssVar(name, '')]))
 }
 
 /** Only reached when the stylesheet has not loaded; the token owns the value. */
@@ -115,27 +69,12 @@ function readCssVar(name: string): string {
   return cssVar(name, '')
 }
 
-/*
- * GDK-899 — the scroll router's context reads, as pure filters. They exist
- * separately from the renderer object because the contract is "a term that
- * lacks the field reads the safe default, never throws": `window.__gadakTerm`
- * is typed TermHook precisely so a partial double can sit there, and the
- * wiring below optional-chains every read through these.
- */
-
-/** Only xterm's four tracking modes count; anything else is no mouse interest. */
-export function readMouseTrackingMode(raw: unknown): MouseTrackingMode {
-  return raw === 'x10' || raw === 'vt200' || raw === 'drag' || raw === 'any' ? raw : 'none'
-}
-
-/** Alternate only when the active buffer says so — the default is the normal one. */
-export function readBufferType(raw: unknown): BufferType {
-  return raw === 'alternate' ? 'alternate' : 'normal'
-}
-
-/** A missing or non-finite offset is 0 — the indicator must not render NaN. */
-export function readBufferOffset(raw: unknown): number {
-  return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0
+/** The engine's names for what a program wants of the mouse, in the scroll router's (GDK-899). */
+export const MOUSE_TRACKING: Record<TerminalView['info']['modes']['mouse'], MouseTrackingMode> = {
+  none: 'none',
+  click: 'vt200',
+  drag: 'drag',
+  motion: 'any',
 }
 
 /**
@@ -153,9 +92,8 @@ export interface TerminalBehavior {
 export interface PhoneTerminalRenderer extends TerminalRenderer {
   /**
    * Applies create-session behavior to the live terminal (GDK-896 R3).
-   * xterm takes options after construction (scrollback reallocates the
-   * buffer), so this lands between the create response and the first
-   * replay byte — nothing is frozen at open. Web sibling:
+   * This lands between the create response and the first replay byte —
+   * nothing is frozen at open. Web sibling:
    * BehaviorTerminalRenderer.applyBehavior.
    */
   applyBehavior(b: TerminalBehavior): void
@@ -163,18 +101,18 @@ export interface PhoneTerminalRenderer extends TerminalRenderer {
   reset(): void
   /**
    * DECCKM as the application currently has it (GDK-899). The key bar
-   * writes to the socket directly instead of going through xterm's
-   * keyboard path, so it has to ask for this — xterm cannot tell it.
+   * writes to the socket directly instead of going through a
+   * keyboard path of the view, so it has to ask for this.
    */
   cursorKeyMode(): CursorKeyMode
   /** Live mouse-tracking mode for the scroll router (GDK-899). */
   mouseTrackingMode(): MouseTrackingMode
   /** Which buffer owns the screen — alternate-screen TUIs own their scroll. */
   bufferType(): BufferType
-  /** Scroll the local viewport by n rows (xterm sign: negative = toward history). */
+  /** Scroll the local viewport by n rows (negative = toward history). */
   scrollLines(n: number): void
   /**
-   * Changes the grid's font size on a live terminal (GDK-901): the option
+   * Changes the grid's font size on a live terminal (GDK-901): the font
    * first, then a fit, because a new size means new cell metrics — without
    * the fit the pane keeps its old cols/rows against bigger glyphs and the
    * server is never told. Boot already applied the preference to
@@ -186,148 +124,91 @@ export interface PhoneTerminalRenderer extends TerminalRenderer {
   viewport(): { viewportY: number; baseY: number }
 }
 
+/** Rejects when the engine does not load; the screen says so and offers another try. */
 export async function createRenderer(): Promise<PhoneTerminalRenderer> {
-  const [{ Terminal }, { FitAddon }] = await Promise.all([
-    import('@xterm/xterm'),
-    import('@xterm/addon-fit'),
-    import('@xterm/xterm/css/xterm.css'),
-  ])
-  const theme = chromeTheme()
-  const term = new Terminal({
-    fontSize: terminalFontSize(),
-    allowTransparency: false,
-    // No scrollback/cursorBlink here (GDK-896 R3): behavior comes from the
-    // create response, applied via applyBehavior once the pane knows it —
-    // the server is the single owner of those values, not this file. The
-    // scrollback value still means client-side history, distinct from the
-    // serve's 256 KiB reconnect ring: that ring is what a *reattaching*
-    // client replays, this is what the person can scroll back through in
-    // one session.
-    // GDK-1597, same call as the web sibling: xterm pads a CJK cell with
-    // letterSpacing instead of scaling the glyph, so 한글 reads spaced out
-    // until an advance-corrected face is declared. Measured per platform in
-    // the shared owner (protocol.ts), because the correction is a ratio to
-    // whatever Latin face the lead resolved to.
-    fontFamily: installCjkMetricFaces({ stack: fontFamily() }),
-    theme,
-    cols: 80,
-    rows: 24,
-    // Display only. Phone keystrokes go through the IME field and the key
-    // bar (DESIGN.md §10.3); PTY echo is what paints. Local echo would
-    // double every character.
-    disableStdin: true,
-  })
-  const fitAddon = new FitAddon()
-  term.loadAddon(fitAddon)
-  const decoder = createUtf8StreamDecoder()
+  const module = await engineModule()
   const encoder = new TextEncoder()
   let dataCb: ((bytes: Uint8Array) => void) | null = null
   let resizeCb: ((cols: number, rows: number) => void) | null = null
-  const unData = term.onData((s) => {
-    dataCb?.(encoder.encode(s))
-  })
-  const unResize = term.onResize(({ cols, rows }) => {
-    resizeCb?.(cols, rows)
-  })
+  const view = new TerminalView(
+    module,
+    {
+      // Display only. Phone keystrokes go through the IME field and the key
+      // bar (DESIGN.md §10.3); PTY echo is what paints.
+      interactive: false,
+      fontSize: terminalFontSize(),
+      // GDK-1597, same call as the web sibling: which CJK face fits its two
+      // cells is measured per platform in the shared owner, because it is a
+      // ratio to whatever Latin face the lead resolved to.
+      fontFamily: installCjkMetricFaces({ stack: fontFamily() }),
+      theme: chromeTheme(),
+      // No scrollback/cursorBlink here (GDK-896 R3): behavior comes from the
+      // create response, applied via applyBehavior once the pane knows it.
+    },
+    {
+      data: (text) => dataCb?.(encoder.encode(text)),
+      resize: (cols, rows) => resizeCb?.(cols, rows),
+      failure: (err) => console.error('gadak: the terminal engine failed and started again', err),
+    },
+  )
   // GDK-1156: the phone has exactly one live theme path — the OS, which
   // flips on its own at sunset — and it used to leave the pane in the
   // previous scheme's ink. The watcher is shared with the web renderer so
-  // the two surfaces cannot drift on when the chrome is re-read; the phone
-  // simply has fewer causes for it to catch.
+  // the two surfaces cannot drift on when the chrome is re-read.
   const chromeWatch = watchChromeVars(
     () => JSON.stringify(chromeTheme()),
-    () => {
-      term.options.theme = chromeTheme()
-    },
+    () => view.setTheme(chromeTheme()),
   )
+  // GDK-1986: iOS sends a mouse event of its own after a tap. Where it lands
+  // on something that takes no text, the browser would take the focus from the
+  // .ime field, and the keyboard that the tap just raised would go down again.
+  view.element.addEventListener('mousedown', (ev) => ev.preventDefault())
 
   return {
-    name: 'xterm',
+    name: 'yeoul',
     get cols() {
-      return term.cols
+      return view.cols
     },
     get rows() {
-      return term.rows
+      return view.rows
     },
     applyBehavior(b: TerminalBehavior) {
-      term.options.scrollback = b.scrollback
-      term.options.cursorBlink = b.cursorBlink
+      view.setScrollback(b.scrollback)
+      view.setCursor({ cursorBlink: b.cursorBlink })
     },
     open(host: HTMLElement) {
       host.setAttribute('data-gadak-editable', '')
       host.style.height = '100%'
       host.style.width = '100%'
-      term.open(host)
-      if (term.element) {
-        term.element.style.height = '100%'
-        term.element.style.width = '100%'
-      }
-      // GDK-1986: xterm is the renderer here, never the input surface — the
-      // screen's own .ime field takes keystrokes and `disableStdin` above
-      // says so. Its own helper textarea did not know that, and the focus
-      // call in its mousedown handler took the field's focus away from the
-      // synthesized mouse event iOS sends after a tap — which put the
-      // just-raised keyboard back down. Both device traces, and why `inert`
-      // alone did not close it, are in lib/terminal/helper-textarea.ts.
-      neutraliseHelperTextarea(host)
-      exposeTerm(term)
+      host.append(view.element)
+      exposeTerm(view)
     },
-    write(data: Uint8Array | string) {
-      term.write(decoder.push(data))
-    },
+    write: (data) => view.write(data),
     onData(cb) {
       dataCb = cb
     },
     onResize(cb) {
       resizeCb = cb
     },
-    fit() {
-      fitAddon.fit()
-    },
-    focus() {
-      term.focus()
-    },
-    reset() {
-      term.reset()
-    },
-    cursorKeyMode() {
-      // Optional-chained on purpose: a test double that only implements
-      // what it renders must read as 'normal', not throw at a keypress.
-      return term.modes?.applicationCursorKeysMode ? 'application' : 'normal'
-    },
-    mouseTrackingMode() {
-      return readMouseTrackingMode(term.modes?.mouseTrackingMode)
-    },
-    bufferType() {
-      return readBufferType(term.buffer?.active?.type)
-    },
-    scrollLines(n: number) {
-      term.scrollLines?.(n)
-    },
+    // Without a box — the shell stays mounted, hidden, while another owner
+    // draws (App.svelte) — a fit leaves the grid as it is, and the
+    // ResizeObserver fits again when the pane comes back.
+    fit: () => view.fit(),
+    // The .ime field has the focus on this screen, never the terminal.
+    focus() {},
+    reset: () => view.reset(),
+    cursorKeyMode: () => (view.info.modes.applicationCursor ? 'application' : 'normal'),
+    mouseTrackingMode: () => MOUSE_TRACKING[view.info.modes.mouse],
+    bufferType: () => (view.info.modes.alternateScreen ? 'alternate' : 'normal'),
+    scrollLines: (n) => view.scrollBy(n),
     setFontSize(px: number) {
-      term.options.fontSize = px
-      // Fit only when the pane has a box. On a display:none pane (the
-      // shell stays mounted, hidden, while another owner draws — App
-      // .svelte) the addon clamps to its 2×1 floor and term.resize()
-      // reflows the live buffer to a degenerate grid; the server is spared
-      // by the driver's measurable() guard (GDK-1154) but the local
-      // scrollback is not. The option rides along regardless, and the
-      // ResizeObserver refits at the new metrics when the pane comes back.
-      const host = term.element?.parentElement
-      if (host && (host.clientWidth > 0 || host.clientHeight > 0)) fitAddon.fit()
+      view.setFont({ fontSize: px })
+      view.fit()
     },
-    viewport() {
-      return {
-        viewportY: readBufferOffset(term.buffer?.active?.viewportY),
-        baseY: readBufferOffset(term.buffer?.active?.baseY),
-      }
-    },
+    viewport: () => ({ viewportY: view.info.history - view.info.offset, baseY: view.info.history }),
     dispose() {
       chromeWatch.stop()
-      unData.dispose()
-      unResize.dispose()
-      fitAddon.dispose()
-      term.dispose()
+      view.dispose()
       exposeTerm(undefined)
     },
   }

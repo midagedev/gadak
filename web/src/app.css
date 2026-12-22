@@ -65,14 +65,14 @@
   --color-scrollbar-hover: #a89880;
 
   /* ── Terminal ANSI palette (GDK-1358) ──
-     xterm's default sixteen are a dark-ground palette: on this page nine
+     The usual sixteen of xterm are a dark-ground palette: on this page nine
      of them fall under 3.0:1 (yellow 2.19, bright yellow 1.08, bright
      white 1.01). These are the same sixteen roles as ink on paper — the
      normal eight clear 4.5:1 on bg-base and bg-panel, the bright eight
      clear 3.0:1 (most 3.9+) — so `ls --color`, a prompt, a test runner all
      stay legible when the dock follows a light theme. Warm and inky like
      the rest of the palette: brick, moss, ochre, indigo, plum, teal. The
-     dark palettes carry xterm's own defaults under the same names, so the
+     dark palettes carry the usual ones under the same names, so the
      renderer reads one list whatever the ground. "white" is a readable
      grey here, not paper: programs that print white assume a dark ground,
      and unreadable is the wrong kind of faithful. The cost is the badge
@@ -228,7 +228,7 @@
     'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', monospace;
   /* The terminal pane cannot ride --font-mono (GDK-1043): WebKit resolves
      ui-monospace to SF Mono, whose box-glyph ink (15.31css at 13px) is
-     shorter than the 16css cell xterm derives — a 1px seam at every row
+     shorter than the 16css cell — a 1px seam at every row
      boundary — while Menlo joins by overshoot (ink 15.14 ≥ cell 15.00) on
      both engines (measured 2026-08-28). The Hangul gothics must stay ahead
      of the generic: a sans-class fallback reaching the box glyphs destroys
@@ -321,7 +321,7 @@
     ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono',
     'Noto Sans Mono CJK JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic',
     'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', monospace;
-  /* Menlo stays first (GDK-1043: it is what makes the xterm cell join by
+  /* Menlo stays first (GDK-1043: it is what makes box glyphs join by
      overshoot). The Japanese faces go where the Hangul gothics go — behind
      every mono face, ahead of the generic — so the Latin grid is untouched
      and only the CJK glyphs move. */
@@ -414,7 +414,7 @@
   /*
     The second selector is the terminal dock (GDK-1357). The dock paints the
     dark palette under every app theme unless the user picked "follow"
-    (appearance.terminal): xterm's ANSI palette is a dark-ground palette — 9
+    (appearance.terminal): the usual ANSI palette is a dark-ground palette — 9
     of its 16 colours fall under 3.0:1 on paper — and a band of ink under a
     paper page is the seam the dock otherwise lacks. Keyed on the absence of
     `follow`, so an unset attribute (hosted demo, pre-boot) is dark. One
@@ -1863,31 +1863,11 @@
 }
 
 /*
-  GDK-1354: xterm 6 paints the theme background on its scrollable element and
-  leaves the compat `.xterm-viewport` on the library CSS default, #000. The
-  screen is rows × cell height; the viewport is the whole box; so any dock
-  height that is not a multiple of one row showed a black strip under the
-  last line. Same variable the renderer's chromeTheme() reads
-  (TERMINAL_CHROME_VARS.background), so a theme change moves both.
-
-  Deliberately outside every @layer: xterm.css is a lazy import
-  (renderer.ts) and unlayered, and an unlayered sheet beats a layered one no
-  matter the selector — inside `components` this rule measured as never
-  applied (viewport still rgb(0,0,0)). Out here it competes on specificity,
-  and the host class is the extra weight that wins over xterm's own two.
-*/
-.terminal-host .xterm .xterm-viewport {
-  background-color: var(--color-bg-base);
-}
-
-/*
   The shell's gutter (GDK-1352 polish). Every other surface keeps its text off
   the window edge; the dock's first column sat at x=0. Padding goes on the
-  .xterm element itself (.yeoul for yeoul) — that is the box the fit addon subtracts before it
-  counts columns, so the gutter costs three columns and clips none. Also
-  outside the layers, for the same reason as the rule above.
+  terminal's own element — that is the box the view subtracts before it counts
+  columns, so the gutter costs three columns and clips none.
 */
-.terminal-host .xterm,
 .terminal-host .yeoul {
   padding: 6px 12px 0;
 }

@@ -4,10 +4,10 @@ import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
 
 /*
- * GDK-1567: `translateToString(` — reading xterm's buffer — has one owner,
+ * GDK-1567: `translateToString(` — reading the terminal's buffer — has one owner,
  * e2e/term-read.ts. Four forked copies of that walk lived in
  * demo/terminal-claude-demo, demo/terminal-demo, demo/hero-desk and
- * mobile/e2e/shell.spec.ts, and none of them stitched xterm's wrapped
+ * mobile/e2e/shell.spec.ts, and none of them stitched the terminal's wrapped
  * continuations, which is exactly the 2026-08-30 CI-only failure class
  * (24-column prompt on the runner, short prompt locally). A fifth copy today
  * would re-import that fork, so this lint makes a new one red.
@@ -16,7 +16,7 @@ import { expect, test } from 'vitest'
  *  - e2e/** (demo/ included — three of the four copies were there) and
  *    mobile/e2e/**: banned outside the owner, except ALLOWED_SINGLE_ROW
  *    below. Those two are same-frame geometry probes, not text readers: the
- *    buffer row and the .xterm-screen rect must land in the same evaluate to
+ *    buffer row and the .yeoul-screen rect must land in the same evaluate to
  *    hit-test a column / place a physical click, so the read cannot be lifted
  *    into the owner without splitting the frame. An allowlisted file that
  *    stops calling translateToString fails too (vitest-project-routing
@@ -36,7 +36,7 @@ const SKIP_DIRS = new Set(['.tmp', 'node_modules'])
 
 const ALLOWED_SINGLE_ROW: Record<string, string> = {
   'e2e/terminal-link-focus.spec.ts':
-    'one viewport row, hit-testing the column under a click (GDK-1186) — same-frame with the .xterm-screen rect',
+    'one viewport row, hit-testing the column under a click (GDK-1186) — same-frame with the .yeoul-screen rect',
   'e2e/demo/roundtrip.spec.ts':
     'viewport-row scan that computes where to physically click a key (media pipeline) — same-frame with the screen rect',
 }

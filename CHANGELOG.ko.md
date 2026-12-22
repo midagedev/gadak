@@ -4,7 +4,7 @@
 
 ## v0.25.0 — 2026-12-22
 
-**터미널을 자체 엔진으로 그립니다.** 데스크톱 앱과 브라우저의 터미널을 xterm.js
+**터미널을 자체 엔진으로 그립니다.** 데스크톱 앱과 브라우저, 폰 화면의 터미널을 xterm.js
 대신 [yeoul](https://github.com/midagedev/yeoul)(여울)이 그립니다. gadak에 쓰려고
 Rust로 만든 터미널 엔진이고, [Rattle](https://github.com/anthropics/rattle)로
 WebAssembly로 컴파일했습니다. 한글이 든 표의 테두리가 끊기지 않고, 조합 중인

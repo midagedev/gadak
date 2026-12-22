@@ -19,7 +19,6 @@ var terminalPaths = []string{
 	"terminal.workingDir",
 	"terminal.scrollback",
 	"terminal.cursorBlink",
-	"terminal.renderer",
 }
 
 func TestTerminalCatalogPathsAndRoots(t *testing.T) {
@@ -189,8 +188,8 @@ func jsonNumber(n int) string {
 
 // TestTerminalPersistenceShape pins the on-disk contract: the block is
 // absent unless something is set, and the stored shape is exactly the
-// leaves that are set. The input carries the name of a renderer that is
-// gone (GDK-1041, GDK-1078): a config.json written by an older binary must
+// leaves that are set. The input carries the choice of a renderer,
+// which is gone (GDK-1041, GDK-1078): a config.json written by an older binary must
 // keep loading, and the name is not written back.
 func TestTerminalPersistenceShape(t *testing.T) {
 	b, err := json.Marshal(&Config{})
@@ -200,7 +199,7 @@ func TestTerminalPersistenceShape(t *testing.T) {
 	if strings.Contains(string(b), `"terminal"`) {
 		t.Fatalf("zero-value Config carries a terminal block: %s", b)
 	}
-	in := []byte(`{"terminal":{"shell":"/bin/zsh","scrollback":20000,"renderer":"ghostty"}}`)
+	in := []byte(`{"terminal":{"shell":"/bin/zsh","scrollback":20000,"renderer":"xterm"}}`)
 	var c Config
 	if err := json.Unmarshal(in, &c); err != nil {
 		t.Fatal(err)
@@ -239,60 +238,5 @@ func TestEffectiveTerminalNilConfig(t *testing.T) {
 	want := TerminalConfig{Scrollback: 5000}
 	if got != want {
 		t.Fatalf("nil Config effective = %+v, want %+v", got, want)
-	}
-}
-
-// TestTerminalRenderer: the choice round-trips, the default is never stored,
-// a name nobody knows is refused on a write and forgiven on a load.
-func TestTerminalRenderer(t *testing.T) {
-	leaf, ok := SettingByPath("terminal.renderer")
-	if !ok {
-		t.Fatal("terminal.renderer not in catalog")
-	}
-	c := &Config{}
-	if got := leaf.Get(c); got != "yeoul" {
-		t.Errorf("default = %v, want yeoul", got)
-	}
-	if err := leaf.Set(c, json.RawMessage(`"xterm"`)); err != nil {
-		t.Fatal(err)
-	}
-	if got := leaf.Get(c); got != "xterm" {
-		t.Errorf("after set = %v, want xterm", got)
-	}
-	// A Settings PUT writes the display pair and keeps the rest.
-	if err := ApplyTerminalDisplay(c, 900, true); err != nil {
-		t.Fatal(err)
-	}
-	if got := leaf.Get(c); got != "xterm" {
-		t.Errorf("after a display write = %v, want xterm", got)
-	}
-	if err := ApplyTerminalDisplay(c, 0, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := leaf.Set(c, json.RawMessage(`"yeoul"`)); err != nil {
-		t.Fatal(err)
-	}
-	if c.Terminal != nil {
-		t.Errorf("the default was stored: %+v", c.Terminal)
-	}
-	block, _ := SettingByPath("terminal")
-	for _, s := range []struct {
-		setting Setting
-		raw     string
-	}{{leaf, `"ghostty"`}, {block, `{"renderer":"ghostty"}`}} {
-		if err := s.setting.Set(c, json.RawMessage(s.raw)); err == nil || !strings.Contains(err.Error(), "xterm") {
-			t.Errorf("set %s = %s: %v, want an error that names the choices", s.setting.Path, s.raw, err)
-		}
-	}
-	var old Config
-	if err := json.Unmarshal([]byte(`{"terminal":{"scrollback":900,"renderer":"ghostty"}}`), &old); err != nil {
-		t.Fatal(err)
-	}
-	if got := leaf.Get(&old); got != "yeoul" {
-		t.Errorf("an old name reads as %v, want yeoul", got)
-	}
-	shell, _ := SettingByPath("terminal.shell")
-	if err := shell.Set(&old, json.RawMessage(`"/bin/sh"`)); err != nil {
-		t.Errorf("an old name blocks its neighbour: %v", err)
 	}
 }

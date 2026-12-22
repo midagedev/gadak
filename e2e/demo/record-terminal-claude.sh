@@ -59,9 +59,6 @@ for arg in "$@"; do
     *) echo "record-terminal-claude: unknown argument '$arg'" >&2; exit 2 ;;
   esac
 done
-# What draws the pane (terminal.renderer), the same knob as the e2e suite's.
-RENDERER="${GADAK_E2E_TERMINAL:-yeoul}"
-export GADAK_E2E_TERMINAL="$RENDERER"
 
 # Inside serveProbePorts()' 7777-7797 sweep (cmd/gadak/views.go) on purpose,
 # and off the e2e suite's 7877 on purpose. `views open` hands its hash through
@@ -311,8 +308,6 @@ while (( take <= MAX_TAKES )); do
     GADAK_HOME="$GADAK_HOME_DIR" "$BIN" --workspace "$WS" sync >>"$OUT/migrate-${take}.log" 2>&1
   fi
 
-  echo "record-terminal-claude: terminal.renderer = ${RENDERER}"
-  GADAK_HOME="$GADAK_HOME_DIR" "$BIN" --workspace "$WS" config set terminal.renderer "$RENDERER" >>"$OUT/migrate-${take}.log" 2>&1
 
   stop_serve
   start_serve
@@ -335,7 +330,7 @@ fi
 
 stop_serve
 if [[ -n "$CHECK" ]]; then
-  echo "record-terminal-claude: check passed with ${RENDERER} (locale ${LOCALE}); video under $RESULTS"
+  echo "record-terminal-claude: check passed (locale ${LOCALE}); video under $RESULTS"
   echo "record-terminal-claude: remember — bash tools/tapes/prepare-claude-drive.sh --clean"
   exit 0
 fi

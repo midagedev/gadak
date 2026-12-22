@@ -1,8 +1,9 @@
-import { test, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readTerm } from '../../e2e/term-read'
 
 /*
  * The capture walk (GDK-904). One picture per state a person actually
@@ -142,16 +143,11 @@ test('walk', async ({ page }) => {
   // had not connected yet is a picture of nothing, and it photographs
   // identically to a pane that failed.
   await page.locator('[data-testid="terminal-pane"][data-attached="true"]').waitFor({ timeout: 30_000 })
-  await page.locator('.xterm-rows').waitFor()
   // Wait for the shell to have *said* something. `data-attached` is the
   // socket; the first prompt is a byte the PTY still has to send, and
   // cycle 1 photographed the gap between them as an empty pane — reported,
   // reasonably, as "a live shell that does not admit it is live".
-  await page
-    .locator('.xterm-rows')
-    .filter({ hasText: /\S/ })
-    .first()
-    .waitFor({ timeout: 20_000 })
+  await expect.poll(() => readTerm(page), { timeout: 20_000 }).toMatch(/\S/)
   await shoot(page, 'shell', 'terminal attached, first prompt')
   // Give the reviewer something to read: a command with wrapping output at
   // this width is where the 40-column question (GDK-900) is decided.
@@ -165,11 +161,7 @@ test('walk', async ({ page }) => {
   await page.keyboard.press('Enter')
   // Assert the output arrived rather than trusting a timeout: a frame of a
   // prompt with nothing under it is indistinguishable from a broken sink.
-  await page
-    .locator('.xterm-rows')
-    .filter({ hasText: /hello from the phone/ })
-    .first()
-    .waitFor({ timeout: 20_000 })
+  await expect.poll(() => readTerm(page), { timeout: 20_000 }).toMatch(/^hello from the phone/m)
   await page.waitForTimeout(600)
   await shoot(page, 'shell-output', 'a command run and its output at 402pt')
   const bar = page.locator('button', { hasText: /^ctrl$/i }).first()

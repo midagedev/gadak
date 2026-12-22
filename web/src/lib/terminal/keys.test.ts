@@ -68,7 +68,7 @@ describe('bytesForBarKey', () => {
    * `ESC [ A` — i.e. that the bar drops Ctrl entirely. Both were the
    * encoder's behaviour, neither is what the terminal on the other end is
    * told by a hardware keyboard. The replacement is not a preference; it
-   * is the shipped xterm.js evaluator's own table (see cursorKeyBytes for
+   * is the xterm.js 6.0.0 evaluator's own table (see cursorKeyBytes for
    * the citation), and it failed on the pre-fix source.
    */
   it('a modifier makes a cursor key the CSI parameter form, in both modes', () => {
@@ -86,9 +86,8 @@ describe('bytesForBarKey', () => {
 
   /*
    * DECCKM parity, GDK-899. Every row below is what
-   * `node_modules/@xterm/xterm/lib/xterm.js` `evaluateKeyboardEvent`
-   * produces for the same physical key — keyCodes 38/40/39/37/36/35, the
-   * `t ? ESC+"OA" : ESC+"[A"` branch. The bar bypasses that evaluator by
+   * `evaluateKeyboardEvent` of xterm.js 6.0.0 produces for the same physical key — keyCodes 38/40/39/37/36/35, the
+   * `t ? ESC+"OA" : ESC+"[A"` branch. The bar bypasses the view's keys by
    * writing to the socket itself, so parity has to be asserted here or it
    * is asserted nowhere: the failure is invisible on screen and shows up
    * as an arrow that "does nothing" inside a full-screen TUI.

@@ -4,7 +4,6 @@ import {
   createUtf8StreamDecoder,
   createRenderer,
   fontFamily,
-  stealsFromComposition,
   terminalFontSize,
 } from './renderer'
 import {
@@ -51,43 +50,6 @@ describe('Ctrl+` toggle chord', () => {
     expect(resolveGlobalKey(keyContext({ key: '`', metaKey: true }))).toEqual({
       type: 'ignore',
     })
-  })
-})
-
-describe('GDK-1095 keys that steal from an open IME composition', () => {
-  // Plain objects, not KeyboardEvent: vitest unit runs in node. The shapes
-  // mirror what Chromium delivers — a real keyCode with isComposing true.
-  function ev(over: Partial<KeyboardEvent>): KeyboardEvent {
-    return { type: 'keydown', isComposing: false, keyCode: 0, ...over } as KeyboardEvent
-  }
-
-  test('Ctrl+letter during composition is blocked (the measured double-send)', () => {
-    expect(stealsFromComposition(ev({ isComposing: true, keyCode: 65, ctrlKey: true }))).toBe(true)
-  })
-
-  test('Backspace during composition is blocked — the IME owns jamo deletion', () => {
-    expect(stealsFromComposition(ev({ isComposing: true, keyCode: 8 }))).toBe(true)
-  })
-
-  test('arrows during composition are blocked — candidate navigation is the IME’s', () => {
-    expect(stealsFromComposition(ev({ isComposing: true, keyCode: 38 }))).toBe(true)
-  })
-
-  test('ordinary IME keystrokes (keyCode 229) pass — xterm already ignores them', () => {
-    expect(stealsFromComposition(ev({ isComposing: true, keyCode: 229 }))).toBe(false)
-  })
-
-  test('Enter passes — the one upstream-guarded key, commit keeps working', () => {
-    expect(stealsFromComposition(ev({ isComposing: true, keyCode: 13 }))).toBe(false)
-  })
-
-  test('outside a composition nothing is blocked', () => {
-    expect(stealsFromComposition(ev({ keyCode: 8 }))).toBe(false)
-    expect(stealsFromComposition(ev({ keyCode: 65, ctrlKey: true }))).toBe(false)
-  })
-
-  test('keyup during composition is not blocked (only keydown feeds the VT)', () => {
-    expect(stealsFromComposition(ev({ type: 'keyup', isComposing: true, keyCode: 8 }))).toBe(false)
   })
 })
 
@@ -237,7 +199,7 @@ describe('the terminal font stack is its own token (GDK-1043)', () => {
   /*
    * 2026-08-28 — GDK-1043. WebKit (the desktop pane and the phone, both
    * WKWebView) resolves ui-monospace to SF Mono, whose box-glyph ink
-   * (15.31css) is shorter than the 16css cell xterm derives at 13px — a 1px
+   * (15.31css) is shorter than the 16css cell xterm.js derived at 13px — a 1px
    * seam at every row boundary, with └┴┘ arms floating above the cell
    * bottom. Menlo joins by overshoot (15.14 ≥ 15.00) on both engines, so the
    * pane leads with it through a token of its own; --font-mono stays the
@@ -268,7 +230,7 @@ describe('the terminal font stack is its own token (GDK-1043)', () => {
   })
 })
 
-/** The readback slice of the xterm options the behavior seam writes. */
+/** What the behavior seam writes. */
 type TerminalBehaviorShape = { scrollback: number; cursorBlink: boolean }
 
 describe('the pane behavior comes from the create response (GDK-896 R2)', () => {
@@ -277,35 +239,51 @@ describe('the pane behavior comes from the create response (GDK-896 R2)', () => 
    * termOptions(); now the Go config owns them (EffectiveTerminal) and the
    * create response is the one road they reach the pane on — the settings
    * dialog is deliberately not a second road (GDK-1069). These pin the two
-   * halves of that wiring: the values survive the trip into the live xterm
-   * options, and an older server that never sent them still renders the
+   * halves of that wiring: the values survive the trip into the live
+   * settings, and an older server that never sent them still renders the
    * same 5000/false the literals used to hardcode.
    *
-   * xterm constructs and takes options without a DOM, so this runs the real
-   * renderer — window is stubbed only because exposeTerm stores its test
-   * hook there.
+   * The view needs a canvas, so a double stands in for it here; the live
+   * terminal is e2e/terminal-settings.spec.ts.
    */
   afterEach(() => {
-    vi.unstubAllGlobals()
+    vi.doUnmock('./yeoul-shared')
+    vi.doUnmock('./yeoul/view')
+    vi.resetModules()
   })
 
-  test('applyBehavior reaches the live xterm options, and keeps taking later applies', async () => {
-    vi.stubGlobal('window', globalThis)
+  test('applyBehavior reaches the terminal, and keeps taking later applies', async () => {
+    const live: Partial<TerminalBehaviorShape> = {}
+    vi.doMock('./yeoul-shared', () => ({ engineModule: async () => ({}), exposeTerm: () => {} }))
+    vi.doMock('./yeoul/view', () => ({
+      TerminalView: class {
+        setScrollback(scrollback: number) {
+          live.scrollback = scrollback
+        }
+        setCursor(cursor: { cursorBlink: boolean }) {
+          Object.assign(live, cursor)
+        }
+        dispose() {}
+      },
+    }))
     const renderer = await createRenderer()
-    const term = () =>
-      (globalThis as unknown as { __gadakTerm?: { options: TerminalBehaviorShape } }).__gadakTerm
-    try {
-      renderer.applyBehavior({ scrollback: 9000, cursorBlink: true })
-      expect(term()?.options.scrollback).toBe(9000)
-      expect(term()?.options.cursorBlink).toBe(true)
-      // Not frozen at first apply: a create response that arrives after
-      // the fallback still wins.
-      renderer.applyBehavior({ scrollback: 20000, cursorBlink: false })
-      expect(term()?.options.scrollback).toBe(20000)
-      expect(term()?.options.cursorBlink).toBe(false)
-    } finally {
-      renderer.dispose()
-    }
+    renderer.applyBehavior({ scrollback: 9000, cursorBlink: true })
+    expect(live).toEqual({ scrollback: 9000, cursorBlink: true })
+    // Not frozen at first apply: a create response that arrives after
+    // the fallback still wins.
+    renderer.applyBehavior({ scrollback: 20000, cursorBlink: false })
+    expect(live).toEqual({ scrollback: 20000, cursorBlink: false })
+    renderer.dispose()
+  })
+
+  test('an engine that does not load is an error for the pane, not an empty terminal', async () => {
+    vi.doMock('./yeoul-shared', () => ({
+      engineModule: () => Promise.reject(new Error('no engine')),
+      exposeTerm: () => {},
+    }))
+    vi.resetModules()
+    const fresh = await import('./renderer')
+    await expect(fresh.createRenderer()).rejects.toThrow('no engine')
   })
 
   test('a response without behavior fields falls back to the server defaults', () => {

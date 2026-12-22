@@ -6,10 +6,10 @@ import { expect, test } from './helpers'
 import { mkdirSync } from 'node:fs'
 import { SERVE_ORIGIN } from '../playwright.config'
 // The repo-root owner of the buffer walk (GDK-1567). This file's old local
-// copy did not stitch xterm's wrapped rows — the exact fork the owner exists
+// copy did not stitch the terminal's wrapped rows — the exact fork the owner exists
 // to prevent. term-read.ts is import-free so it typechecks under mobile's
 // own @playwright/test install too.
-import { readTerm } from '../../e2e/term-read'
+import { paintedText, readTerm } from '../../e2e/term-read'
 // The road to each surface has one owner (GDK-902): nav.ts. This spec used
 // to wait on the Settings heading by its word, which a parallel round is
 // renaming — openSettings waits on the layer's own back control instead.
@@ -20,7 +20,7 @@ import { sheetBottomInset, SHEET_INSET_FLOOR_PX } from '../src/lib/inset'
 
 /*
  * Signal-first PTY wait (GDK-1552). `expect.poll(readTerm(page))` walked the
- * whole xterm buffer on every tick, and under parallel load those evaluate
+ * whole buffer on every tick, and under parallel load those evaluate
  * round-trips competed with the pane's own WS message handling — the poll
  * starved the very socket it was waiting on, and gdk865-echo timed out with
  * the bytes already on the wire. Playwright hands websocket frames to the
@@ -245,8 +245,62 @@ test.describe('shell owner', () => {
     // The one DOM confirmation (GDK-1552): the signal says the bytes arrived
     // over the socket; this bounded poll says the renderer painted them.
     await expect.poll(async () => readTerm(page), { timeout: 5_000 }).toContain('gdk865-echo')
+    await expect.poll(async () => paintedText(page), { timeout: 5_000 }).toContain('gdk865-echo')
 
     await shootShell(page, 'shell-keyboard-down.png')
+  })
+
+  test('a tap on the terminal does not take the focus from the field, not even for a moment', async ({ page }) => {
+    // GDK-1986: iOS sends a mouse event after a tap. A field that loses the
+    // focus to it, if only until it gets it back, takes the keyboard down.
+    await page.goto('/', { waitUntil: 'domcontentloaded' })
+    await waitPaired(page)
+    await pairShell(page)
+    await openShell(page)
+    await focusIme(page)
+    const blurs = await page.getByTestId('shell-ime').evaluateHandle((field) => {
+      const seen = { count: 0 }
+      field.addEventListener('blur', () => seen.count++)
+      return seen
+    })
+    await page.locator('[data-gadak-editable]').click({ position: { x: 120, y: 200 } })
+    await expect(page.getByTestId('shell-ime')).toBeFocused()
+    expect(await blurs.evaluate((seen) => seen.count)).toBe(0)
+  })
+
+  test('a finger moves through the scrollback, and the picture moves with it', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'domcontentloaded' })
+    await waitPaired(page)
+    await pairShell(page)
+    await openShell(page)
+    await typeLine(page, 'for i in $(seq 1 200); do echo row-$i-end; done')
+    await expect.poll(() => paintedText(page)).toContain('row-200-end')
+    const box = (await page.locator('[data-gadak-editable]').boundingBox())!
+    const cdp = await page.context().newCDPSession(page)
+    const x = box.x + 100
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y: number) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+    await touch('touchStart', box.y + 40)
+    for (let step = 1; step <= 10; step++) await touch('touchMove', box.y + 40 + step * 30)
+    await touch('touchEnd', 0)
+    await expect.poll(() => paintedText(page)).not.toContain('row-200-end')
+    await expect.poll(() => paintedText(page)).toMatch(/row-1\d\d-end/)
+  })
+
+  test('an engine that does not load is said, and tried again', async ({ page }) => {
+    await page.route('**/*.wasm', (route) => route.abort())
+    await page.goto('/', { waitUntil: 'domcontentloaded' })
+    await waitPaired(page)
+    await pairShell(page)
+    await page.locator('button.search').click()
+    await page.locator('.palette-field input').waitFor()
+    await page.locator('button.palette-row', { hasText: 'Terminal' }).click()
+    const status = page.getByTestId('terminal-status')
+    await expect(status).toHaveJSProperty('tagName', 'BUTTON')
+    await page.unroute('**/*.wasm')
+    await status.click()
+    await expect(page.getByTestId('terminal-pane')).toHaveAttribute('data-attached', 'true', { timeout: 20_000 })
+    await expect.poll(async () => (await readTerm(page)).trim()).not.toBe('')
   })
 
   test('a key-bar Ctrl+c interrupts a running command', async ({ page }) => {

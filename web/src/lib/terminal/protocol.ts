@@ -115,7 +115,7 @@ export interface SocketHandlers {
  *
  * These sit beside the wire vocabulary rather than in ./renderer for a
  * mechanical reason: ./renderer is the web app's own implementation (DOM
- * hosts, cssVar, the xterm dynamic import). A host that brings its own
+ * hosts, cssVar, the dynamic import of the engine). A host that brings its own
  * renderer — the phone, the desktop stream — cannot import anything from
  * that module without dragging the web renderer into its dependency graph.
  * So the *contract* lives here, where it costs nothing, and each host
@@ -142,14 +142,12 @@ export interface TerminalRenderer {
  * this, each renderer carried its own copy of the list, so a web rename left
  * the phone's chrome silently on its fallbacks — no gate fired. The
  * *fallback values* stay with each renderer (web pins paper-theme hexes;
- * the phone passes '' and lets xterm's own default stand until its
+ * the phone passes '' and lets the view's own default stand until its
  * stylesheet loads). protocol.test.ts pins this list against app.css, where
  * the tokens are declared.
  */
 
-/** xterm theme slot → the app token that paints it. Chrome only — the ANSI
- * palette stays the library default so a light paper theme does not invert
- * black/white. */
+/** Theme slot → the app token that paints it. */
 export const TERMINAL_CHROME_VARS = {
   background: '--color-bg-base',
   foreground: '--color-text-primary',
@@ -164,12 +162,10 @@ export const TERMINAL_CHROME_VARS = {
 } as const
 
 /*
- * The sixteen ANSI slots, by xterm's ITheme key, each a token app.css
- * declares in every palette (GDK-1358). The light palette carries a
- * paper-tuned sixteen; the dark palettes carry xterm's own defaults under
- * the same names — one list, one read path, whatever the ground. The web
- * renderer is the consumer; the phone keeps xterm's defaults (its pane is
- * always on a dark ground).
+ * The sixteen ANSI slots, each a token app.css declares in every palette
+ * (GDK-1358). The light palette carries a paper-tuned sixteen; the dark
+ * palettes carry the usual ones under the same names — one list, one read
+ * path, whatever the ground.
  */
 export const TERMINAL_ANSI_VARS = {
   black: '--color-ansi-black',

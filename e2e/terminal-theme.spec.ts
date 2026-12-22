@@ -12,7 +12,7 @@ import { apiURL, drainTerminalSessions, forceLocale, openServerSettings } from '
  *
  * The renderer reads the chrome tokens once, at construction (the list is
  * TERMINAL_CHROME_VARS in web/src/lib/terminal/protocol.ts — --color-bg-base
- * and friends), and hands them to xterm as its `theme`. Nothing re-read them
+ * and friends), and hands them to the terminal as its `theme`. Nothing re-read them
  * afterwards, so every live path that moves those variables left the pane
  * painted in the palette it was born in:
  *
@@ -101,7 +101,7 @@ async function appliedSlot(page: Page, slot: string, token: string) {
   )
 }
 
-/** The live terminal's applied chrome, as xterm holds it. */
+/** The live terminal's applied chrome, as the terminal holds it. */
 async function appliedChrome(page: Page) {
   return page.evaluate(() => {
     const t = (window as unknown as { __gadakTerm?: ThemeHook }).__gadakTerm
@@ -276,7 +276,7 @@ test.describe('terminal chrome follows the theme', () => {
 
 /*
  * GDK-1357: the dock's own appearance. Dark by default under every app
- * theme — xterm's ANSI palette is a dark-ground palette (on paper, 9 of its
+ * theme — the usual ANSI palette is a dark-ground palette (on paper, 9 of its
  * 16 colours fall under 3.0:1), and the band of ink is the seam the dock
  * otherwise lacks under a light page. `follow` hands it the app palette.
  * Asserted off the live terminal's applied theme and the host's computed

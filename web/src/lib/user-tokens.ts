@@ -28,7 +28,7 @@
  * :root rule. The grammar mirror (isFontStack) is load-bearing, not belt
  * polish: the value is spliced into this element as text, and the grammar is
  * what makes the splice inject-proof. The style half is CSS-only — an open
- * xterm canvas does not re-read font CSS, so a change lands on the next
+ * terminal does not re-read font CSS, so a change lands on the next
  * terminal open (see renderer.ts fontFamily).
  *
  * The server already refuses bad values at write time; the hex/var and dim

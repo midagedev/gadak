@@ -1,7 +1,6 @@
 package config
 
 import (
-	"cmp"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -292,10 +291,6 @@ const (
 	// MinTerminalScrollback / MaxTerminalScrollback bound a stored value.
 	MinTerminalScrollback = 200
 	MaxTerminalScrollback = 100000
-
-	// DefaultTerminalRenderer draws the terminal pane unless
-	// terminal.renderer names another of TerminalRenderers.
-	DefaultTerminalRenderer = "yeoul"
 )
 
 // validateTerminalShell accepts empty (unset: $SHELL, else /bin/sh) or an
@@ -325,23 +320,6 @@ func validateTerminalWorkingDir(s string) (string, error) {
 		return "", fmt.Errorf("terminal.workingDir must be empty or an absolute path (got %q)", s)
 	}
 	return s, nil
-}
-
-// TerminalRenderers are the values of terminal.renderer: yeoul, our own engine
-// with its canvas view (web/src/lib/terminal/yeoul), and xterm.js.
-var TerminalRenderers = []string{DefaultTerminalRenderer, "xterm"}
-
-// validateTerminalRenderer accepts "" (default) or one of TerminalRenderers.
-// The default is stored as "", so an untouched block stays absent.
-func validateTerminalRenderer(name string) (TerminalRenderer, error) {
-	if name == "" || name == DefaultTerminalRenderer {
-		return "", nil
-	}
-	if !slices.Contains(TerminalRenderers, name) {
-		return "", fmt.Errorf("terminal.renderer must be one of %s (got %q)",
-			strings.Join(TerminalRenderers, ", "), name)
-	}
-	return TerminalRenderer(name), nil
 }
 
 // validateTerminalScrollback accepts 0 (default) or [200, 100000] lines.
@@ -376,16 +354,11 @@ func applyTerminal(c *Config, t TerminalConfig) error {
 	if err != nil {
 		return err
 	}
-	renderer, err := validateTerminalRenderer(string(t.Renderer))
-	if err != nil {
-		return err
-	}
 	t = TerminalConfig{
 		Shell:       shell,
 		WorkingDir:  dir,
 		Scrollback:  scrollback,
 		CursorBlink: t.CursorBlink,
-		Renderer:    renderer,
 	}
 	if t == (TerminalConfig{}) {
 		c.Terminal = nil
@@ -668,26 +641,16 @@ func buildSettings() []Setting {
 		{
 			Path: "terminal",
 			Root: "terminal",
-			Description: "terminal behavior block: {shell, workingDir, scrollback, cursorBlink, renderer}; " +
+			Description: "terminal behavior block: {shell, workingDir, scrollback, cursorBlink}; " +
 				"a set replaces the whole object — omitted fields return to their defaults " +
 				"(empty shell = $SHELL else /bin/sh, empty workingDir = the workspace dir, " +
-				"scrollback 0 = 5000, empty renderer = yeoul). Style (font, size, line height) " +
+				"scrollback 0 = 5000). Style (font, size, line height) " +
 				"lives in ui.tokens.type.terminal, not here",
 			Get: func(c *Config) any { return c.EffectiveTerminal() },
 			Set: func(c *Config, raw json.RawMessage) error {
 				var t TerminalConfig
 				if err := json.Unmarshal(raw, &t); err != nil {
 					return fmt.Errorf(`terminal must be an object {"shell": "/bin/zsh", "workingDir": "/tmp", "scrollback": 5000, "cursorBlink": false}`)
-				}
-				// Loading forgives a name that nobody knows; a write must not.
-				var named struct {
-					Renderer string `json:"renderer"`
-				}
-				if err := json.Unmarshal(raw, &named); err != nil {
-					return fmt.Errorf("terminal.renderer: %w", err)
-				}
-				if _, err := validateTerminalRenderer(named.Renderer); err != nil {
-					return err
 				}
 				return applyTerminal(c, t)
 			},
@@ -742,20 +705,6 @@ func buildSettings() []Setting {
 				return applyTerminal(c, next)
 			},
 		},
-		stringSetting("terminal.renderer", "terminal",
-			"what draws the terminal pane: yeoul (default, gadak's own engine) or xterm "+
-				"(xterm.js); read when a pane opens",
-			func(c *Config) string { return cmp.Or(string(c.EffectiveTerminal().Renderer), DefaultTerminalRenderer) },
-			func(v string) (string, error) {
-				r, err := validateTerminalRenderer(v)
-				return string(r), err
-			},
-			func(c *Config, v string) error {
-				next := c.terminalOrZero()
-				next.Renderer = TerminalRenderer(v)
-				return applyTerminal(c, next)
-			},
-		),
 		intSetting("syncIntervalSec", "syncIntervalSec",
 			"incremental sync period in seconds (0 = default 60; min 15 when set)",
 			func(c *Config) int { return c.SyncIntervalSec },

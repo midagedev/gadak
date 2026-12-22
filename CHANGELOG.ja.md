@@ -5,7 +5,7 @@
 ## v0.25.0 — 2026-12-22
 
 **ターミナルを独自のエンジンで描画します。**
-デスクトップアプリとブラウザのターミナルを、xterm.jsに代わって[yeoul](https://github.com/midagedev/yeoul)が描画します。gadakのためにRustで書いたターミナルエンジンで、[Rattle](https://github.com/anthropics/rattle)でWebAssemblyにコンパイルしています。
+デスクトップアプリ、ブラウザ、スマートフォンの画面のターミナルを、xterm.jsに代わって[yeoul](https://github.com/midagedev/yeoul)が描画します。gadakのためにRustで書いたターミナルエンジンで、[Rattle](https://github.com/anthropics/rattle)でWebAssemblyにコンパイルしています。
 韓国語を含む表の罫線が途切れず、変換中の文字は黒い枠ではなく、その位置に下線付きで表示されます。
 macOSアプリでは、システムの入力ソースで打ったハングルがそのまま入ります。以前は各音節の最初の字母しか入りませんでした([GDK-2123], [GDK-2124])。
 macOSアプリで2.6MBのテキストを取り込む時間は、33msから26msになりました。

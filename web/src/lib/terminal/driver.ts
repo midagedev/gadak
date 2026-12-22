@@ -66,7 +66,7 @@ export interface TerminalDriverHost {
   /** Measured cell size of the pane. `measurable` false means this
    *  answer is a fallback, not a measurement — do not call then. */
   fittedSize(): { cols: number; rows: number }
-  /** A renderer on a laid-out box exists (GDK-1154: xterm's fit on a zero
+  /** A renderer on a laid-out box exists (GDK-1154: a fit on a zero
    *  rect answers 10x5, and a hidden pane must not ship that as gospel). */
   measurable(): boolean
   /** Surface effects of a socket the pane still holds being open — the

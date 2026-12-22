@@ -1287,8 +1287,6 @@ export interface GadakSettings {
   terminal?: {
     scrollback: number
     cursorBlink: boolean
-    /** Absent = yeoul. Read-only: `gadak config set terminal.renderer`. */
-    renderer?: string
   }
   /**
    * User color overrides (GDK-786). Same omit-to-preserve rule: GET always

@@ -15,7 +15,7 @@ import {
  * (scrollback, cursorBlink) the way the web pane already does (R2; the
  * sibling tests are web/src/lib/terminal/renderer.test.ts). Two halves:
  * normalize fills what an older serve never sent, and the pane wiring
- * carries the values into the live xterm options. The wiring half is a
+ * carries the values into the live terminal. The wiring half is a
  * source contract, not a live renderer run: this tree's vitest is the
  * node environment (vite.config.ts test.environment), so createRenderer
  * is out of reach by design — the same decision renderer.test.ts made
@@ -105,9 +105,6 @@ describe('GDK-896 — createShellSession normalizes the response', () => {
 
 describe('GDK-896 — behavior wiring (source contract)', () => {
   it('the renderer owns no behavior literals: they land through applyBehavior', () => {
-    expect(rendererSrc).toContain('applyBehavior(b: TerminalBehavior): void')
-    expect(rendererSrc).toContain('term.options.scrollback = b.scrollback')
-    expect(rendererSrc).toContain('term.options.cursorBlink = b.cursorBlink')
     expect(rendererSrc).not.toContain('scrollback: 5000')
     expect(rendererSrc).not.toContain('cursorBlink: false')
   })
@@ -125,7 +122,7 @@ describe('GDK-896 — behavior wiring (source contract)', () => {
     expect(attachIdx).toBeGreaterThan(applyIdx)
   })
 
-  it('the pane starts at the fallback, so a kept-session reattach never runs on xterm defaults', () => {
+  it('the pane starts at the fallback, so a kept-session reattach never runs on defaults of the view', () => {
     expect(shellSrc).toContain('scrollback: TERMINAL_SCROLLBACK_FALLBACK')
     expect(shellSrc).toContain('cursorBlink: TERMINAL_CURSOR_BLINK_FALLBACK')
   })

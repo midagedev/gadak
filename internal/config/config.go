@@ -330,7 +330,7 @@ const (
 // Appearance is the look block in config.json. Empty Theme means "system".
 // Terminal is the terminal dock's own appearance (GDK-1357): empty means
 // "dark" — the dock paints the dark palette whatever the app theme, because
-// the xterm ANSI palette is a dark-ground palette (9 of its 16 colours fall
+// the usual ANSI palette is a dark-ground palette (9 of its 16 colours fall
 // under 3.0:1 on paper). "follow" makes the dock take the app's palette.
 type Appearance struct {
 	Theme    string `json:"theme,omitempty"`
@@ -344,36 +344,13 @@ type Appearance struct {
 // bytes — the replay ring in internal/term is byte-backed; this is the pane's
 // visible-history budget the web renderer materializes.
 //
-// Renderer picks what draws the pane: "" = DefaultTerminalRenderer, else one
-// of TerminalRenderers.
+// An older config.json may also hold a renderer, which chose what draws the
+// pane. There is one now, so the name is read past and not written back.
 type TerminalConfig struct {
 	Shell       string `json:"shell,omitempty"`
 	WorkingDir  string `json:"workingDir,omitempty"`
 	Scrollback  int    `json:"scrollback,omitempty"`
 	CursorBlink bool   `json:"cursorBlink,omitempty"`
-	// Its own type for the load rule: see TerminalRenderer.
-	Renderer TerminalRenderer `json:"renderer,omitempty"`
-}
-
-// TerminalRenderer is a name from TerminalRenderers, "" for the default.
-//
-// An earlier field of this name went with ghostty-web (GDK-1041, GDK-1078),
-// so a config.json written by an older binary may hold a name nobody knows any
-// more. Loading reads that, and the default spelled out, as unset: it keeps
-// loading, is not written back, and never blocks a write to its neighbours.
-type TerminalRenderer string
-
-func (r *TerminalRenderer) UnmarshalJSON(raw []byte) error {
-	var name string
-	if err := json.Unmarshal(raw, &name); err != nil {
-		return err
-	}
-	stored, err := validateTerminalRenderer(name)
-	if err != nil {
-		stored = ""
-	}
-	*r = stored
-	return nil
 }
 
 // ConfluenceConfig is the optional wiki-page source. Presence (non-nil) is the
@@ -1288,7 +1265,6 @@ func (c *Config) EffectiveTerminal() TerminalConfig {
 		t.Scrollback = c.Terminal.Scrollback
 	}
 	t.CursorBlink = c.Terminal.CursorBlink
-	t.Renderer = c.Terminal.Renderer
 	return t
 }
 

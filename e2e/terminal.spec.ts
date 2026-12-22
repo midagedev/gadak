@@ -50,8 +50,7 @@ async function openPane(page: Page): Promise<void> {
 
 async function focusTerm(page: Page): Promise<void> {
   const pane = page.getByTestId('terminal-pane')
-  // The renderer helper textarea is positioned off-canvas (xterm
-  // `.xterm-helper-textarea`). Click the host, then focus the textarea.
+  // The terminal's textarea is see-through and lets the pointer pass. Click the host, then focus the textarea.
   const host = pane.locator('[data-gadak-editable]')
   if (await host.count()) {
     await host.first().click({ position: { x: 24, y: 24 } })
@@ -592,9 +591,8 @@ test.describe('terminal shots', () => {
    * The CJK cell fit, in the real pane (GDK-1743).
    *
    * Capture-only, like the shots above: it exists so a vision round can be
-   * given the three line shapes a report has ever been filed against —
-   * rather than a synthetic pane, which is all tools/cjk-cell-fit.mjs can
-   * build. The shapes are the echoed prompt line (the shell repeats what
+   * given the three line shapes a report has ever been filed against, and
+   * tools/cjk-cell-fit.mjs something to measure. The shapes are the echoed prompt line (the shell repeats what
    * was typed, and the TUI draws that run over a painted background), the
    * continuation half of a line long enough to wrap, and a sentence that
    * breaks on fullwidth punctuation. GDK-1743 reported the first two as
@@ -670,7 +668,7 @@ test.describe('terminal shots', () => {
           'Judge the pitch *within* a word. Korean and Japanese put many one-',
           'and two-syllable words on a line, and the word spaces between them',
           'read as glyph spacing at a glance — that misreading is what GDK-1743',
-          'was filed as. `node tools/cjk-cell-fit.mjs` measures the same lines',
+          'was filed as. `node tools/cjk-cell-fit.mjs --png` measures the same lines',
           'exactly, and the syllable pitch is the number to argue with.',
           '',
           `| file | theme |`,

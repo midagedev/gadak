@@ -4,11 +4,11 @@ import { stitchTermRows, type TermRow } from './helpers'
 /*
  * The wrap seam (2026-08-30). Five terminal specs read the pane's buffer row
  * by row and joined with '\n'; on the CI runner's 24-column prompt every
- * command they typed crossed the window edge, xterm stored the tail as a
+ * command they typed crossed the window edge, the terminal stored the tail as a
  * separate row, and the specs saw a command cut in half. The product was
  * correct — the read was not.
  *
- * These cases are the buffer as xterm hands it over: `wrapped` is
+ * These cases are the buffer as the terminal hands it over: `wrapped` is
  * IBufferLine.isWrapped, and a wrapped row's predecessor is full width, so
  * the rows are untrimmed here exactly as readTerm collects them.
  */
