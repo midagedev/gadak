@@ -25,6 +25,7 @@ import (
 	gadak "github.com/midagedev/gadak"
 	"github.com/midagedev/gadak/internal/clitool"
 	"github.com/midagedev/gadak/internal/config"
+	"github.com/midagedev/gadak/internal/pairing"
 	"github.com/midagedev/gadak/internal/skillinstall"
 )
 
@@ -364,7 +365,11 @@ func skillAutoWriteAllowed(w io.Writer, dest, verb string) bool {
 		return false
 	}
 	if !skillinstall.IsDevBuild(version) {
-		return true
+		// Two gadaks on one machine — an app and a CLI a release apart — would
+		// each put their own skill back whenever they run (GDK-2120). The newer
+		// one's stands. Silent: the older one has nothing for a person to do.
+		r, ok := skillinstall.ReadReceipt(filepath.Dir(dest))
+		return !ok || pairing.VersionSkew(r.GadakVersion, version) != "home-newer"
 	}
 	// A destination this classifier cannot read — a directory in the way, a
 	// permission error — is not a copy the guard is protecting. Let it through

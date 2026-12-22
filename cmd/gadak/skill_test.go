@@ -1874,3 +1874,28 @@ func TestSkillAutoSyncDueAfterVersionChange(t *testing.T) {
 		}
 	}
 }
+
+// GDK-2120: an app and a CLI a release apart put their own skill back in turn,
+// whatever command ran. The copy a newer gadak installed is left alone.
+func TestSkillAutoSyncLeavesANewerGadaksCopy(t *testing.T) {
+	home := isolateHomeWithClaude(t)
+	dest := skillDestUnder(home)
+	autoSyncSeedStaleCopy(t, dest)
+	want, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := skillinstall.WriteReceipt(filepath.Dir(dest), want, "9.10.0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, err := runGadakTestBin(t, "version"); err != nil || strings.Contains(stderr, "skill:") {
+		t.Fatalf("gadak %s beside a skill from 9.10.0: err=%v stderr:\n%s", gadakTestReleaseVersion, err, stderr)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatal("an older gadak replaced the skill a newer one installed")
+	}
+}
