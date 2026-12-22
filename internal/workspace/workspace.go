@@ -68,6 +68,12 @@ type Registry struct {
 	// an advertise file or listener behind after shutdown returns.
 	owningOrigin map[string]*originFlight
 
+	// Workspaces whose cache is being reorganised for this version, and the
+	// ones a page load started that failed and have not been reported yet.
+	// See serveUpgradeNotice.
+	rewriting     map[string]bool
+	rewriteFailed map[string]bool
+
 	// Watch ownership (D8): one loop per credentialed non-primary profile.
 	// WatchAll arms these; ensureWatch / the rescan ticker start loops when
 	// a credential appears later. watching prevents a double start.
@@ -245,6 +251,7 @@ func (r *Registry) open(name string) (*Entry, error) {
 	}
 	r.mu.Unlock()
 
+	r.markRewrite(name)
 	if testBeforeConstruct != nil {
 		testBeforeConstruct(name)
 	}
@@ -253,6 +260,7 @@ func (r *Registry) open(name string) (*Entry, error) {
 
 	r.mu.Lock()
 	delete(r.flights, name)
+	delete(r.rewriting, name)
 	if err != nil {
 		f.err = err
 		close(f.done)
@@ -362,6 +370,10 @@ func (r *Registry) Handler(spa http.Handler, version string) http.HandlerFunc {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")
 			_, _ = w.Write(doc)
+			return
+		}
+
+		if !strings.HasPrefix(rest, "api/") && r.serveUpgradeNotice(w, req, name) {
 			return
 		}
 
