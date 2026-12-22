@@ -297,6 +297,27 @@ To contribute: [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md) and
 the next features are the ones they are, with sources:
 [`docs/project/THEORY.md`](docs/project/THEORY.md).
 
+### Contributors
+
+Their code is in gadak. A picture opens that person's pull requests.
+
+<p>
+  <a href="https://github.com/midagedev/gadak/pulls?q=is%3Apr+author%3Aelppaaa"><img src="https://github.com/elppaaa.png?size=96" width="48" height="48" alt="@elppaaa" title="@elppaaa"></a>
+  <a href="https://github.com/midagedev/gadak/pulls?q=is%3Apr+author%3Ajonnung"><img src="https://github.com/jonnung.png?size=96" width="48" height="48" alt="@jonnung" title="@jonnung"></a>
+  <a href="https://github.com/midagedev/gadak/pulls?q=is%3Apr+author%3Awafe"><img src="https://github.com/wafe.png?size=96" width="48" height="48" alt="@wafe" title="@wafe"></a>
+  <a href="https://github.com/midagedev/gadak/pulls?q=is%3Apr+author%3Aadamatti"><img src="https://github.com/adamatti.png?size=96" width="48" height="48" alt="@adamatti" title="@adamatti"></a>
+  <a href="https://github.com/midagedev/gadak/pulls?q=is%3Apr+author%3AHugoMarx"><img src="https://github.com/HugoMarx.png?size=96" width="48" height="48" alt="@HugoMarx" title="@HugoMarx"></a>
+</p>
+
+And their reports became fixes and features.
+
+<p>
+  <a href="https://github.com/midagedev/gadak/issues?q=is%3Aissue+author%3Aquessaer"><img src="https://github.com/quessaer.png?size=96" width="48" height="48" alt="@quessaer" title="@quessaer"></a>
+  <a href="https://github.com/midagedev/gadak/issues?q=is%3Aissue+author%3Awoojing"><img src="https://github.com/woojing.png?size=96" width="48" height="48" alt="@woojing" title="@woojing"></a>
+  <a href="https://github.com/midagedev/gadak/issues?q=is%3Aissue+author%3Avlsi"><img src="https://github.com/vlsi.png?size=96" width="48" height="48" alt="@vlsi" title="@vlsi"></a>
+  <a href="https://github.com/midagedev/gadak/issues?q=is%3Aissue+author%3Adneez"><img src="https://github.com/dneez.png?size=96" width="48" height="48" alt="@dneez" title="@dneez"></a>
+</p>
+
 ## License
 
 Apache-2.0. See `LICENSE` and `NOTICE`.

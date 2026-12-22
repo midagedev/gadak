@@ -418,6 +418,12 @@ first question (review round 2026-09-08). Confluence Server has no client
 - Starting points: `.github/CONTRIBUTING.md`,
   `docs/project/GOOD_FIRST_ISSUES.md`. Why the next features are the ones they
   are: `docs/project/THEORY.md`.
+- Contributors, shown with their pictures in all three editions (2026-12-22).
+  **Code**, by first merged pull request: elppaaa (#1), jonnung (#69), wafe
+  (#79), adamatti (#118), HugoMarx (#120). **Reports** that were closed as
+  completed: quessaer (#5, #52), woojing (#85), vlsi (#112, #113, #114, #115),
+  dneez (#117). A person is in one list only. Add a new person to the three
+  editions when their pull request is merged or their report is fixed.
 
 ## 14. Documentation links every edition should reach (naming may differ)
 
