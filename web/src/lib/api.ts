@@ -1284,7 +1284,12 @@ export interface GadakSettings {
    * values. Shell and workingDir are deliberately not in this document
    * (GDK-1069) — `gadak config set terminal.shell` is their only road.
    */
-  terminal?: { scrollback: number; cursorBlink: boolean }
+  terminal?: {
+    scrollback: number
+    cursorBlink: boolean
+    /** Absent = xterm. Read-only: `gadak config set terminal.renderer`. */
+    renderer?: string
+  }
   /**
    * User color overrides (GDK-786). Same omit-to-preserve rule: GET always
    * sends it, an older PUT that omits the key keeps the stored overrides.

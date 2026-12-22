@@ -271,6 +271,10 @@ type settingsConfluenceDoc struct {
 type settingsTerminalDoc struct {
 	Scrollback  int  `json:"scrollback"`
 	CursorBlink bool `json:"cursorBlink"`
+	// Renderer is read-only here and present only when it isn't the default:
+	// the pane asks before it opens. `gadak config set terminal.renderer`
+	// writes it, and a PUT leaves it as stored.
+	Renderer string `json:"renderer,omitempty"`
 }
 
 func terminalDisplay(cfg *config.Config) *settingsTerminalDoc {
@@ -278,6 +282,7 @@ func terminalDisplay(cfg *config.Config) *settingsTerminalDoc {
 	if cfg != nil && cfg.Terminal != nil {
 		out.Scrollback = cfg.Terminal.Scrollback
 		out.CursorBlink = cfg.Terminal.CursorBlink
+		out.Renderer = string(cfg.EffectiveTerminal().Renderer)
 	}
 	return out
 }

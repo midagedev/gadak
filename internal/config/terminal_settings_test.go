@@ -10,7 +10,7 @@ import (
 // scrollback, cursor blink) lives here; style (font family,
 // size, line height) stays token-owned in ui.tokens.type.terminal.
 
-// terminalPaths is the block's schema: the block object plus its four
+// terminalPaths is the block's schema: the block object plus its five
 // leaves. The coverage test below pins both the set and the Root each
 // path maps to on PUT /api/settings.
 var terminalPaths = []string{
@@ -19,6 +19,7 @@ var terminalPaths = []string{
 	"terminal.workingDir",
 	"terminal.scrollback",
 	"terminal.cursorBlink",
+	"terminal.renderer",
 }
 
 func TestTerminalCatalogPathsAndRoots(t *testing.T) {
@@ -239,5 +240,60 @@ func TestEffectiveTerminalNilConfig(t *testing.T) {
 	want := TerminalConfig{Scrollback: 5000}
 	if got != want {
 		t.Fatalf("nil Config effective = %+v, want %+v", got, want)
+	}
+}
+
+// TestTerminalRenderer: the choice round-trips, the default is never stored,
+// a name nobody knows is refused on a write and forgiven on a load.
+func TestTerminalRenderer(t *testing.T) {
+	leaf, ok := SettingByPath("terminal.renderer")
+	if !ok {
+		t.Fatal("terminal.renderer not in catalog")
+	}
+	c := &Config{}
+	if got := leaf.Get(c); got != "xterm" {
+		t.Errorf("default = %v, want xterm", got)
+	}
+	if err := leaf.Set(c, json.RawMessage(`"canvas"`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := leaf.Get(c); got != "canvas" {
+		t.Errorf("after set = %v, want canvas", got)
+	}
+	// A Settings PUT writes the display pair and keeps the rest.
+	if err := ApplyTerminalDisplay(c, 900, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := leaf.Get(c); got != "canvas" {
+		t.Errorf("after a display write = %v, want canvas", got)
+	}
+	if err := ApplyTerminalDisplay(c, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := leaf.Set(c, json.RawMessage(`"xterm"`)); err != nil {
+		t.Fatal(err)
+	}
+	if c.Terminal != nil {
+		t.Errorf("the default was stored: %+v", c.Terminal)
+	}
+	block, _ := SettingByPath("terminal")
+	for _, s := range []struct {
+		setting Setting
+		raw     string
+	}{{leaf, `"ghostty"`}, {block, `{"renderer":"ghostty"}`}} {
+		if err := s.setting.Set(c, json.RawMessage(s.raw)); err == nil || !strings.Contains(err.Error(), "canvas") {
+			t.Errorf("set %s = %s: %v, want an error that names the choices", s.setting.Path, s.raw, err)
+		}
+	}
+	var old Config
+	if err := json.Unmarshal([]byte(`{"terminal":{"scrollback":900,"renderer":"ghostty"}}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if got := leaf.Get(&old); got != "xterm" {
+		t.Errorf("an old name reads as %v, want xterm", got)
+	}
+	shell, _ := SettingByPath("terminal.shell")
+	if err := shell.Set(&old, json.RawMessage(`"/bin/sh"`)); err != nil {
+		t.Errorf("an old name blocks its neighbour: %v", err)
 	}
 }

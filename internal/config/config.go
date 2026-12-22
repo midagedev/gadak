@@ -344,15 +344,36 @@ type Appearance struct {
 // bytes — the replay ring in internal/term is byte-backed; this is the pane's
 // visible-history budget the web renderer materializes.
 //
-// GDK-1078: a Renderer field went with ghostty-web (GDK-1041) — one
-// renderer, nothing to choose. A stored "renderer" key is dropped on load
-// (plain json.Unmarshal, no DisallowUnknownFields), so a config.json
-// written by an older binary keeps loading.
+// Renderer picks what draws the pane: "" = DefaultTerminalRenderer, else one
+// of TerminalRenderers.
 type TerminalConfig struct {
 	Shell       string `json:"shell,omitempty"`
 	WorkingDir  string `json:"workingDir,omitempty"`
 	Scrollback  int    `json:"scrollback,omitempty"`
 	CursorBlink bool   `json:"cursorBlink,omitempty"`
+	// Its own type for the load rule: see TerminalRenderer.
+	Renderer TerminalRenderer `json:"renderer,omitempty"`
+}
+
+// TerminalRenderer is a name from TerminalRenderers, "" for the default.
+//
+// An earlier field of this name went with ghostty-web (GDK-1041, GDK-1078),
+// so a config.json written by an older binary may hold a name nobody knows any
+// more. Loading reads that, and the default spelled out, as unset: it keeps
+// loading, is not written back, and never blocks a write to its neighbours.
+type TerminalRenderer string
+
+func (r *TerminalRenderer) UnmarshalJSON(raw []byte) error {
+	var name string
+	if err := json.Unmarshal(raw, &name); err != nil {
+		return err
+	}
+	stored, err := validateTerminalRenderer(name)
+	if err != nil {
+		stored = ""
+	}
+	*r = stored
+	return nil
 }
 
 // ConfluenceConfig is the optional wiki-page source. Presence (non-nil) is the
@@ -1267,6 +1288,7 @@ func (c *Config) EffectiveTerminal() TerminalConfig {
 		t.Scrollback = c.Terminal.Scrollback
 	}
 	t.CursorBlink = c.Terminal.CursorBlink
+	t.Renderer = c.Terminal.Renderer
 	return t
 }
 
