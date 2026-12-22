@@ -9,11 +9,12 @@ import (
 
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/store"
+	"github.com/midagedev/gadak/internal/storetest"
 )
 
 func peopleCommentsFixture(t *testing.T) (*store.DB, *config.Config) {
 	t.Helper()
-	db, err := store.Open(t.TempDir() + "/people.db")
+	db, err := storetest.Open(t.TempDir() + "/people.db")
 	if err != nil {
 		t.Fatal(err)
 	}

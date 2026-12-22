@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/midagedev/gadak/internal/store"
+	"github.com/midagedev/gadak/internal/storetest"
 )
 
 func seedTeamMirror(t *testing.T, home string) {
@@ -20,7 +21,7 @@ func seedTeamMirror(t *testing.T, home string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(filepath.Join(dir, "gadak.db"))
+	db, err := storetest.Open(filepath.Join(dir, "gadak.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

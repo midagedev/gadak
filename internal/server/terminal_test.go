@@ -17,7 +17,7 @@ import (
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/origin"
 	"github.com/midagedev/gadak/internal/pairing"
-	"github.com/midagedev/gadak/internal/store"
+	"github.com/midagedev/gadak/internal/storetest"
 	"github.com/midagedev/gadak/internal/term"
 )
 
@@ -95,7 +95,7 @@ func termWorkspaceServer(t *testing.T, profile string) *httptest.Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(filepath.Join(t.TempDir(), "mirror.db"))
+	db, err := storetest.Open(filepath.Join(t.TempDir(), "mirror.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

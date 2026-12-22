@@ -13,6 +13,7 @@ import (
 
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/store"
+	"github.com/midagedev/gadak/internal/storetest"
 )
 
 // seedBenchDB writes n synthetic issues with a fixed PRNG seed so timings are
@@ -20,7 +21,7 @@ import (
 func seedBenchDB(tb testing.TB, n int, seed int64) (*store.DB, *config.Config) {
 	tb.Helper()
 	path := filepath.Join(tb.TempDir(), "bench.db")
-	db, err := store.Open(path)
+	db, err := storetest.Open(path)
 	if err != nil {
 		tb.Fatalf("open: %v", err)
 	}

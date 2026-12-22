@@ -11,13 +11,14 @@ import (
 
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/store"
+	"github.com/midagedev/gadak/internal/storetest"
 )
 
 // feedFixture seeds a small mirror where cfg.Email is the assignee of NMB-1 and
 // watches NMB-2. Timestamps sit inside the 30-day window relative to "now".
 func feedFixture(t *testing.T) (*store.DB, *config.Config) {
 	t.Helper()
-	db, err := store.Open(t.TempDir() + "/feed.db")
+	db, err := storetest.Open(t.TempDir() + "/feed.db")
 	if err != nil {
 		t.Fatal(err)
 	}

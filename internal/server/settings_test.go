@@ -14,6 +14,7 @@ import (
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/origin"
 	"github.com/midagedev/gadak/internal/store"
+	"github.com/midagedev/gadak/internal/storetest"
 	gadaksync "github.com/midagedev/gadak/internal/sync"
 )
 
@@ -185,7 +186,7 @@ func TestSettingsRuntimeReadOnlyNoSecrets(t *testing.T) {
 	t.Setenv("GADAK_HOME", home)
 	// Open the mirror at the profile's default path so runtime.dbPath matches.
 	dbPath := filepath.Join(home, "gadak.db")
-	db, err := store.Open(dbPath)
+	db, err := storetest.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -653,7 +654,7 @@ func TestSettingsRuntimeProfileName(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	db, err := store.Open(dbPath)
+	db, err := storetest.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/midagedev/gadak/internal/config"
+	"github.com/midagedev/gadak/internal/storetest"
 	"github.com/midagedev/gadak/internal/uifocus"
 )
 
@@ -19,6 +22,16 @@ import (
 // for the named profile ("" = default root), via the exported SeedProfile.
 func seedProfile(t *testing.T, name string, cfg *config.Config) {
 	t.Helper()
+	path, err := config.DBPathFor(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := storetest.Seed(path); err != nil {
+		t.Fatal(err)
+	}
 	if err := SeedProfile(name, cfg); err != nil {
 		t.Fatal(err)
 	}

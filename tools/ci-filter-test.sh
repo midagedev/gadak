@@ -314,7 +314,6 @@ echo "== guards survival: the incident classes these jobs guard"
 # a table edit that stops catching one of these fails here, not in a
 # release audit.
 expect_run "GDK-270/1035 race tier" go "internal/server/sync_test.go"
-expect_run "GDK-1035 race deal owner" go "tools/race-partition.sh"
 expect_run "GDK-1035 e2e deal owner" e2e "tools/e2e-partition.sh"
 expect_run "GDK-672/e2e seeds" e2e "examples/demo.db"
 expect_run "GDK-868 mobile viewport gate" mobile "mobile/e2e/shell.spec.ts"

@@ -148,16 +148,15 @@ jobs:
           fi
 
 
-  # The race tier that used to be the tail of the build job, split across
-  # three runners (GDK-1035).
+  # The race tier, beside the build job (GDK-1035). It had three runners, and a
+  # script to deal the tests to them, until the tests stopped walking the
+  # schema's history each time they opened a mirror (GDK-2109,
+  # internal/storetest). One runner is enough now, so every test shares a
+  # process with every other again.
   race:
     name: Server race tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
 
     steps:
       - uses: actions/checkout@v4
@@ -193,44 +192,10 @@ jobs:
       # internal/server. internal/workspace is here too: it owns the same
       # lifetime one layer up (Registry.Close stops each workspace's sync
       # before its mirror). count=2 (not 4): the build job's Go tests step
-      # already ran count=1; locally count=4 -race is ~180s, and doubling
-      # the package under race is enough to catch "passes once" while
-      # staying modest in a 20-minute job.
-      #
-      # GDK-1035: this tier ran as one step inside the build job, where it
-      # was 507s of a 698s job and the whole CI critical path (11m38s wall
-      # on run 33018964815). This is a redistribution, not a relaxation —
-      # same -count=2, same -race, same two packages, same total test set,
-      # three runners instead of one. tools/race-partition.sh owns the
-      # split; --check still fails the workflow on a test that escaped the
-      # partition.
-      #
-      # GDK-1915: --check now runs in shard 1 only (was: every shard,
-      # 35/26/35 s measured). The check interrogates the deal as a whole
-      # against the same tree every shard checks out — the script is
-      # deterministic, so a deal broken enough to fail shard 1's check
-      # cannot pass shard 2's copy of it; running it three times measured
-      # the same verdict three times. Each shard still RUNS its own regex
-      # (the step below), which is what actually executes the tests.
-      #
-      # The one thing sharding does narrow, said plainly: a leaked
-      # goroutine now shares a process with ~110 later tests instead of
-      # ~330, so a leak that only ever showed up against some unrelated
-      # later test has fewer chances to. GDK-270's own mechanism is
-      # untouched — that leak is caught by the test meeting its own
-      # leftover on the second run, and every test still runs twice in
-      # its shard.
-      - name: Race partition check
-        if: matrix.shard == 1 && steps.cifilter.outputs.run == 'true'
-        run: bash tools/race-partition.sh --check 3
-
-      - name: Workspace tests under race (GDK-270)
-        if: matrix.shard == 1 && steps.cifilter.outputs.run == 'true'
-        run: go test ./internal/workspace/ -count=2 -race
-
-      - name: Server race shard ${{ matrix.shard }}/3
+      # already ran count=1; two passes are enough to catch "passes once".
+      - name: Server and workspace tests under race (GDK-270)
         if: steps.cifilter.outputs.run == 'true'
-        run: go test ./internal/server/ -count=2 -race -run "$(bash tools/race-partition.sh ${{ matrix.shard }} 3)"
+        run: go test ./internal/server/ ./internal/workspace/ -count=2 -race
 
   mobile:
     name: Mobile (TypeScript)

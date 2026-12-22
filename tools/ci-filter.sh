@@ -21,14 +21,13 @@
 # rebase-regenerated examples/backlog-snapshot.tar.gz — ran race ×3, e2e ×3
 # and mobile):
 #
-#   go      the race tier runs `go test ./internal/server/` (sharded) +
+#   go      the race tier runs `go test ./internal/server/` +
 #           `./internal/workspace/` from the root module (imports reach the
 #           whole tree — GDK-270's leaked goroutine came from an import,
 #           not an edit under internal/server): **/*.go, go.mod, go.sum;
 #           internal/ (testdata fixtures and the //go:embed json catalogs
-#           in internal/config/tokencheck/); tools/ (race-partition.sh owns
-#           the deal, this filter owns the skip — a change here can rewrite
-#           the gate itself); scripts/; .github/workflows/. NOT desktop/
+#           in internal/config/tokencheck/); tools/ (this filter owns
+#           the skip — a change here can rewrite the gate itself); scripts/; .github/workflows/. NOT desktop/
 #           (own go.mod — neither race package compiles it). NOT examples/
 #           (grep -rn 'examples/' over the two packages' .go: zero reads;
 #           the tests that open examples/demo.db live in internal/store,
@@ -112,9 +111,9 @@
 #           ./tools/... patterns — a stray suffix:.go match on those four
 #           files is cost, never a wrong skip). tools/staticcheck.sh (the
 #           analysis owner) and tools/ci-filter.sh (the skip owner — the
-#           same pairing as subject go's race-partition.sh row: a change
-#           here can rewrite the gate itself) as exact rows, NOT dir:tools/
-#           — doc-checks.sh and the e2e/race partitioners are not this
+#           same reason as in subject go: a change here can rewrite the
+#           gate itself) as exact rows, NOT dir:tools/
+#           — doc-checks.sh and the e2e partitioner are not this
 #           job's inputs and must not wake it. .github/workflows/ (the job
 #           and the pinned staticcheck version live there).
 #

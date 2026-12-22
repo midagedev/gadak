@@ -21,6 +21,7 @@ import (
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/store"
+	"github.com/midagedev/gadak/internal/storetest"
 )
 
 // liveHandlers lets fixtureAt stop every Handler created against a DB before
@@ -135,7 +136,7 @@ func fixtureAt(t *testing.T) (*store.DB, *config.Config, string) {
 	shrinkJiraRetryBudget(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "mirror.db")
-	db, err := store.Open(path)
+	db, err := storetest.Open(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
