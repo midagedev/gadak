@@ -822,6 +822,10 @@ gadak page comment <ID> -m "a question"
 gadak page attach <ID> chart.png results.csv     # Confluence only; a name the page already carries is refused by the site
 ```
 
+In `-m`, for issues and pages alike, `![words](https://…)` on a line of its own
+becomes a picture; in running text or a table cell it stays text. A local file
+is not uploaded from there: `gadak attach` it.
+
 To edit a rich page without losing its formatting (panels, layouts, embeds —
 anything markdown cannot carry), round-trip the storage document:
 `gadak page get <ID> --storage > body.json`, edit that JSON, then

@@ -373,6 +373,12 @@ function renderNode(node: AdfNode, opts: AdfRenderOptions): string {
       return `<div class="adf-media-group">${renderChildren(node, opts)}</div>`
 
     case 'media': {
+      // A picture on another site: a link to it, as gadak loads nothing from there.
+      const href = attrStr(node, 'type') === 'external' ? safeHref(node.attrs?.url) : null
+      if (href) {
+        const alt = attrStr(node, 'alt')?.trim()
+        return `<a class="adf-media" href="${href}" target="_blank" rel="noopener noreferrer">🖼 ${alt ? esc(alt) : href}</a>`
+      }
       const attachment = findAttachment(node, opts)
       if (attachment) return renderAttachment(attachment, opts)
       const link = opts.issueKey && opts.browseUrl ? opts.browseUrl(opts.issueKey) : null

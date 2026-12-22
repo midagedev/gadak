@@ -177,6 +177,28 @@ describe('runtime config comes in as options (GDK-1497)', () => {
   })
 })
 
+describe('a picture on another site', () => {
+  const external = (attrs: Record<string, unknown>): AdfNode => ({
+    type: 'mediaSingle',
+    content: [{ type: 'media', attrs: { type: 'external', ...attrs } }],
+  })
+
+  test('is a link, so that opening an issue asks nothing of that site', () => {
+    const html = renderAdf(doc(external({ url: 'https://example.com/a.png?a=1&b="', alt: '<b>' })), {
+      issueKey: 'STD-7',
+      browseUrl: () => 'https://team.example.net/browse/STD-7',
+    })
+    expect(html).toContain('href="https://example.com/a.png?a=1&amp;b=&quot;"')
+    expect(html).toContain('🖼 &lt;b&gt;</a>')
+    expect(html).not.toContain('<img')
+    expect(renderAdf(doc(external({ url: 'https://example.com/a.png' })))).toContain('🖼 https://example.com/a.png</a>')
+  })
+
+  test('with an address of another kind is no link', () => {
+    expect(renderAdf(doc(external({ url: 'javascript:alert(1)' })))).not.toContain('<a')
+  })
+})
+
 describe('an unresolved media node with no alt (GDK-1505)', () => {
   // Measured on the demo fixture, NMB-110's comment: a media node the mirror
   // could not resolve and that carries no `alt` rendered as the chip

@@ -56,6 +56,14 @@ func flatten(b *strings.Builder, node any) {
 			}
 		case "hardBreak":
 			b.WriteString("\n")
+		case "media":
+			// The words of an image by URL are nowhere else; those of an
+			// attachment are its file name, which the attachment has.
+			if attrs, ok := v["attrs"].(map[string]any); ok && attrs["type"] == "external" {
+				if s, ok := attrs["alt"].(string); ok {
+					b.WriteString(s)
+				}
+			}
 		case "mention", "emoji":
 			// Both keep their visible label in attrs.text.
 			if attrs, ok := v["attrs"].(map[string]any); ok {
@@ -145,9 +153,13 @@ func FormatLoss(raw string) []string {
 	if err := json.Unmarshal([]byte(raw), &n); err != nil {
 		return []string{unreadableDescription}
 	}
+	var typed node
+	if err := json.Unmarshal([]byte(raw), &typed); err != nil {
+		return []string{unreadableDescription}
+	}
 	var out []string
 	seen := map[string]bool{}
-	collectLoss(n, seen, &out)
+	collectLoss(n, typed, "", seen, &out)
 	return out
 }
 
@@ -164,7 +176,11 @@ var markdownMarks = map[string]bool{
 	"strong": true, "em": true, "code": true, "strike": true, "link": true,
 }
 
-func collectLoss(n simpleNode, seen map[string]bool, out *[]string) {
+// typed is the same node as n, with its attributes.
+func collectLoss(n simpleNode, typed node, parent string, seen map[string]bool, out *[]string) {
+	if _, _, ok := webImage(typed, parent); ok {
+		return
+	}
 	if !markdownTypes[n.Type] {
 		noteLoss(n.Type, seen, out)
 	}
@@ -180,8 +196,8 @@ func collectLoss(n simpleNode, seen map[string]bool, out *[]string) {
 		}
 		noteLoss("marks", seen, out)
 	}
-	for _, c := range n.Content {
-		collectLoss(c, seen, out)
+	for i, c := range n.Content {
+		collectLoss(c, typed.Content[i], n.Type, seen, out)
 	}
 }
 

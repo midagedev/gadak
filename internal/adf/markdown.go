@@ -30,6 +30,7 @@ import (
 // semantics: a blank line separates paragraphs, a single newline is a
 // hardBreak — what an agent writing markdown into `-m` means, and what
 // turns a migrated one-text-node body (GDK-1382) back into its blocks.
+// An image by URL alone on its line is a picture (image.go).
 // Raw HTML is text. Anything else an ADF carries (panel, media, status,
 // mention, textColor, …) has no markdown and FormatLoss names it.
 
@@ -130,6 +131,8 @@ type conv struct {
 	inCell     bool
 	hoisted    []any
 	err        error
+	// lift: an image met now may become a block of its own (image.go).
+	lift bool
 }
 
 func (c *conv) fail(err error) {
@@ -255,7 +258,7 @@ func (c *conv) htmlBlockText(v *ast.HTMLBlock) string {
 func (c *conv) block(n ast.Node) []any {
 	switch v := n.(type) {
 	case *ast.Paragraph, *ast.TextBlock:
-		return []any{withContent(map[string]any{"type": "paragraph"}, c.inlines(n, nil))}
+		return c.paragraph(n)
 	case *ast.Heading:
 		return []any{withContent(map[string]any{"type": "heading", "attrs": map[string]any{"level": v.Level}}, c.inlines(n, nil))}
 	case *ast.ThematicBreak:
@@ -380,15 +383,15 @@ func (c *conv) inlines(parent ast.Node, marks []any) []any {
 			}
 			out = append(out, textNode(label, append(cloneMarks(marks), map[string]any{"type": "link", "attrs": map[string]any{"href": href}}))...)
 		case *ast.Image:
-			// ADF has no image-by-URL; keep the author's markdown as text so
-			// it survives a round trip untouched.
-			var alt strings.Builder
-			for t := v.FirstChild(); t != nil; t = t.NextSibling() {
-				if tt, ok := t.(*ast.Text); ok {
-					alt.Write(tt.Segment.Value(c.src))
-				}
+			// ADF has no inline image by URL: one that cannot be a block of
+			// its own stays the author's markdown, as text.
+			alt := c.altText(v, false)
+			literal := "![" + alt + "](" + string(v.Destination) + ")"
+			if c.lift && len(marks) == 0 && isWebURL(string(v.Destination)) {
+				out = append(out, liftedImage{literal: literal, alt: c.altText(v, true), url: string(v.Destination)})
+				continue
 			}
-			out = append(out, textNode("!["+alt.String()+"]("+string(v.Destination)+")", marks)...)
+			out = append(out, textNode(literal, marks)...)
 		case *ast.RawHTML:
 			var b strings.Builder
 			for i := 0; i < v.Segments.Len(); i++ {
@@ -640,6 +643,9 @@ func (w *writer) blocksUnder(parent string, ns []node, prefix string) string {
 }
 
 func (w *writer) block(n node, prefix string, index int) string {
+	if alt, url, ok := webImage(n, w.cur); ok {
+		return prefix + imageMarkdown(alt, url)
+	}
 	if w.placeholders && preservedBlock(n) {
 		return w.keepBlock(n, prefix)
 	}
