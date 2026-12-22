@@ -58,6 +58,9 @@ async function switchViaPalette(
 /** Reads, whitespace-normalised and stripped of digits (counts, dates, clock
  *  text), until two reads 400 ms apart agree. */
 async function settledLines(page: Page): Promise<string[]> {
+  // A sync that an earlier spec started belongs to the server. One page would
+  // say that it runs and the other how it ended, in whichever language.
+  await expect(page.getByTestId('sidebar-sync-now')).toHaveAttribute('data-state', 'idle', { timeout: 60_000 })
   const read = async () =>
     (
       await page.evaluate(() => {
