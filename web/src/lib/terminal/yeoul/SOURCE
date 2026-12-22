@@ -2,7 +2,7 @@ The files in view/ and yeoul.wasm are copies from the repository of the yeoul en
 Do not edit them here: tools/terminal-engine.sh <checkout> writes them.
 
 repository: https://github.com/midagedev/yeoul
-view/: commit ab9827e82b1afab20be2642052f0da7a959fb7bd
-yeoul.wasm: commit 22ea2739bb949dc95b7534c962e4760571cd3ffc
-yeoul.wasm: sha256 782c2961f5b891a9f74438bea2d6eb2605e9ffc40ac3f91da4b71103b8a0894a
+view/: commit c2b7f564ee334b705d57c35e0d96b05ec6b45302
+yeoul.wasm: commit c2b7f564ee334b705d57c35e0d96b05ec6b45302
+yeoul.wasm: sha256 a582f1e445f040dfdb572b598bc2bae643416b9cc442be9c7a161594c6b587fb
 compiled by: Rattle (web/tools/build-rattle.sh with INLINE=1500)
