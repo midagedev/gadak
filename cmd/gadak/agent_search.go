@@ -242,17 +242,9 @@ func searchJQL(query string, limit int, asJSON, emitOnly, force bool) error {
 		return fmt.Errorf("cannot apply JQL — %s", strings.Join(parsed.Unsupported, "; "))
 	}
 
-	// Matching does need the full rows, but only after the cheap exits above
-	// have passed.
-	lites, err := db.IssueLites(context.Background())
+	matched, err := db.IssueLitesMatching(context.Background(), parsed.Filters)
 	if err != nil {
 		return err
-	}
-	matched := make([]store.IssueLite, 0)
-	for _, l := range lites {
-		if jql.Match(store.LiteToIssue(l), parsed.Filters) {
-			matched = append(matched, l)
-		}
 	}
 	store.SortDisplay(matched, parsed.Display)
 	if limit > 0 && len(matched) > limit {

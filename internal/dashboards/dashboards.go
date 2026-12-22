@@ -320,15 +320,9 @@ func ExecuteJQL(ctx context.Context, db *store.DB, me jql.Identity, query string
 	if len(parsed.Applied) == 0 && len(parsed.Unsupported) > 0 {
 		return Result{}, fmt.Errorf("cannot apply JQL — %s", strings.Join(parsed.Unsupported, "; "))
 	}
-	lites, err := db.IssueLites(ctx)
+	matched, err := db.IssueLitesMatching(ctx, parsed.Filters)
 	if err != nil {
 		return Result{}, err
-	}
-	matched := make([]store.IssueLite, 0, len(lites))
-	for _, l := range lites {
-		if jql.Match(store.LiteToIssue(l), parsed.Filters) {
-			matched = append(matched, l)
-		}
 	}
 	store.SortDisplay(matched, parsed.Display)
 	sink := &rowSink{}
