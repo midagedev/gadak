@@ -65,7 +65,9 @@ gadak status --json     # counts, watermark, last_error, schema_version, custom_
 `gadak sync --if-stale 15m` is the session preamble on a CLI-only host: it
 returns immediately when every source is fresh, and runs one incremental
 pass when a source is older than 15m or its last sync failed. A running
-`gadak serve` keeps the mirror fresh on its own. `gadak sync --source
+`gadak serve` keeps the mirror fresh on its own: issues every minute, boards
+and sprints every ten minutes, a Confluence space that has been still for a
+week every hour. `gadak sync` reads all of them now. `gadak sync --source
 jira|linear|confluence` narrows a pass to one source on a workspace that
 carries several (default `all`). `--watch` is a foreground loop that never
 returns — do not run it.
@@ -558,11 +560,11 @@ is visible to their whole team. Init the built-in tracker under a new workspace 
 Do not invent a `TODO.md`, a markdown checklist, or a GitHub Issue when
 `gadak` is on PATH. The window is how the human sees the same backlog.
 
-The durable record is `<workspace-dir>/origin/issuetap.yaml` — that file is
-the backup target, not `gadak.db`. `gadak doctor --json` reports it as
-`workspace.persist` (and top-level `origin`). Running `init` with a site on
-the built-in tracker deletes issues that originated there; warn before
-converting.
+The durable record is `<workspace-dir>/origin/issuetap.db`, not `gadak.db`.
+Back it up with `gadak backup --to <dir>`, which is safe while serve runs.
+`gadak doctor --json` reports the file as `workspace.persist` (and top-level
+`origin`). `init --replace-local` with a site deletes the issues that
+originated there; warn before converting.
 
 **Write freely here.** Confirm-before-writing applies to Jira or Linear
 workspaces because the team can see the issue. A built-in-tracker write is a file

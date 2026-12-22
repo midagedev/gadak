@@ -34,8 +34,8 @@ Full reference (defaults, floors, apply timing, hand-edit-only list):
 | `features` | Feature flags: `feed`, `push`, `deploy`, `qa`, `teamGroups` (`feed` defaults on when omitted; others off). |
 | `qaDashboardUrl` | Optional link shown next to QA surfaces. |
 | `staleThresholdHours` | Hours in status before an open issue counts as stale (0 → UI default 72). |
-| `syncIntervalSec` | Incremental sync period in seconds (0 → 60). Min 15 when set. Restart `serve`. |
-| `reconcileIntervalSec` | Deletion reconcile period in seconds (0 → 3600). Min 300 when set. Restart `serve`. |
+| `syncIntervalSec` | Incremental sync period in seconds (0 → 60). Min 15 when set. Takes effect on the next tick. |
+| `reconcileIntervalSec` | Deletion reconcile period in seconds (0 → 3600). Min 300 when set. Takes effect on the next tick. |
 | `sprintIntervalSec` | How often the watch loop re-reads boards and sprints unprompted, in seconds (0 → 600). Min 15 when set. |
 | `quietSpaceIntervalSec` | How often the watch loop asks Confluence spaces that have not changed in a week, in seconds (0 → 3600). Min 15 when set. |
 | `notify` | OS desktop notifications from the watch loop (default true). |

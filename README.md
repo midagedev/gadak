@@ -137,7 +137,7 @@ target a Linear team. A second machine pairs with a home `serve`:
   the slow part: 3.7 minutes for the benchmark site (3,514 issues and 462
   pages). After that `gadak serve` syncs every 60 seconds by default
   (`syncIntervalSec`), plus an hourly reconcile that removes issues you can no
-  longer see. Reads are one interval behind Jira.
+  longer see. Issues are one interval behind Jira.
 - **Where the token is.** `~/.gadak/config.json`, mode `0600`. Credentials
   never reach SQLite, a log, or a snapshot.
 - **What leaves the machine.** No telemetry. gadak talks only to what you

@@ -288,7 +288,7 @@ export const strings: Record<Locale, Strings> = {
         { what: 'Network required for search', a: 'yes', b: 'no, once the selected data is synced' },
         { what: 'Searches Jira and Confluence', a: 'yes', b: 'yes, for the spaces you select' },
         { what: 'Writes: comment, transition, assign', a: 'yes', b: 'yes, through Jira first' },
-        { what: 'Freshness', a: 'Atlassian’s hosted data', b: 'the last synced state, one interval behind' },
+        { what: 'Freshness', a: 'Atlassian’s hosted data', b: 'the last synced state, issues one interval behind' },
         { what: 'Local setup', a: 'none', b: 'a local binary and an initial sync' },
         { what: 'Rate limits', a: '429 and a Retry-After', b: 'none on reads — they come off your disk' },
         { what: 'Who maintains it', a: 'Atlassian', b: 'one person, and Apache-2.0' },
@@ -318,7 +318,7 @@ export const strings: Record<Locale, Strings> = {
       points: [
         '<strong>Which Jira.</strong> Atlassian Cloud with an API token, or Jira Server / Data Center with <code>gadak init --server</code> and a personal access token. One Cloud token covers Jira and Confluence on the same site; Confluence Server has no client, so a Server workspace mirrors issues only.',
         '<strong>How much is copied.</strong> The projects you name with <code>--projects</code>, as your account already sees them. The wiki stays off until you name spaces with <code>--spaces</code>.',
-        '<strong>What stays here, and how fresh.</strong> One SQLite file on your machine. A first full sync, then one sync interval behind Jira. Delete it and sync again; nothing is lost.',
+        '<strong>What stays here, and how fresh.</strong> One SQLite file on your machine. A first full sync, then issues are one sync interval behind Jira. Delete it and sync again; nothing is lost.',
         '<strong>What leaves this machine.</strong> No telemetry, no analytics, no gadak account. gadak opens only the connections you configured, and reads come out of the file. Four verbs still ask the origin: viewing an attachment, <code>gadak issue --editmeta</code>, <code>gadak fields</code> and <code>gadak api</code>.',
         '<strong>Where the token is.</strong> <code>~/.gadak/config.json</code>, mode <code>0600</code>, sent only to your own site. It never reaches SQLite, a log, or a snapshot.',
         '<strong>What a write does.</strong> It goes to Jira first, and the cache refreshes after Jira accepts. A write Jira rejects fails then and there; nothing is queued locally.',
@@ -430,7 +430,7 @@ export const strings: Record<Locale, Strings> = {
     speed: {
       label: '잰 값',
       heading: 'Jira API에 물을 때와 캐시에 물을 때',
-      note: '2026-08-26에 실제 Atlassian Cloud 업무 프로젝트(이슈 3,296건)에서 잰 중앙값입니다. 에픽별 열린 이슈는 REST API 쪽이 응답 8페이지를 받아 합산한 값이고, gadak 쪽은 쿼리 한 번에 CLI 프로세스가 뜨는 시간까지 넣은 값입니다. 첫 전체 동기화는 그 사이트에서 3.7분 걸렸고(2026-09-09 측정), 그 뒤로 캐시는 동기화 주기만큼 늦습니다. 측정 방법과 나머지 행: ',
+      note: '2026-08-26에 실제 Atlassian Cloud 업무 프로젝트(이슈 3,296건)에서 잰 중앙값입니다. 에픽별 열린 이슈는 REST API 쪽이 응답 8페이지를 받아 합산한 값이고, gadak 쪽은 쿼리 한 번에 CLI 프로세스가 뜨는 시간까지 넣은 값입니다. 첫 전체 동기화는 그 사이트에서 3.7분 걸렸고(2026-09-09 측정), 그 뒤로 이슈는 동기화 주기만큼 늦습니다. 측정 방법과 나머지 행: ',
       rows: [
         { what: '텍스트 검색', value: '543 ms', alt: '41 ms', ratio: '13×' },
         { what: '에픽별 열린 이슈 (GROUP BY)', value: '4,761 ms', alt: '22 ms', ratio: '214×' },
@@ -476,7 +476,7 @@ export const strings: Record<Locale, Strings> = {
       points: [
         '<strong>어느 Jira인가.</strong> Atlassian Cloud는 API 토큰으로, Jira Server와 Data Center는 <code>gadak init --server</code>와 개인 액세스 토큰으로 붙습니다. Cloud는 토큰 하나로 같은 사이트의 Jira와 Confluence를 함께 가져오고, Confluence Server는 아직 클라이언트가 없어서 Server 워크스페이스는 이슈만 가져옵니다.',
         '<strong>얼마나 가져오나.</strong> <code>--projects</code>로 고른 프로젝트만, 내 계정이 이미 볼 수 있는 만큼만 가져옵니다. <code>--spaces</code>로 스페이스를 지정하기 전에는 위키를 건드리지 않습니다.',
-        '<strong>어디에 남나.</strong> 이 컴퓨터 안의 SQLite 파일 하나입니다. 처음 한 번은 전체 동기화가 필요하고, 그 뒤로는 동기화 주기만큼 늦습니다. 지워도 되고, 다시 동기화하면 그대로 돌아옵니다.',
+        '<strong>어디에 남나.</strong> 이 컴퓨터 안의 SQLite 파일 하나입니다. 처음 한 번은 전체 동기화가 필요하고, 그 뒤로 이슈는 동기화 주기만큼 늦습니다. 지워도 되고, 다시 동기화하면 그대로 돌아옵니다.',
         '<strong>밖으로 나가는 것.</strong> 텔레메트리도, 분석 도구도, gadak 계정도 없습니다. 직접 설정한 곳에만 연결하고, 읽기는 그 파일에서 합니다. Jira에 직접 묻는 것은 네 가지뿐입니다. 첨부파일 보기, <code>gadak issue --editmeta</code>, <code>gadak fields</code>, <code>gadak api</code>.',
         '<strong>토큰은 어디에.</strong> <code>~/.gadak/config.json</code>에 <code>0600</code>으로 두고, 내 사이트에만 보냅니다. 캐시에도, 로그에도, 스냅샷에도 남지 않습니다.',
         '<strong>쓰기는 어떻게.</strong> Jira로 먼저 갑니다. Jira가 받아들이면 캐시를 갱신하고, 거절하면 그 자리에서 실패합니다. 캐시에 쌓아 두고 나중에 보내는 일은 없습니다.',
@@ -597,7 +597,7 @@ export const strings: Record<Locale, Strings> = {
     speed: {
       label: '計測条件と制約',
       heading: 'REST APIとキャッシュの応答時間',
-      note: '上と同じ、2026-08-26の計測です。エピックごとの未完了件数は、REST API側が8ページを取得して集計した値、gadak側はクエリ1本の値です。gadakが負ける行もあります。このサイトの初回フル同期には3.7分かかり（2026-09-09計測）、キャッシュは同期間隔1回ぶん遅れます。計測方法と再計測の履歴は次にまとめています: ',
+      note: '上と同じ、2026-08-26の計測です。エピックごとの未完了件数は、REST API側が8ページを取得して集計した値、gadak側はクエリ1本の値です。gadakが負ける行もあります。このサイトの初回フル同期には3.7分かかり（2026-09-09計測）、課題は同期間隔1回ぶん遅れます。計測方法と再計測の履歴は次にまとめています: ',
       rows: [
         { what: '全文検索', value: '543 ms', alt: '41 ms', ratio: '13×' },
         { what: 'エピックごとの未完了件数（GROUP BY）', value: '4,761 ms', alt: '22 ms', ratio: '214×' },

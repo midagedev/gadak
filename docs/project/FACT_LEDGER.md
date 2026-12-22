@@ -205,7 +205,7 @@ figure and every `×` ratio that the edition prints. An edition may print
 **fewer rows** (a mobile-legible subset), but every row it prints must match.
 
 Method, re-measurement history, and **the rows where gadak loses** — first
-full sync, the watch tick on a quiet site, one sync interval of staleness —
+full sync, the watch tick on a quiet site, issues one sync interval behind —
 are in `docs/BENCHMARKS.md`. Every edition links it.
 
 - **"8 API pages" belongs to this measurement**, not to JQL in general: it is
@@ -493,8 +493,9 @@ landing (`site/src/i18n.ts`) and all three READMEs.
 - **One "before you connect work data" block**, in this order of the reader's
   questions: which Jira (Cloud with an API token, Server/DC with
   `init --server` and a PAT), how much is copied (`--projects`/`--spaces`,
-  wiki off), what stays here and how fresh (one SQLite file, first sync, one
-  interval behind), what leaves the machine (no telemetry; only what you
+  wiki off), what stays here and how fresh (one SQLite file, first sync, issues
+  one interval behind; sprints and week-still wiki spaces later, with the
+  numbers in `docs/NETWORK.md` and `docs/BENCHMARKS.md` only), what leaves the machine (no telemetry; only what you
   configured; the four origin-asking verbs; the full list in `SECURITY.md`),
   where the token is and is not, what a write does (origin first; a rejected
   write fails, nothing queued), what changes with an agent (it sends what it

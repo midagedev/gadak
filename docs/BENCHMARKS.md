@@ -117,7 +117,7 @@ per profile:
 | First full sync, 2,865 issues + 438 pages | 7.2 min (re-fetch of identical data) |
 | Incremental sync (each watch tick, quiet site) | 6.7 s — jira 2.2 s (16 issues fetched, 0 changed), confluence 2.2 s (1 page, 0 changed); the combined tick runs longer than its two halves |
 | CLI process startup, every invocation | 15 ms |
-| Freshness | the mirror trails Jira by up to one sync interval |
+| Freshness | issues trail Jira by up to one sync interval; boards and sprints by up to `sprintIntervalSec` (ten minutes) when no changed issue points at them; a Confluence space still for a week by up to `quietSpaceIntervalSec` (one hour), and a page deleted there by up to a day |
 
 Two shapes to read out of that: the tick's cost tracks what the watermark
 window *matches*, not what *changed* — the demo site, whose Confluence

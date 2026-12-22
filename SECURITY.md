@@ -45,9 +45,9 @@ is more useful than a response target that gets missed:
   backport to an older tag and no separate patch channel.
 - **Severity is judged by one maintainer.** There is no committee and no
   second opinion. Disagree in the report and it will be re-read.
-- **The signing certificate expires (Feb 2027).** If it lapses without a
-  renewed build, macOS will refuse an already-downloaded `.app` — the fix is a
-  new signed release, not something you can work around locally.
+- **The signing certificate expires (Feb 2027).** Releases signed before then
+  carry a secure timestamp and keep opening; a release made after it needs a
+  renewed certificate.
 
 ### The blast radius of `gadak api`
 
@@ -96,7 +96,9 @@ Outbound traffic is exactly five destinations:
    cached under the profile directory; credentials never travel with them.
 2. **Linear**, when a workspace has a Linear source: GraphQL to
    `api.linear.app` (`internal/linear/client.go`; the API key is sent bare in
-   `Authorization`, not as Bearer) and, for file attach, a signed PUT to the
+   `Authorization`, not as Bearer); downloads of attachments from
+   `https://uploads.linear.app`, and no other host, with the same key
+   (`internal/linear/download.go`); and, for file attach, a signed PUT to the
    `uploadUrl` Linear returns (typically `uploads.linear.app`;
    `internal/origin/linearwriter.go` — the PUT carries Linear's signed
    headers and no API key).
@@ -398,8 +400,9 @@ additionally requires `--destroy-origin`, for exactly the reason above.
 
 ## Release artifacts
 
-Every release ships a `checksums.txt` (sha256) covering each archive;
-`scripts/install.sh` verifies it before installing. macOS binaries are signed
+Every release ships a `checksums.txt` (sha256) covering the CLI archives;
+`scripts/install.sh` verifies it before installing. The desktop packages and
+the `.mcpb` are not in it; GitHub publishes a sha256 for every release file. macOS binaries are signed
 with a Developer ID Application certificate and notarized by Apple, with a
 secure timestamp so already-published releases stay verifiable after the
 certificate expires. Verify one yourself:

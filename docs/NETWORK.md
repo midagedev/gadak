@@ -40,7 +40,7 @@ grep that proves it stays complete:
 | Destination | When | Carries | Off switch |
 | --- | --- | --- | --- |
 | **Your Atlassian site** | sync (every `syncIntervalSec`, default 60 s, while `serve` or `sync --watch` runs; hourly reconcile), write-through, and on-demand attachment fetch | your API token in the `Authorization` header. Never to any other host — cross-host redirects drop it | remove the credential; `serve --no-sync` stops the loop |
-| **Linear** — when a workspace has a Linear source | sync and write-through to `api.linear.app`; attachment uploads as a signed PUT to the `uploadUrl` Linear returns | to GraphQL: your API key; to the signed PUT: no key, only Linear's signed headers | remove the `"linear"` block |
+| **Linear** — when a workspace has a Linear source | sync and write-through to `api.linear.app`; attachment uploads as a signed PUT to the `uploadUrl` Linear returns | to GraphQL and to attachment downloads from `uploads.linear.app`: your API key; to the signed PUT: no key, only Linear's signed headers | remove the `"linear"` block |
 | **A paired home serve** you set up yourself | when the workspace was bound with `gadak init --pairing-code` | that device's bearer token, to the endpoint the pairing offer named | `gadak workspaces rm` the paired workspace |
 | **`gh` (your own CLI)** | only when you run `gadak dev scan` | whatever `gh` is already configured to send — gadak execs it, it does not call GitHub itself | don't run `dev scan` |
 | **A library download** you asked for | only when you run `gadak dashboards lib add <url>` | one GET to the exact URL you typed (https only, ≤ 3 redirects, ≤ 50 MiB, sha384-pinned) | don't run `lib add` |
@@ -57,8 +57,8 @@ Two boundaries worth knowing because agents run near them:
 - **The credential cannot be aimed off-site.** `gadak api` refuses absolute
   URLs, so a prompt-injected path in issue text cannot walk your token to
   another host. Anything past `GET`/`HEAD` needs an explicit `--write`.
-- **MCP has no raw proxy.** The MCP surface is five read/present tools; a
-  shell-less host never gets a full-credential REST tunnel.
+- **MCP has no raw proxy.** Every tool it has is listed in
+  [`MCP.md`](MCP.md); a shell-less host never gets a full-credential REST tunnel.
 
 ## Staying fresh without managing sync
 
@@ -68,7 +68,11 @@ of them has run:
 
 - **`gadak serve` and the desktop app** run a watch loop while open:
   incremental sync every `syncIntervalSec` (default 60s), a reconcile pass
-  hourly.
+  hourly. Boards and sprints are read every ten minutes (`sprintIntervalSec`),
+  or at once when a changed issue points at one. A Confluence space that has
+  not changed for a week is asked every hour (`quietSpaceIntervalSec`) and
+  checked for deleted pages once a day. `gadak sync` reads issues, sprints
+  and every space at once.
 - **`gadak mcp` runs the same loop** for hosts like Claude Desktop, so an
   MCP-only machine is as fresh as one with the app open. The loop does not
   start when `--no-sync` is set, when the workspace has no credential, or
