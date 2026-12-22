@@ -170,6 +170,8 @@ export class TerminalView {
   #drag: { mode: 'cell' | 'word' | 'line'; anchor: [Point, Point]; block: boolean; moved: boolean } | null = null
   #dragPointer: MouseEvent | null = null
   #dragTimer: ReturnType<typeof setInterval> | undefined
+  /** WebKit on Linux: a click pasted the selected text, but its `paste` event tells of the clipboard. */
+  #pastesSelection = false
   /** The button that the program was told is down, and the cell of the last report. */
   #button = -1
   #reported = ''
@@ -1002,9 +1004,18 @@ export class TerminalView {
     add(this.#field, 'focus', () => this.#setFocus(true))
     add(this.#field, 'blur', () => this.#setFocus(false))
     add(root, 'paste', (event: ClipboardEvent) => {
+      event.stopPropagation()
+      // What is really pasted comes with `beforeinput`. That holds for the clipboard too, if the click had nothing.
+      if (this.#pastesSelection) return
+      event.preventDefault()
+      this.paste(event.clipboardData?.getData('text/plain') ?? '')
+    })
+    add(root, 'beforeinput', (event: InputEvent) => {
+      if (!this.#pastesSelection || event.inputType !== 'insertFromPaste') return
+      this.#pastesSelection = false
       event.preventDefault()
       event.stopPropagation()
-      this.paste(event.clipboardData?.getData('text/plain') ?? '')
+      this.paste(event.data ?? '')
     })
     add(root, 'copy', (event: ClipboardEvent) => {
       if (!this.#selection) return
@@ -1016,6 +1027,10 @@ export class TerminalView {
     add(root, 'mousedown', (event: MouseEvent) => this.#down(event))
     add(window, 'mousemove', (event: MouseEvent) => this.#move(event))
     add(window, 'mouseup', (event: MouseEvent) => this.#up(event))
+    // Firefox pastes with the middle button after this, the others after `mouseup`.
+    add(root, 'auxclick', (event: MouseEvent) => {
+      if (event.button === 1 && this.#reports(event)) event.preventDefault()
+    })
     add(root, 'mouseleave', () => {
       this.#pointer = null
       this.#setHover(null)
@@ -1183,6 +1198,11 @@ export class TerminalView {
   }
 
   #up(event: MouseEvent): void {
+    if (event.button === 1) {
+      // On Linux the browser pastes the selected text now. A program that has the mouse does what it wants with the click.
+      if (this.#button === 1) event.preventDefault()
+      else if (!this.#mac && /^Apple/.test(navigator.vendor)) this.#pastesSelection = true
+    }
     if (this.#button >= 0 && event.button === this.#button) {
       const cell = this.#cellAt(event.clientX, event.clientY)
       if (this.#info.modes.mouse !== 'none') {
