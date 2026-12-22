@@ -11,8 +11,8 @@ pkgbase = gadak-bin
 	options = !strip
 	options = !debug
 	source_x86_64 = https://github.com/midagedev/gadak/releases/download/v0.25.0/gadak_0.25.0_linux_amd64.tar.gz
-	sha256sums_x86_64 = d98f3e6d0417d587e1e41a3a4c30551f23312cf2e81e45ce0a56cb25901d3ff5
+	sha256sums_x86_64 = 273be136c5d9ef8c7c4ac0349ff7aad6e65519ca62b772aa035bc308afdb75ea
 	source_aarch64 = https://github.com/midagedev/gadak/releases/download/v0.25.0/gadak_0.25.0_linux_arm64.tar.gz
-	sha256sums_aarch64 = 6eff965b5e6999bbacf0392df293860b8da61eca6de85c5b0f195de4e3c28f96
+	sha256sums_aarch64 = 95e4d6425854fd0459d2e1feb818d722cf1daadc5e9b6a243816d28b8b200cd4
 
 pkgname = gadak-bin
