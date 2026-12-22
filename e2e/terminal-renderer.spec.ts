@@ -6,7 +6,7 @@ import { test, expect, drainTerminalSessions, paintedText, readTerm, termGeometr
  * renderer and don't say which one they had, so this one does: a yeoul run
  * that fell back to xterm.js would be green and prove nothing.
  */
-const wanted = process.env.GADAK_E2E_TERMINAL || 'xterm'
+const wanted = process.env.GADAK_E2E_TERMINAL || 'yeoul'
 
 test.afterEach(async ({ page }) => {
   await drainTerminalSessions(page)

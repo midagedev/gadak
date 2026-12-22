@@ -1,10 +1,10 @@
 /*
  * The terminal pane's renderer (GDK-864).
  *
- * xterm.js + fit addon, entered through dynamic import() so the library
- * stays out of the main bundle until a terminal is actually opened. It is
- * the default; `terminal.renderer` can name yeoul, our own engine,
- * instead (./yeoul-renderer), which is experimental.
+ * yeoul, our own engine (./yeoul-renderer), draws the pane. The xterm.js +
+ * fit addon renderer below is what `terminal.renderer` can name instead, and
+ * what a pane gets when yeoul does not load. Both come through dynamic
+ * import(), so neither is in the main bundle.
  */
 
 /*
@@ -558,23 +558,26 @@ async function createXtermRenderer(): Promise<BehaviorTerminalRenderer> {
   }
 }
 
+/** Settings leave the default out (DefaultTerminalRenderer, internal/config). */
+const DEFAULT_RENDERER = 'yeoul'
+
 /** How long an unanswered settings request may hold a pane back. */
 const RENDERER_ANSWER_MS = 2000
 
 /**
  * What `terminal.renderer` says, asked each time a pane opens, so that a
- * change applies to the next one. No answer means xterm.js: which renderer
+ * change applies to the next one. No answer means the default: which renderer
  * draws is never a reason for a pane not to open.
  */
 async function configuredRenderer(): Promise<string> {
-  if (typeof document === 'undefined' || isHostedDemo()) return 'xterm'
+  if (typeof document === 'undefined' || isHostedDemo()) return DEFAULT_RENDERER
   const late = new Promise<null>((done) => setTimeout(() => done(null), RENDERER_ANSWER_MS))
   const settings = await Promise.race([getSettings().catch(() => null), late])
-  return settings?.terminal?.renderer ?? 'xterm'
+  return settings?.terminal?.renderer ?? DEFAULT_RENDERER
 }
 
 export async function createRenderer(): Promise<BehaviorTerminalRenderer> {
-  if ((await configuredRenderer()) === 'yeoul') {
+  if ((await configuredRenderer()) !== 'xterm') {
     const { createYeoulRenderer } = await import('./yeoul-renderer')
     try {
       return await createYeoulRenderer()

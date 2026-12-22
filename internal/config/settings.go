@@ -295,7 +295,7 @@ const (
 
 	// DefaultTerminalRenderer draws the terminal pane unless
 	// terminal.renderer names another of TerminalRenderers.
-	DefaultTerminalRenderer = "xterm"
+	DefaultTerminalRenderer = "yeoul"
 )
 
 // validateTerminalShell accepts empty (unset: $SHELL, else /bin/sh) or an
@@ -327,9 +327,9 @@ func validateTerminalWorkingDir(s string) (string, error) {
 	return s, nil
 }
 
-// TerminalRenderers are the values of terminal.renderer: xterm.js, and yeoul,
-// our own engine with its canvas view (web/src/lib/terminal/yeoul).
-var TerminalRenderers = []string{DefaultTerminalRenderer, "yeoul"}
+// TerminalRenderers are the values of terminal.renderer: yeoul, our own engine
+// with its canvas view (web/src/lib/terminal/yeoul), and xterm.js.
+var TerminalRenderers = []string{DefaultTerminalRenderer, "xterm"}
 
 // validateTerminalRenderer accepts "" (default) or one of TerminalRenderers.
 // The default is stored as "", so an untouched block stays absent.
@@ -671,7 +671,7 @@ func buildSettings() []Setting {
 			Description: "terminal behavior block: {shell, workingDir, scrollback, cursorBlink, renderer}; " +
 				"a set replaces the whole object — omitted fields return to their defaults " +
 				"(empty shell = $SHELL else /bin/sh, empty workingDir = the workspace dir, " +
-				"scrollback 0 = 5000, empty renderer = xterm). Style (font, size, line height) " +
+				"scrollback 0 = 5000, empty renderer = yeoul). Style (font, size, line height) " +
 				"lives in ui.tokens.type.terminal, not here",
 			Get: func(c *Config) any { return c.EffectiveTerminal() },
 			Set: func(c *Config, raw json.RawMessage) error {
@@ -743,8 +743,8 @@ func buildSettings() []Setting {
 			},
 		},
 		stringSetting("terminal.renderer", "terminal",
-			"what draws the terminal pane: xterm (default) or yeoul (our own engine, "+
-				"experimental); read when a pane opens",
+			"what draws the terminal pane: yeoul (default, gadak's own engine) or xterm "+
+				"(xterm.js); read when a pane opens",
 			func(c *Config) string { return cmp.Or(string(c.EffectiveTerminal().Renderer), DefaultTerminalRenderer) },
 			func(v string) (string, error) {
 				r, err := validateTerminalRenderer(v)

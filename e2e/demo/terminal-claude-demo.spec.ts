@@ -134,7 +134,7 @@ async function typeWithInputMethod(page: Page, text: string): Promise<void> {
  * yeoul: xterm.js has elements, whose text is there painted or not.
  */
 async function expectAllPainted(page: Page): Promise<void> {
-  if (process.env.GADAK_E2E_TERMINAL !== 'yeoul') return
+  if (process.env.GADAK_E2E_TERMINAL === 'xterm') return
   const missing = async () => {
     const onScreen = await page.evaluate(() => {
       const t = (window as unknown as {
@@ -301,7 +301,7 @@ test.describe('terminal claude demo', () => {
     // The take is about one renderer, and a yeoul that failed to load falls
     // back to xterm.js.
     await expect(page.locator(TERMINAL_SCREEN)).toHaveClass(
-      process.env.GADAK_E2E_TERMINAL === 'yeoul' ? 'rvt-screen' : 'xterm-screen',
+      process.env.GADAK_E2E_TERMINAL === 'xterm' ? 'xterm-screen' : 'yeoul-screen',
     )
     // The beta mark came off in 0.19 (GDK-1024) — asserted absent, so a
     // revert cannot quietly put it back into a recording.

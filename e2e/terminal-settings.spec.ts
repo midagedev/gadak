@@ -83,7 +83,7 @@ test.describe('terminal settings tab (GDK-1357)', () => {
         terminal: {
           scrollback: 20000,
           cursorBlink: true,
-          ...(process.env.GADAK_E2E_TERMINAL ? { renderer: process.env.GADAK_E2E_TERMINAL } : {}),
+          ...(process.env.GADAK_E2E_TERMINAL === 'xterm' ? { renderer: 'xterm' } : {}),
         },
         size: '15px',
         family: 'Menlo, monospace',

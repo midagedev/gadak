@@ -60,7 +60,7 @@ for arg in "$@"; do
   esac
 done
 # What draws the pane (terminal.renderer), the same knob as the e2e suite's.
-RENDERER="${GADAK_E2E_TERMINAL:-xterm}"
+RENDERER="${GADAK_E2E_TERMINAL:-yeoul}"
 export GADAK_E2E_TERMINAL="$RENDERER"
 
 # Inside serveProbePorts()' 7777-7797 sweep (cmd/gadak/views.go) on purpose,

@@ -1287,7 +1287,7 @@ export interface GadakSettings {
   terminal?: {
     scrollback: number
     cursorBlink: boolean
-    /** Absent = xterm. Read-only: `gadak config set terminal.renderer`. */
+    /** Absent = yeoul. Read-only: `gadak config set terminal.renderer`. */
     renderer?: string
   }
   /**

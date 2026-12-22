@@ -541,9 +541,9 @@ reattached inside the grace window keeps the defaults until its next fresh
 session. A missing `workingDir` falls back to the default with one log line
 naming the path.
 
-`renderer` picks what draws the pane: `xterm` (the default, xterm.js) or
-`yeoul`, gadak's own terminal engine, which is still experimental.
-`gadak config set terminal.renderer yeoul` applies from the next time a pane
+`renderer` picks what draws the pane: `yeoul` (the default, gadak's own
+terminal engine) or `xterm` (xterm.js, what drew it before v0.25).
+`gadak config set terminal.renderer xterm` applies from the next time a pane
 opens. `GET settings/` carries it when it is not the default; `PUT settings/`
 leaves it as stored.
 

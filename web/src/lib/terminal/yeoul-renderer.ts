@@ -1,17 +1,21 @@
 /*
  * yeoul, our own terminal engine with its canvas view, from ./yeoul behind the same
- * interface as xterm.js. Chosen by `terminal.renderer` (renderer.ts); only
- * then is any of this downloaded.
+ * interface as xterm.js. The default of `terminal.renderer` (renderer.ts);
+ * downloaded when the first pane opens.
  *
  * What renderer.ts works around in xterm.js has no counterpart here, because
  * the view was written against those defects: a composition is sent once
- * (GDK-1095), a wide character fills two cells whatever the font's advance
- * (GDK-1597), box glyphs meet between rows (GDK-1043), and a link is looked up
+ * (GDK-1095), box glyphs meet between rows (GDK-1043), and a link is looked up
  * again when the row under a resting pointer changes (GDK-1172).
+ *
+ * The corrected CJK faces are shared with xterm.js (GDK-1597). The view centres
+ * a narrow character in its two cells and widens it a little, but which face
+ * fits best is the stack's business.
  */
 
 import { cellText, loadEngine, TerminalView, type EngineModule } from './yeoul/view'
 import wasmUrl from './yeoul/yeoul.wasm?url'
+import { installCjkMetricFaces } from './cjk-metric'
 import { findIssueKeyMatches } from './issue-links'
 import { watchChromeVars } from './protocol'
 import {
@@ -44,7 +48,7 @@ export async function createYeoulRenderer(): Promise<BehaviorTerminalRenderer> {
 
   const view = new TerminalView(
     module,
-    { fontFamily: fontFamily(), fontSize: terminalFontSize(), theme: chromeTheme() },
+    { fontFamily: installCjkMetricFaces({ stack: fontFamily() }), fontSize: terminalFontSize(), theme: chromeTheme() },
     {
       data: (text) => dataCb?.(encoder.encode(text)),
       resize: (cols, rows) => resizeCb?.(cols, rows),
