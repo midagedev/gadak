@@ -230,6 +230,7 @@ func TestMetaForWithCatalogFetchesOnlyOnFallback(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	c := jira.New(srv.URL, "someone@example.com", "secret-token")
+	c.UseTrackerDialect()
 	cfg := &config.Config{Kind: config.KindStandalone, Projects: []string{"STD", "IDEA"}}
 
 	// Hit: no catalog fetch.

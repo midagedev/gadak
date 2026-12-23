@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/midagedev/gadak/internal/adf"
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/store"
 )
@@ -86,10 +87,10 @@ func TestJiraDescriptionFooterSurvivesPlainText(t *testing.T) {
 // --dry-run must not open a single connection: the client points at a
 // server that fails the test on any request (the Linear sibling's gate).
 func TestToJiraDryRunIsOffline(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("dry-run made a request: %s", r.URL.Path)
 		w.WriteHeader(500)
-	}))
+	})))
 	defer srv.Close()
 	c := jira.New(srv.URL, "a@example.com", "not-a-token")
 
@@ -163,7 +164,7 @@ func newFakeJira() *fakeJira {
 
 func (f *fakeJira) start(t *testing.T) *jira.Client {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(f.serve(t)))
+	srv := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(f.serve(t))))
 	t.Cleanup(srv.Close)
 	c := jira.New(srv.URL, "a@example.com", "not-a-token")
 	c.Retries, c.Backoff = 1, 0

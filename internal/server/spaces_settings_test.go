@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/config"
-	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 )
 
 // confSpacesMock is a minimal Confluence Cloud stand-in for GET settings/spaces/.

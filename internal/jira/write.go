@@ -164,6 +164,9 @@ func (c *Client) Claim(ctx context.Context, key, transitionID string, takeOver b
 // Resolutions is GET /resolution — the site catalog. Names are in
 // the account language; writes should send the id.
 func (c *Client) Resolutions(ctx context.Context) ([]NamedID, error) {
+	if c.cloudDialect() {
+		return pagedValues[NamedID](ctx, c, c.apiBase+"/resolution/search?")
+	}
 	var list []NamedID
 	return list, c.do(ctx, http.MethodGet, c.apiBase+"/resolution", nil, &list)
 }
@@ -425,6 +428,9 @@ func (c *Client) CreateMeta(ctx context.Context, projects []string) ([]CreateMet
 	if c.serverDialect() {
 		return c.createMetaServer(ctx, projects)
 	}
+	if c.cloudDialect() {
+		return c.createMetaCloud(ctx, projects)
+	}
 	var out struct {
 		Projects []CreateMetaProject `json:"projects"`
 	}
@@ -433,6 +439,53 @@ func (c *Client) CreateMeta(ctx context.Context, projects []string) ([]CreateMet
 		p += "?projectKeys=" + url.QueryEscape(strings.Join(projects, ","))
 	}
 	return out.Projects, c.do(ctx, http.MethodGet, p, nil, &out)
+}
+
+// projectKeysMax is the documented ceiling of project/search's keys filter.
+const projectKeysMax = 50
+
+// createMetaCloud asks project/search for the projects this account may create
+// in, with their issue types. Atlassian deprecated the bulk createmeta route
+// and points at a per-project one, which would turn an unscoped question into a
+// request per project; measured on a live site, this listing answers the same
+// projects, types and order as the bulk route did (GDK-2130). It leaves out
+// untranslatedName, which "--type Bug" needs on a localized account, so that
+// comes from the site's issue type catalog. Like the bulk route, a key the site
+// does not have is left out rather than refused.
+func (c *Client) createMetaCloud(ctx context.Context, projects []string) ([]CreateMetaProject, error) {
+	type row struct {
+		Key        string                `json:"key"`
+		Name       string                `json:"name"`
+		IssueTypes []CreateMetaIssueType `json:"issueTypes"`
+	}
+	var catalog []CreateMetaIssueType
+	if err := c.do(ctx, http.MethodGet, c.apiBase+"/issuetype", nil, &catalog); err != nil {
+		return nil, err
+	}
+	untranslated := make(map[string]string, len(catalog))
+	for _, t := range catalog {
+		untranslated[t.ID] = t.UntranslatedName
+	}
+	out := []CreateMetaProject{}
+	for first := true; first || len(projects) > 0; first = false {
+		n := min(len(projects), projectKeysMax)
+		q := url.Values{"action": {"create"}, "expand": {"issueTypes"}, "orderBy": {"key"}}
+		if n > 0 {
+			q["keys"] = projects[:n]
+			projects = projects[n:]
+		}
+		rows, err := pagedValues[row](ctx, c, c.apiBase+"/project/search?"+q.Encode()+"&")
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range rows {
+			for i := range p.IssueTypes {
+				p.IssueTypes[i].UntranslatedName = untranslated[p.IssueTypes[i].ID]
+			}
+			out = append(out, CreateMetaProject(p))
+		}
+	}
+	return out, nil
 }
 
 // createMetaServer is Server's createmeta (GDK-1636): the bulk route is gone,

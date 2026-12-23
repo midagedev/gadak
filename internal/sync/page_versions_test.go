@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/confluence"
-	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 )
 
 // wikiHistStub is a one-space, one-page Confluence stand-in that can serve

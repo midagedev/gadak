@@ -24,9 +24,9 @@ import (
 
 	"context"
 
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/confluence"
-	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 	"github.com/midagedev/gadak/internal/create"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/linear"
@@ -80,11 +80,11 @@ func newFakeJira(t *testing.T) *fakeJira {
 			"allowedValues":[{"id":"v1","name":"1.2.0"}]},
 		"customfield_20000": {"schema":{"type":"user"},"operations":["set"]}
 	}`
-	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.Server = httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.route(w, r)
-	}))
+	})))
 	t.Cleanup(f.Close)
 	return f
 }
@@ -1419,12 +1419,12 @@ func TestPairedWrite401IsPairingErrorNotCredentialRejected(t *testing.T) {
 	config.SetProfile("")
 	t.Cleanup(func() { config.SetProfile("") })
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Gadak-Pairing", "revoked")
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"error":"pairing_rejected","reason":"revoked"}`))
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	if err := pairing.SaveRemote(home, pairing.Remote{Endpoint: srv.URL, Token: "pair-token", Label: "laptop"}); err != nil {
 		t.Fatal(err)
@@ -2133,9 +2133,9 @@ func TestRejectedCredentialIsNotStored(t *testing.T) {
 	f := newFakeJira(t)
 	f.Close()
 	// A site that answers 401 to /myself.
-	unauthorized := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	unauthorized := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
-	}))
+	})))
 	defer unauthorized.Close()
 
 	db, cfg := fixture(t)
@@ -3511,7 +3511,7 @@ func startLinearFake(t *testing.T, issue json.RawMessage) *linearFake {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		q := string(raw)
 		w.Header().Set("Content-Type", "application/json")
@@ -3529,7 +3529,7 @@ func startLinearFake(t *testing.T, issue json.RawMessage) *linearFake {
 		default:
 			_, _ = w.Write([]byte(`{"data":{}}`))
 		}
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	origin.LinearEndpoint = srv.URL
 	t.Cleanup(func() { origin.LinearEndpoint = "" })

@@ -86,6 +86,9 @@ type Client struct {
 	// from a fixVersions add {"name": token} (issuetap). Cloud Jira rejects
 	// unknown names with 400; origin.transportJira enables it. GDK-678.
 	nameCreatedVersions bool
+	// tracker is true for the built-in tracker, which serves the classic v3
+	// catalogs and not the paged ones Cloud replaced them with (GDK-2130).
+	tracker bool
 }
 
 // DefaultRetries is the production retry budget New applies (total attempts).
@@ -174,6 +177,14 @@ func NewAnonymous(base string) *Client {
 // flag: only NewServer builds a v2 client, so the prefix is the dialect —
 // and the branch stays at path construction instead of leaking to callers.
 func (c *Client) serverDialect() bool { return c.apiBase == apiV2 }
+
+// cloudDialect reports whether this client talks to Jira Cloud: neither a
+// self-hosted Jira nor the built-in tracker.
+func (c *Client) cloudDialect() bool { return !c.tracker && !c.serverDialect() }
+
+// UseTrackerDialect marks this client as talking to the built-in tracker.
+// origin.transportJira is the production caller.
+func (c *Client) UseTrackerDialect() { c.tracker = true }
 
 // BaseURL is the site origin, used to build deep links.
 func (c *Client) BaseURL() string { return c.base }
@@ -414,8 +425,32 @@ func (c *Client) Statuses(ctx context.Context) (map[string]string, error) {
 // PriorityCatalog is the site's priority list, most urgent first. Names are in
 // the account language; writes should send the id.
 func (c *Client) PriorityCatalog(ctx context.Context) ([]NamedID, error) {
+	if c.cloudDialect() {
+		return pagedValues[NamedID](ctx, c, c.apiBase+"/priority/search?")
+	}
 	var list []NamedID
 	return list, c.do(ctx, http.MethodGet, c.apiBase+"/priority", nil, &list)
+}
+
+// pagedValues reads every row of a {values, startAt, total, isLast} listing.
+// path ends where a query parameter can follow.
+func pagedValues[T any](ctx context.Context, c *Client, path string) ([]T, error) {
+	out := []T{}
+	for {
+		var page struct {
+			Values []T  `json:"values"`
+			IsLast bool `json:"isLast"`
+			Total  int  `json:"total"`
+		}
+		p := fmt.Sprintf("%sstartAt=%d&maxResults=100", path, len(out))
+		if err := c.do(ctx, http.MethodGet, p, nil, &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Values...)
+		if len(page.Values) == 0 || page.IsLast || len(out) >= page.Total {
+			return out, nil
+		}
+	}
 }
 
 // Priorities returns the site's priority names, most urgent first, which is the

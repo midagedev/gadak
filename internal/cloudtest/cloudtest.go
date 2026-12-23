@@ -1,10 +1,11 @@
-// Package cloudtest dresses a Confluence fake as Confluence Cloud. Test-only.
+// Package cloudtest dresses a Confluence or Jira fake as Atlassian Cloud.
+// Test-only.
 //
-// The fakes in this repository keep their pages in the v1 content shape. A fake
+// The Confluence fakes in this repository keep their pages in the v1 shape. A fake
 // that also serves v1 the way the client asks for it stays green when Cloud
 // stops doing so, which is how the removal of those routes went unseen
 // (GDK-2129). Behind Wrap the removed routes answer Cloud's 410 and the REST v2
-// routes answer from the same fake.
+// routes answer from the same fake. jira.go does the same for Jira.
 package cloudtest
 
 import (
@@ -47,13 +48,16 @@ type cloud struct {
 	users  map[string]string // account id → display name
 }
 
-// Wrap serves fake, a handler speaking v1 below /wiki, as Confluence Cloud.
+// Wrap serves fake as Atlassian Cloud.
 // Requests outside the translated routes reach fake untouched.
 func Wrap(fake http.Handler) http.Handler {
 	return &cloud{fake: fake, spaces: map[string]obj{}, users: map[string]string{}}
 }
 
 func (c *cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if c.serveJira(w, r) {
+		return
+	}
 	path := r.URL.Path
 	if rest, ok := strings.CutPrefix(path, v2+"/"); ok {
 		c.serveV2(w, r, strings.Split(rest, "/"))
@@ -185,14 +189,19 @@ func (c *cloud) serveUsers(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, obj{"results": rows})
 }
 
-// ask puts one v1 request to the fake with the caller's credential.
+// ask puts one Confluence v1 request to the fake.
 func (c *cloud) ask(r *http.Request, method, path string, body obj) *httptest.ResponseRecorder {
+	return c.askAt(r, method, v1+path, body)
+}
+
+// askAt puts one request to the fake with the caller's credential.
+func (c *cloud) askAt(r *http.Request, method, path string, body obj) *httptest.ResponseRecorder {
 	var rd io.Reader = http.NoBody
 	if body != nil {
 		b, _ := json.Marshal(body)
 		rd = bytes.NewReader(b)
 	}
-	req := httptest.NewRequestWithContext(r.Context(), method, v1+path, rd)
+	req := httptest.NewRequestWithContext(r.Context(), method, path, rd)
 	req.Header = r.Header.Clone()
 	rec := httptest.NewRecorder()
 	c.fake.ServeHTTP(rec, req)

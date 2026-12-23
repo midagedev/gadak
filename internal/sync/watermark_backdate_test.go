@@ -39,6 +39,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/linear"
@@ -222,7 +223,7 @@ func (s *honestSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *honestSite) start() *jira.Client {
-	srv := httptest.NewServer(s)
+	srv := httptest.NewServer(cloudtest.Wrap(s))
 	s.t.Cleanup(srv.Close)
 	c := jira.New(srv.URL, "someone@example.com", "secret-token")
 	c.Retries, c.Backoff = 1, 0
@@ -507,7 +508,7 @@ func (s *honestLinearSite) put(key, id, updatedAt string) {
 }
 
 func (s *honestLinearSite) start() *linear.Client {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Variables struct {
 				Filter struct {
@@ -532,7 +533,7 @@ func (s *honestLinearSite) start() *linear.Client {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(linearIssuesResponse(s.t, hits)))
-	}))
+	})))
 	s.t.Cleanup(srv.Close)
 	return testLinearClient(s.t, srv)
 }

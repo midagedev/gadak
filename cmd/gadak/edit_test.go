@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/midagedev/gadak/internal/adf"
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/fields"
 	"github.com/midagedev/gadak/internal/jira"
@@ -1536,7 +1537,7 @@ func TestEditHelpListsFieldFlag(t *testing.T) {
 func overrideCreateMeta(t *testing.T, f *fakeJira, raw string) {
 	t.Helper()
 	inner := f.Config.Handler
-	f.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.Config.Handler = cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/rest/api/3")
 		if r.Method == http.MethodGet && path == "/issue/createmeta" {
 			w.Header().Set("Content-Type", "application/json")
@@ -1544,7 +1545,7 @@ func overrideCreateMeta(t *testing.T, f *fakeJira, raw string) {
 			return
 		}
 		inner.ServeHTTP(w, r)
-	})
+	}))
 }
 
 // nmbCreateMeta wraps issue types as the NMB project's createmeta payload.
@@ -1778,10 +1779,10 @@ func TestEditTypeLinearRefusesLoudly(t *testing.T) {
 	// catalog cannot exist — fetching one would advertise its synthetic
 	// "Issue" entry as retryable).
 	var hits int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits++
 		w.WriteHeader(http.StatusBadRequest)
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	origin.LinearEndpoint = srv.URL
 	t.Cleanup(func() { origin.LinearEndpoint = "" })

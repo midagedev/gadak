@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/config"
-	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 	"github.com/midagedev/gadak/internal/origin"
 )
 
@@ -233,7 +233,7 @@ func TestGDK241LegacyMirrorDroppedOnConversion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(&collisionSite{issueJSON: rawIssue})
+	srv := httptest.NewServer(cloudtest.Wrap(&collisionSite{issueJSON: rawIssue}))
 	t.Cleanup(srv.Close)
 
 	withClosedStdin(t, func() {

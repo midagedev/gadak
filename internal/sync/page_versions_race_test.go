@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/confluence"
-	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 	"github.com/midagedev/gadak/internal/store"
 )
 

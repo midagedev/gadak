@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/config"
-	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 )
 
 /*

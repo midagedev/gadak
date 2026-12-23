@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/midagedev/gadak/internal/adf"
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/origin"
@@ -183,7 +184,7 @@ type recordedUpload struct {
 func newFakeJira(t *testing.T) *fakeJira {
 	f := &fakeJira{t: t, bodies: map[string]string{}, created: map[string]createdIssue{},
 		attachmentBytes: map[string]string{}, nextCreateN: 42}
-	f.Server = httptest.NewServer(http.HandlerFunc(f.route))
+	f.Server = httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(f.route)))
 	t.Cleanup(f.Close)
 	return f
 }

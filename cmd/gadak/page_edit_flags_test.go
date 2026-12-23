@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/midagedev/gadak/internal/adf"
-	"github.com/midagedev/gadak/internal/confluence/cloudtest"
+	"github.com/midagedev/gadak/internal/cloudtest"
 )
 
 // TestCmdPageEditVersionFlagParses is FAIL-first for GDK-408: --version must

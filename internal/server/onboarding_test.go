@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/linear"
@@ -58,7 +59,7 @@ func newOnboardJira(t *testing.T) *onboardJira {
 		{"key":"OPS","name":"Operations","projectTypeKey":"service_desk"}
 	],"isLast":true,"total":2}`}
 	searches := 0
-	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.Server = httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/rest/api/3")
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -98,7 +99,7 @@ func newOnboardJira(t *testing.T) *onboardJira {
 		default:
 			w.WriteHeader(http.StatusNoContent)
 		}
-	}))
+	})))
 	t.Cleanup(f.Close)
 	return f
 }
@@ -840,11 +841,11 @@ func TestRunSyncJobPullsLinear(t *testing.T) {
 	connect(t, h, f)
 
 	var hits int
-	lin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	lin := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits++
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"data":{"issues":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}`))
-	}))
+	})))
 	t.Cleanup(lin.Close)
 	lc := linear.New("test-key")
 	lc.Endpoint = lin.URL

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/jira"
 )
 
@@ -64,7 +65,7 @@ type issuePoolFixture struct {
 func newIssuePoolFixture(t *testing.T, keys ...string) *issuePoolFixture {
 	t.Helper()
 	f := &issuePoolFixture{keys: keys, pageSize: 5}
-	srv := httptest.NewServer(http.HandlerFunc(f.serve))
+	srv := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(f.serve)))
 	t.Cleanup(srv.Close)
 	f.srv = srv
 	return f

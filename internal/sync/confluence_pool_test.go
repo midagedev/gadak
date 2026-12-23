@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/confluence"
-	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 )
 
 // The fetch-pool tests (GDK-1673). confFixture (confluence_test.go) is

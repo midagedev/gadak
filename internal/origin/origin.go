@@ -279,6 +279,7 @@ func transportJira(tr http.RoundTripper) *jira.Client {
 	c := Connected("", inProcessUser, inProcessSecret)
 	c.HTTP.Transport = tr
 	c.EnableNameCreatedVersions()
+	c.UseTrackerDialect()
 	return c
 }
 

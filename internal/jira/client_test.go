@@ -12,12 +12,13 @@ import (
 	"time"
 
 	"github.com/midagedev/gadak/internal/atlhttp"
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/httppolicy"
 )
 
 func testClient(t *testing.T, h http.Handler) *Client {
 	t.Helper()
-	srv := httptest.NewServer(h)
+	srv := httptest.NewServer(cloudtest.Wrap(h))
 	t.Cleanup(srv.Close)
 	c := New(srv.URL, "someone@example.com", "secret-token")
 	c.Retries, c.Backoff = 4, 0
@@ -457,5 +458,67 @@ func TestRawQueryPassthrough(t *testing.T) {
 	_, _, err := c.Raw(context.Background(), http.MethodGet, "/rest/api/3/user/search?maxResults=5&query=a+b", nil, false)
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Cloud's catalogs come from the routes that replaced the deprecated ones, page
+// by page; the built-in tracker is asked for the classic ones (GDK-2130).
+func TestCatalogRoutesFollowTheDialect(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		q := r.URL.Query()
+		switch {
+		case r.URL.Path == "/rest/api/3/project/search":
+			if q.Get("action") != "create" || q.Get("expand") != "issueTypes" || len(q["keys"]) > projectKeysMax {
+				t.Errorf("project/search?%s", r.URL.RawQuery)
+			}
+			rows := []map[string]any{}
+			for _, k := range q["keys"] {
+				rows = append(rows, map[string]any{"key": k, "issueTypes": []map[string]any{{"id": "1", "name": "작업"}}})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"values": rows, "total": len(rows), "isLast": true})
+		case strings.HasSuffix(r.URL.Path, "/search") && q.Get("startAt") == "0":
+			_, _ = w.Write([]byte(`{"startAt":0,"total":2,"isLast":false,"values":[{"id":"1","name":"High"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/search"):
+			_, _ = w.Write([]byte(`{"startAt":1,"total":2,"isLast":true,"values":[{"id":"2","name":"Low"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/createmeta"):
+			_, _ = w.Write([]byte(`{"projects":[{"key":"STD"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/issuetype"):
+			_, _ = w.Write([]byte(`[{"id":"1","name":"작업","untranslatedName":"Task"}]`))
+		default:
+			_, _ = w.Write([]byte(`[{"id":"1","name":"High"}]`))
+		}
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+
+	c := New(srv.URL, "someone@example.com", "secret-token")
+	if got, err := c.PriorityCatalog(ctx); err != nil || len(got) != 2 || got[1].ID != "2" {
+		t.Errorf("priorities = %+v, %v", got, err)
+	}
+	if got, err := c.Resolutions(ctx); err != nil || len(got) != 2 {
+		t.Errorf("resolutions = %+v, %v", got, err)
+	}
+	keys := make([]string, 51)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("P%d", i)
+	}
+	if got, err := c.CreateMeta(ctx, keys); err != nil || len(got) != 51 || got[50].Key != "P50" || len(got[0].IssueTypes) != 1 || got[0].IssueTypes[0].UntranslatedName != "Task" {
+		t.Errorf("create meta = %d projects, %v", len(got), err)
+	}
+	for _, p := range asked {
+		if !strings.HasSuffix(p, "/search") && p != "/rest/api/3/issuetype" {
+			t.Errorf("Cloud was asked for %s", p)
+		}
+	}
+
+	asked = nil
+	c.UseTrackerDialect()
+	_, _ = c.PriorityCatalog(ctx)
+	_, _ = c.Resolutions(ctx)
+	_, _ = c.CreateMeta(ctx, []string{"STD"})
+	if want := "/rest/api/3/priority /rest/api/3/resolution /rest/api/3/issue/createmeta"; strings.Join(asked, " ") != want {
+		t.Errorf("tracker was asked for %v, want %s", asked, want)
 	}
 }

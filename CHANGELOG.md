@@ -14,6 +14,13 @@ up where the last good one stopped. A `410` is also no longer read as "this page
 was deleted", so a route Atlassian removes cannot take pages out of the cache.
 The wiki of the built-in tracker was never affected ([GDK-2129]).
 
+**The Jira calls Atlassian plans to retire are gone too.** All 68 Atlassian
+calls gadak makes were checked against the published API specification. Three
+Jira ones were marked deprecated: the priority list, which every sync reads, the
+resolution list, and the list of what can be created. They still answered, but
+so had Confluence's. On Jira Cloud gadak now uses their replacements; Jira
+Server and the built-in tracker keep the calls they serve ([GDK-2130]).
+
 ## v0.25.0 — 2026-12-22
 
 **The terminal draws with an engine of its own.** The pane in the desktop app,
@@ -2062,3 +2069,4 @@ priority sorting keyed on `priority_rank`.
 [GDK-2124]: https://gadak.dev/backlog/#/?ks=GDK-2124
 [GDK-2126]: https://gadak.dev/backlog/#/?ks=GDK-2126
 [GDK-2129]: https://gadak.dev/backlog/#/?ks=GDK-2129
+[GDK-2130]: https://gadak.dev/backlog/#/?ks=GDK-2130

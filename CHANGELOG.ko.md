@@ -13,6 +13,12 @@
 않으므로, Atlassian이 경로를 없애도 캐시에서 페이지가 지워지지 않습니다. 내장
 트래커의 위키는 영향이 없었습니다([GDK-2129]).
 
+**Atlassian이 없애기로 한 Jira 호출도 미리 바꿨습니다.** gadak이 Atlassian에 보내는
+호출 68개를 공개된 API 명세와 모두 대조했습니다. Jira 쪽 세 개가 폐기 예정이었습니다.
+동기화할 때마다 읽는 우선순위 목록, 해결 사유 목록, 만들 수 있는 이슈 유형 목록입니다.
+아직 답은 오지만 Confluence도 그러다 끊겼습니다. Jira Cloud에서는 이제 새 호출을
+쓰고, Jira Server와 내장 트래커는 원래 쓰던 호출을 그대로 씁니다([GDK-2130]).
+
 ## v0.25.0 — 2026-12-22
 
 **터미널을 자체 엔진으로 그립니다.** 데스크톱 앱과 브라우저, 폰 화면의 터미널을 xterm.js
@@ -1949,3 +1955,4 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-2124]: https://gadak.dev/backlog/#/?ks=GDK-2124
 [GDK-2126]: https://gadak.dev/backlog/#/?ks=GDK-2126
 [GDK-2129]: https://gadak.dev/backlog/#/?ks=GDK-2129
+[GDK-2130]: https://gadak.dev/backlog/#/?ks=GDK-2130

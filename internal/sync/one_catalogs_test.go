@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/jira"
 )
 
@@ -21,7 +22,7 @@ func TestSyncIssueReadsCatalogsSideBySide(t *testing.T) {
 	waiting.Add(3)
 	all := make(chan struct{})
 	go func() { waiting.Wait(); close(all) }()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/rest/api/3/status", "/rest/api/3/priority", "/rest/api/3/field":
 			waiting.Done()
@@ -33,7 +34,7 @@ func TestSyncIssueReadsCatalogsSideBySide(t *testing.T) {
 			}
 		}
 		site.ServeHTTP(w, r)
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	c := jira.New(srv.URL, "someone@example.com", "secret-token")
 	c.Retries, c.Backoff = 1, 0
@@ -50,7 +51,7 @@ func TestSyncIssueReadsCatalogsSideBySide(t *testing.T) {
 // other reads, and what comes back is that failure, not the cancellation.
 func TestSyncIssueCatalogFailureNamesItself(t *testing.T) {
 	site := newSite(t, "en")
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/rest/api/3/priority":
 			http.Error(w, `{"errorMessages":["no priorities for you"]}`, http.StatusForbidden)
@@ -62,13 +63,13 @@ func TestSyncIssueCatalogFailureNamesItself(t *testing.T) {
 			}
 		}
 		site.ServeHTTP(w, r)
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	c := jira.New(srv.URL, "someone@example.com", "secret-token")
 	c.Retries, c.Backoff = 1, 0
 	start := time.Now()
 	err := SyncIssue(context.Background(), testConfig(), newMirror(t).DB, "NMB-1", Options{Client: c})
-	if err == nil || !strings.Contains(err.Error(), "/priority: jira: credential rejected") {
+	if err == nil || !strings.Contains(err.Error(), "/priority/search?") || !strings.Contains(err.Error(), "jira: credential rejected") {
 		t.Fatalf("err = %v, want the priority catalog's refusal", err)
 	}
 	if d := time.Since(start); d > 2*time.Second {

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/origin"
@@ -96,7 +97,7 @@ func newSite(t *testing.T, lang string) *fakeSite {
 }
 
 func (f *fakeSite) start() *jira.Client {
-	srv := httptest.NewServer(f)
+	srv := httptest.NewServer(cloudtest.Wrap(f))
 	f.t.Cleanup(srv.Close)
 	c := jira.New(srv.URL, "someone@example.com", "secret-token")
 	c.Retries, c.Backoff = 1, 0 // no sleeping in tests
@@ -1491,9 +1492,9 @@ func TestFlushAPIUsageFailureDoesNotPropagate(t *testing.T) {
 	// Closed DB makes AddAPIUsage fail; flush must log and return without panic
 	// so a broken instrumentation path cannot fail the sync that produced traffic.
 	db := newMirror(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`[{"id":"1","name":"Highest"}]`))
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	c := jira.New(srv.URL, "a@b.c", "tok")
 	c.Retries, c.Backoff = 1, 0
