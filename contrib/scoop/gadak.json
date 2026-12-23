@@ -1,18 +1,18 @@
 {
     "$schema": "https://raw.githubusercontent.com/ScoopInstaller/Scoop/master/schema.json",
-    "version": "0.25.0",
+    "version": "0.25.1",
     "description": "Local SQLite mirror of your Jira issues — web UI and agent SQL",
     "homepage": "https://github.com/midagedev/gadak",
     "license": "Apache-2.0",
     "##": "Windows CLI (gadak.exe). Same zip as gadak_<ver>_windows_amd64.zip / windows_arm64. Not the desktop zip Gadak-<ver>-windows-x64.zip. Hashes are the sha256 lines in that tag's checksums.txt. Scoop app name is gadak (the command on PATH). Homebrew: gadak is the macOS app cask; gadak-cli is this CLI.",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/midagedev/gadak/releases/download/v0.25.0/gadak_0.25.0_windows_amd64.zip",
-            "hash": "5960e35de724b9aa640c9713608e8fc5d321c716541c2a59db295e9650b600a3"
+            "url": "https://github.com/midagedev/gadak/releases/download/v0.25.1/gadak_0.25.1_windows_amd64.zip",
+            "hash": "274813bc66e4af942a50ad37ef77da45cd0857092a6783bbd5bbfdf107ae1d69"
         },
         "arm64": {
-            "url": "https://github.com/midagedev/gadak/releases/download/v0.25.0/gadak_0.25.0_windows_arm64.zip",
-            "hash": "7d76d368a1a27d2deb4984155ee9bd87ccac23440ab7ab467880f549c773ea26"
+            "url": "https://github.com/midagedev/gadak/releases/download/v0.25.1/gadak_0.25.1_windows_arm64.zip",
+            "hash": "8a34c21c865acb02960970d0d9f9c441608680d066d418454188120d05b815e1"
         }
     },
     "bin": "gadak.exe",

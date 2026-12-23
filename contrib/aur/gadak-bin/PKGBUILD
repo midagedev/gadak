@@ -10,7 +10,7 @@
 # x86_64/aarch64. source_* maps between the two.
 
 pkgname=gadak-bin
-pkgver=0.25.0
+pkgver=0.25.1
 pkgrel=1
 pkgdesc='Local SQLite mirror of Jira and Confluence — web UI and agent SQL'
 arch=('x86_64' 'aarch64')
@@ -28,8 +28,8 @@ conflicts=('gadak')
 options=('!strip' '!debug')
 source_x86_64=("https://github.com/midagedev/gadak/releases/download/v${pkgver}/gadak_${pkgver}_linux_amd64.tar.gz")
 source_aarch64=("https://github.com/midagedev/gadak/releases/download/v${pkgver}/gadak_${pkgver}_linux_arm64.tar.gz")
-sha256sums_x86_64=('273be136c5d9ef8c7c4ac0349ff7aad6e65519ca62b772aa035bc308afdb75ea')
-sha256sums_aarch64=('95e4d6425854fd0459d2e1feb818d722cf1daadc5e9b6a243816d28b8b200cd4')
+sha256sums_x86_64=('a640402f64873881fce22ed811ad9768a2c094b1e37d82f37d2f390dd6ff1508')
+sha256sums_aarch64=('d5c725402c9df4c944c66de6ab224b68304cde83e7589b9e01f88d88528c92bd')
 
 package() {
   install -Dm755 gadak "${pkgdir}/usr/bin/gadak"
