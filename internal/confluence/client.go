@@ -137,7 +137,7 @@ func NewTracker(site, email, token string) *Client {
 	return &Client{
 		base:         strings.TrimRight(site, "/") + "/wiki",
 		auth:         "Basic " + base64.StdEncoding.EncodeToString([]byte(email+":"+token)),
-		HTTP:         &http.Client{Timeout: httppolicy.DefaultTimeout, CheckRedirect: httppolicy.KeepMethod},
+		HTTP:         &http.Client{Timeout: httppolicy.DefaultTimeout(), CheckRedirect: httppolicy.KeepMethod},
 		Retries:      httppolicy.DefaultRetries,
 		Backoff:      httppolicy.DefaultBackoff,
 		PauseBetween: 100 * time.Millisecond,

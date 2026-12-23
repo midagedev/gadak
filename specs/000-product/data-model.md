@@ -876,7 +876,8 @@ read visible to `gadak sql`, `status --json` and MCP clients alike, not an
 in-memory slot in one serve process. `BeginSyncProgress` upserts the row at
 start (a stale row from a crashed pass is overwritten, never stacked
 beside), `TouchSyncProgress` advances the heartbeat after every committed
-page, and `EndSyncProgress` deletes the row when the pass returns, success
+page, `BeatSyncProgress` refreshes it on a timer (30 seconds) so one slow
+request does not read as a dead pass, and `EndSyncProgress` deletes the row when the pass returns, success
 or error. This is bookkeeping in the `api_usage` sense: it never bumps the
 mirror's ETag `version`.
 
@@ -885,7 +886,7 @@ mirror's ETag `version`.
 | `source_id` | TEXT PK | Same ids as `sync_state` (`jira`, `confluence`, `linear`) |
 | `first` | INTEGER | 1 when the pass started with an empty watermark — what readers surface. A `--full` resync of a filled mirror writes 0 and shows nothing |
 | `started_at` | TEXT | When the pass began |
-| `updated_at` | TEXT | Heartbeat, touched with every committed page. Readers treat a row older than the liveness window (two minutes, `sync_progress.go`) as absent — a crashed pass goes quiet, never wrong |
+| `updated_at` | TEXT | Heartbeat, touched with every committed page and every 30 seconds while the pass runs. Readers treat a row older than the liveness window (two minutes, `sync_progress.go`) as absent — a crashed pass goes quiet, never wrong |
 | `fetched` | INTEGER | Rows fetched so far |
 | `total` | INTEGER | The origin's own count, NULL when it gave none |
 

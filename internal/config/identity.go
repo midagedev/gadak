@@ -60,6 +60,9 @@ var envLiterals = map[string]struct{}{
 	// — fixture clock for demos and e2e (GDK-1975), read where the server
 	// is constructed (internal/server serverClock).
 	"GADAK_CLOCK": {},
+	// GADAK_HTTP_TIMEOUT is the origin clients' per-request timeout
+	// (internal/httppolicy DefaultTimeout).
+	"GADAK_HTTP_TIMEOUT": {},
 }
 
 // envHarness are names this repository's own harness exports into the

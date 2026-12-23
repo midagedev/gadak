@@ -108,7 +108,7 @@ func New(apiKey string) *Client {
 	c := &Client{
 		apiKey:   apiKey,
 		Endpoint: Endpoint,
-		HTTP:     &http.Client{Timeout: httppolicy.DefaultTimeout},
+		HTTP:     &http.Client{Timeout: httppolicy.DefaultTimeout()},
 		Retries:  httppolicy.DefaultRetries,
 		Backoff:  httppolicy.DefaultBackoff,
 	}

@@ -9,12 +9,16 @@ import (
 )
 
 // syncProgressLiveWindow is how long a sync_progress row stays readable after
-// its last heartbeat. It must comfortably cover the gap between committed
-// pages: a single search page is ≤3s, a Confluence body batch ≤10s, so two
-// minutes tolerates a slow origin and a GC pause without ever reading a live
-// pass as dead. A process that crashed mid-pass leaves a row that goes stale
+// its last heartbeat. A running pass beats every SyncProgressBeat whether or
+// not a page has committed, because one request may take longer than any
+// fixed window (GADAK_HTTP_TIMEOUT). A process that crashed mid-pass leaves a row that goes stale
 // after this window and reads as absent — the next full pass overwrites it.
 const syncProgressLiveWindow = 120 * time.Second
+
+// SyncProgressBeat is how often a running pass calls BeatSyncProgress: a
+// quarter of the window, so a beat delayed by a busy database (~10s, see
+// write) or missed outright does not read as a dead pass.
+const SyncProgressBeat = syncProgressLiveWindow / 4
 
 // SyncProgressCutoff is the updated_at floor below which a row is stale. The
 // single owner of the comparison stamp, so the SQL reader here and the plain-
@@ -76,6 +80,16 @@ func (db *DB) TouchSyncProgress(ctx context.Context, sourceID string, fetched in
 			SET fetched = ?, updated_at = ?, total = COALESCE(?, total)
 			WHERE source_id = ?`,
 			fetched, Now(), tot, sourceID)
+		return err
+	})
+}
+
+// BeatSyncProgress says the pass is still running without claiming progress:
+// only updated_at moves, so it cannot race a page's counts. Like Touch, a row
+// that no longer exists is not an error.
+func (db *DB) BeatSyncProgress(ctx context.Context, sourceID string) error {
+	return db.write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE sync_progress SET updated_at = ? WHERE source_id = ?`, Now(), sourceID)
 		return err
 	})
 }

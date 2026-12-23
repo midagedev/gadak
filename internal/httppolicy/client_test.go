@@ -61,3 +61,17 @@ func TestUploadClientOutlivesTheRequestTimeout(t *testing.T) {
 		t.Errorf("upload client = %+v, source timeout %v", up, hc.Timeout)
 	}
 }
+
+// A configured timeout longer than UploadTimeout is not cut down to it, and
+// no limit stays no limit.
+func TestUploadClientNeverShortensTheTimeout(t *testing.T) {
+	for in, want := range map[time.Duration]time.Duration{
+		time.Minute:       UploadTimeout,
+		2 * UploadTimeout: 2 * UploadTimeout,
+		0:                 0,
+	} {
+		if got := UploadClient(&http.Client{Timeout: in}).Timeout; got != want {
+			t.Errorf("UploadClient(%s) timeout = %s, want %s", in, got, want)
+		}
+	}
+}

@@ -233,14 +233,7 @@ func runSource(
 		// WithoutCancel because a pass cancelled mid-flight still owes the
 		// delete (a row that survives goes stale in 120s anyway — that is the
 		// crashed-process half of the same contract).
-		if berr := db.BeginSyncProgress(ctx, src.ID, state.Watermark == ""); berr != nil {
-			opts.logf("sync progress: row not stored: %v", berr)
-		}
-		defer func() {
-			if eerr := db.EndSyncProgress(context.WithoutCancel(ctx), src.ID); eerr != nil {
-				opts.logf("sync progress: row not cleared: %v", eerr)
-			}
-		}()
+		defer startSyncProgress(ctx, db, src.ID, state.Watermark == "", opts)()
 	}
 
 	err = pass(state, &res)
@@ -391,6 +384,48 @@ func FlushAPIUsage(ctx context.Context, db *store.DB, c usageTaker, logf func(st
 	if err := db.AddAPIUsage(ctx, day, delta); err != nil {
 		if logf != nil {
 			logf("api usage flush: %v", err)
+		}
+	}
+}
+
+// syncProgressBeat is store.SyncProgressBeat; a var so tests can shorten it.
+var syncProgressBeat = store.SyncProgressBeat
+
+// startSyncProgress writes the pass's sync_progress row and keeps it live on a
+// timer, so a request that outlasts the liveness window does not make a
+// running sync look finished. The returned func stops the timer, waits for it,
+// and deletes the row. Problems are logged, never returned, and only from the
+// caller's goroutine: Options.Log is not required to be concurrency-safe.
+func startSyncProgress(ctx context.Context, db *store.DB, sourceID string, first bool, opts Options) (end func()) {
+	if err := db.BeginSyncProgress(ctx, sourceID, first); err != nil {
+		opts.logf("sync progress: row not stored: %v", err)
+	}
+	beatCtx, cancel := context.WithCancel(ctx)
+	beatErr := make(chan error, 1)
+	go func() {
+		var firstErr error
+		ticker := time.NewTicker(syncProgressBeat)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-beatCtx.Done():
+				beatErr <- firstErr
+				return
+			case <-ticker.C:
+				err := db.BeatSyncProgress(beatCtx, sourceID)
+				if err != nil && beatCtx.Err() == nil && firstErr == nil {
+					firstErr = err
+				}
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		if err := <-beatErr; err != nil {
+			opts.logf("sync progress: heartbeat not stored: %v", err)
+		}
+		if err := db.EndSyncProgress(context.WithoutCancel(ctx), sourceID); err != nil {
+			opts.logf("sync progress: row not cleared: %v", err)
 		}
 	}
 }

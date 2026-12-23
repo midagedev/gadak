@@ -429,3 +429,11 @@ func TestSanitizeLibName(t *testing.T) {
 		t.Errorf("long name = %q (len %d), want the 64-char cap", got, len(got))
 	}
 }
+
+// GADAK_HTTP_TIMEOUT is for origin clients. The variable is read once per
+// process, so run this with it exported to see a regression.
+func TestLibDownloadTimeoutIsFixed(t *testing.T) {
+	if got := libHTTPClient().Timeout; got != 60*time.Second {
+		t.Errorf("lib download timeout = %s, want 60s whatever GADAK_HTTP_TIMEOUT says", got)
+	}
+}

@@ -1011,8 +1011,8 @@ CREATE INDEX sprints_external ON sprints(source_id, external_id);
 // single owner. source_id matches sync_state's ids ('jira', 'confluence',
 // 'linear'); first is 1 when the pass started with an empty watermark (what
 // readers surface — a `--full` resync of a filled mirror writes 0 and shows
-// nothing); updated_at is the heartbeat, touched with every committed page,
-// and the liveness window lives in sync_progress.go. No index: one row per
+// nothing); updated_at is the heartbeat, touched with every committed page
+// and on a timer between them, and the liveness window lives in sync_progress.go. No index: one row per
 // source, primary-key scans.
 const schemaV47 = `
 CREATE TABLE sync_progress (

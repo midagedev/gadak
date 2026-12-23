@@ -33,12 +33,12 @@ func TestNewProductionRetryBudget(t *testing.T) {
 	if c.Retries != httppolicy.DefaultRetries || c.Backoff != httppolicy.DefaultBackoff {
 		t.Fatalf("New Retries=%d Backoff=%s, want httppolicy %d and %s", c.Retries, c.Backoff, httppolicy.DefaultRetries, httppolicy.DefaultBackoff)
 	}
-	if c.HTTP == nil || c.HTTP.Timeout != httppolicy.DefaultTimeout {
+	if c.HTTP == nil || c.HTTP.Timeout != httppolicy.DefaultTimeout() {
 		got := time.Duration(0)
 		if c.HTTP != nil {
 			got = c.HTTP.Timeout
 		}
-		t.Fatalf("New HTTP timeout = %s, want httppolicy.DefaultTimeout %s", got, httppolicy.DefaultTimeout)
+		t.Fatalf("New HTTP timeout = %s, want httppolicy.DefaultTimeout %s", got, httppolicy.DefaultTimeout())
 	}
 }
 

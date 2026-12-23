@@ -98,8 +98,23 @@ func TestWaitZeroDelayReturnsCtxErr(t *testing.T) {
 }
 
 func TestDefaultRetryBudget(t *testing.T) {
-	if DefaultRetries != 5 || DefaultBackoff != time.Second || DefaultTimeout != 60*time.Second {
-		t.Fatalf("defaults Retries=%d Backoff=%s Timeout=%s, want 5, 1s, 60s", DefaultRetries, DefaultBackoff, DefaultTimeout)
+	if DefaultRetries != 5 || DefaultBackoff != time.Second {
+		t.Fatalf("defaults Retries=%d Backoff=%s, want 5, 1s", DefaultRetries, DefaultBackoff)
+	}
+}
+
+func TestTimeoutFromEnv(t *testing.T) {
+	for v, want := range map[string]time.Duration{
+		"":     60 * time.Second,
+		"5m":   5 * time.Minute,
+		"300":  5 * time.Minute,
+		"0":    0,
+		"-5":   60 * time.Second,
+		"soon": 60 * time.Second,
+	} {
+		if got := timeoutFromEnv(v); got != want {
+			t.Errorf("timeoutFromEnv(%q) = %s, want %s", v, got, want)
+		}
 	}
 }
 
