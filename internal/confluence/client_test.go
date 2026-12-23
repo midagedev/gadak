@@ -21,7 +21,7 @@ func testClient(t *testing.T, h http.Handler) *Client {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	// New appends /wiki to the site; httptest URL is the site origin.
-	c := New(srv.URL, "user@example.invalid", "secret-token")
+	c := NewTracker(srv.URL, "user@example.invalid", "secret-token")
 	c.Retries, c.Backoff, c.PauseBetween = 4, time.Millisecond, 0
 	return c
 }

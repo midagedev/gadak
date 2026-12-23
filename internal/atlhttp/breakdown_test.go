@@ -43,10 +43,15 @@ func TestClassifyRequestDialects(t *testing.T) {
 		{"PUT", "/rest/api/content/987", KindOther},       // page update is a write
 		{"POST", "/rest/api/content/987", KindOther},      // comment create is a write
 		{"GET", "/rest/api/content/search", KindPageList}, // next-page follow keeps its kind
-		// The v2 pages route (spec'd even though issuetap marks it
-		// unsupported in v0): classified as listing, prefix-matched.
+		// Confluence Cloud v2 (GDK-2129).
 		{"GET", "/api/v2/pages?limit=25", KindPageList},
-		{"GET", "/api/v2/pages/123", KindPageList},
+		{"GET", "/api/v2/pages/123?status=current", KindPageBody},
+		{"GET", "/api/v2/pages/123/footer-comments?limit=250", KindPageComments},
+		{"GET", "/api/v2/pages/123/inline-comments?limit=250", KindPageComments},
+		{"GET", "/api/v2/inline-comments/9/children", KindPageComments},
+		{"GET", "/api/v2/pages/123/versions?limit=250", KindPageVersions},
+		{"GET", "/api/v2/pages/123/attachments", KindOther},
+		{"PUT", "/api/v2/pages/123", KindOther},
 		// A routed /wiki prefix is tolerated (callers that pass the mounted
 		// path) — the Confluence client itself keeps /wiki in its base.
 		{"GET", "/wiki/rest/api/content/987/version?limit=100", KindPageVersions},

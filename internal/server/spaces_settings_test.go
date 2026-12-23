@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/midagedev/gadak/internal/config"
+	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 )
 
 // confSpacesMock is a minimal Confluence Cloud stand-in for GET settings/spaces/.
@@ -44,7 +45,7 @@ func spacesHandler(t *testing.T, cfg *config.Config, mock *confSpacesMock) http.
 		cfg.Site = base.Site
 	}
 	if mock != nil {
-		srv := httptest.NewServer(mock)
+		srv := httptest.NewServer(cloudtest.Wrap(mock))
 		t.Cleanup(srv.Close)
 		cfg.Site = srv.URL
 		mock.token = cfg.Token

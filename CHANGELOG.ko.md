@@ -2,6 +2,17 @@
 
 <sub><a href="CHANGELOG.md">English</a> · 한국어. 영문판을 옮긴 것이고, 영문과 함께 갱신합니다(마지막 동기화 2026-09-09).</sub>
 
+## v0.25.1 — 2026-12-23
+
+**Confluence Cloud 동기화가 다시 됩니다.** gadak이 페이지·스페이스·댓글·첨부·버전
+이력을 읽던 옛 REST 경로를 Atlassian이 없앴습니다. 그 뒤로 위키 동기화는 매번
+`410`으로 끝났고, `gadak page get`, `page edit`, `page create`, `page comment`는
+실패하거나 캐시를 갱신하지 못했습니다. 이제 모두 REST v2를 씁니다. `404`가 나던
+페이지 첨부 파일도 다시 열립니다. 바꿀 설정은 없고, 업데이트한 뒤 첫 동기화가
+마지막으로 성공한 지점부터 이어 받습니다. `410`을 "페이지가 삭제됐다"로 읽지도
+않으므로, Atlassian이 경로를 없애도 캐시에서 페이지가 지워지지 않습니다. 내장
+트래커의 위키는 영향이 없었습니다([GDK-2129]).
+
 ## v0.25.0 — 2026-12-22
 
 **터미널을 자체 엔진으로 그립니다.** 데스크톱 앱과 브라우저, 폰 화면의 터미널을 xterm.js
@@ -1937,3 +1948,4 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-2123]: https://gadak.dev/backlog/#/?ks=GDK-2123
 [GDK-2124]: https://gadak.dev/backlog/#/?ks=GDK-2124
 [GDK-2126]: https://gadak.dev/backlog/#/?ks=GDK-2126
+[GDK-2129]: https://gadak.dev/backlog/#/?ks=GDK-2129

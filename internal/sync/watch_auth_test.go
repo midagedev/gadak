@@ -18,6 +18,7 @@ import (
 	"github.com/midagedev/gadak/internal/atlhttp"
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/confluence"
+	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/linear"
 )
@@ -233,7 +234,7 @@ func (s *confAuthStub) count() int {
 func startConfAuth(t *testing.T, status int) (*confluence.Client, *confAuthStub) {
 	t.Helper()
 	stub := &confAuthStub{status: status}
-	srv := httptest.NewServer(stub)
+	srv := httptest.NewServer(cloudtest.Wrap(stub))
 	t.Cleanup(srv.Close)
 	c := confluence.New(srv.URL, "user@example.invalid", "secret-token")
 	c.Retries, c.Backoff, c.PauseBetween = 1, 0, 0
@@ -405,7 +406,7 @@ func TestWatchStopsOnConfluenceErrAuth(t *testing.T) {
 // one-shot RunConfluence can reuse the same handler (status already flipped).
 func clientOnStub(t *testing.T, stub *confAuthStub) *confluence.Client {
 	t.Helper()
-	srv := httptest.NewServer(stub)
+	srv := httptest.NewServer(cloudtest.Wrap(stub))
 	t.Cleanup(srv.Close)
 	c := confluence.New(srv.URL, "user@example.invalid", "secret-token")
 	c.Retries, c.Backoff, c.PauseBetween = 1, 0, 0

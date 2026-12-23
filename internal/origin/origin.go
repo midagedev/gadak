@@ -273,7 +273,7 @@ func pairedRemote(cfg *config.Config) (*pairing.Remote, error) {
 // rewired so every request rides tr — the paired serve's passthrough or the
 // in-process issuetap handler. The in-process credential pair is a
 // placeholder; tr carries the real authentication. jira.New and
-// confluence.New always install an HTTP client, so there is no nil-HTTP
+// confluence.NewTracker always install an HTTP client, so there is no nil-HTTP
 // case to defend.
 func transportJira(tr http.RoundTripper) *jira.Client {
 	c := Connected("", inProcessUser, inProcessSecret)
@@ -283,7 +283,7 @@ func transportJira(tr http.RoundTripper) *jira.Client {
 }
 
 func transportWiki(tr http.RoundTripper) *confluence.Client {
-	w := confluence.New("", inProcessUser, inProcessSecret)
+	w := confluence.NewTracker("", inProcessUser, inProcessSecret)
 	w.HTTP.Transport = tr
 	return w
 }

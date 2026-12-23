@@ -839,26 +839,27 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     are cycles.
 
 [^147]: Listed with the fetched page —
-    `GET /wiki/rest/api/content/{pageId}/child/attachment`,
-    `start`-paged 100 rows at a time — and mirrored into the same
+    `GET /wiki/api/v2/pages/{pageId}/attachments`, 250 rows at a time along
+    `_links.next` (GDK-2129) — and mirrored into the same
     attachments table an issue's ride, keyed apart by `item_id`
-    (`internal/confluence/client.go:595`, `internal/sync/confluence.go:1589`,
+    (`internal/confluence/v2.go:331`, `internal/sync/confluence.go:1592`,
     `internal/store/write.go:893`). The page detail carries them in the same
     wire shape the issue detail does (`internal/server/read.go:927`), and the
-    bytes stream from `content/{attId}/download` through `origin.Wiki` on the
+    bytes stream from `content/{pageId}/child/attachment/{attId}/download`,
+    one of the v1 routes Cloud keeps, through `origin.Wiki` on the
     `pages/` byte route, which reuses the issue byte handler rather than
     growing a second copy (`internal/server/server.go:356`,
-    `internal/server/attachment.go:512`). The REST v1 shapes are pinned by
-    httptest fixtures; not yet measured against a live Cloud site. Adding or
+    `internal/server/attachment.go:566`). The listing was measured
+    against a live Cloud site on 2026-12-23. Adding or
     deleting an attachment bumps no page version, so the hourly reconcile
     compares each search hit's `children.attachment` ids (a shape measured
     live) with the cached set and re-fetches the page when they differ; a
     listing truncated at the expansion's limit is left uncompared
-    (`internal/sync/confluence.go:813`).
+    (`internal/sync/confluence.go:818`).
 
 [^159]: `POST /wiki/rest/api/content/{pageId}/child/attachment`, one file per
     request (`cmd/gadak/page_attach.go:27`,
-    `internal/confluence/client.go:731`), then the page is
+    `internal/confluence/client.go:822`), then the page is
     re-read. A filename the page already carries is the site's 400, passed
     through rather than turned into a new version. Covered against a stand-in
     server, not yet a live site.
@@ -869,7 +870,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     (`issuetap/internal/api/confluence.go:164`). The sync pass measures the
     refusal once, skips the listing for the rest of the pass, and reports the
     degrade in one summary line while the pages themselves mirror normally
-    (`internal/sync/confluence.go:1720`); the byte proxy needs no change when
+    (`internal/sync/confluence.go:1762`); the byte proxy needs no change when
     the origin grows the routes — that is an issuetap round.
 
 [^150]: The seed YAML is the built-in tracker's own format — a Jira, Server,

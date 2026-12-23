@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/midagedev/gadak/internal/config"
+	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 	"github.com/midagedev/gadak/internal/origin"
 )
 
@@ -98,7 +99,7 @@ func TestGDK241ItemIDCollision(t *testing.T) {
 		t.Fatal(err)
 	}
 	stub := &collisionSite{issueJSON: raw}
-	srv := httptest.NewServer(stub)
+	srv := httptest.NewServer(cloudtest.Wrap(stub))
 	t.Cleanup(srv.Close)
 
 	withClosedStdin(t, func() {
@@ -405,7 +406,7 @@ func TestGDK344PageIDCollision(t *testing.T) {
 		collisionSite: collisionSite{issueJSON: []byte(`{"id":"10001","key":"NMB-1","fields":{"summary":"SITE ISSUE COLLISION","project":{"key":"NMB"},"issuetype":{"id":"10004","name":"Bug"},"status":{"id":"3","name":"In Progress","statusCategory":{"key":"indeterminate"}},"created":"2026-08-01T00:00:00.000Z","updated":"2026-08-18T12:00:00.000Z","comment":{"total":0,"comments":[]}},"changelog":{"total":0,"histories":[]}}`)},
 		pageJSON:      collisionPageJSON(t),
 	}
-	srv := httptest.NewServer(stub)
+	srv := httptest.NewServer(cloudtest.Wrap(stub))
 	t.Cleanup(srv.Close)
 
 	withClosedStdin(t, func() {

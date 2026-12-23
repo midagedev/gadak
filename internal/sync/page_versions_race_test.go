@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/midagedev/gadak/internal/confluence"
+	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 	"github.com/midagedev/gadak/internal/store"
 )
 
@@ -27,7 +28,7 @@ func TestCollectPageVersionsSurvivesVanishedItem(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.Contains(r.URL.Path, "/version") {
 			http.NotFound(w, r)
 			return
@@ -38,7 +39,7 @@ func TestCollectPageVersionsSurvivesVanishedItem(t *testing.T) {
 				{"number": 2, "when": "2026-09-02T00:00:00.000Z", "by": map[string]any{"accountId": "u1", "displayName": "Dana"}},
 			},
 		})
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	c := confluence.New(srv.URL, "user@example.invalid", "secret-token")
 	c.Retries, c.PauseBetween = 1, 0

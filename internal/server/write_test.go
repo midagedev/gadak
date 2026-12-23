@@ -26,6 +26,7 @@ import (
 
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/confluence"
+	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 	"github.com/midagedev/gadak/internal/create"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/linear"
@@ -2315,7 +2316,7 @@ func TestPageResyncRefreshesMirror(t *testing.T) {
 			Space: "PROD", Version: 3, When: "2026-08-05T15:00:00.000Z",
 		},
 	}}
-	srv := httptest.NewServer(mock)
+	srv := httptest.NewServer(cloudtest.Wrap(mock))
 	t.Cleanup(srv.Close)
 
 	db, cfg := fixturePages(t)
@@ -2360,7 +2361,7 @@ func TestPageResyncRefreshesMirror(t *testing.T) {
 
 func TestPageResyncNotFound(t *testing.T) {
 	mock := &confPageMock{pages: map[string]confPageMockRow{}}
-	srv := httptest.NewServer(mock)
+	srv := httptest.NewServer(cloudtest.Wrap(mock))
 	t.Cleanup(srv.Close)
 
 	db, cfg := fixturePages(t)
@@ -2813,7 +2814,7 @@ func newWikiOrigin(t *testing.T) *wikiOrigin {
 		comments: map[string][]wikiCommentState{},
 		nextID:   900,
 	}
-	w.Server = httptest.NewServer(http.HandlerFunc(w.route))
+	w.Server = httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(w.route)))
 	t.Cleanup(w.Close)
 	return w
 }
@@ -2822,6 +2823,10 @@ func (w *wikiOrigin) route(rw http.ResponseWriter, r *http.Request) {
 	rw.Header().Set("Content-Type", "application/json")
 	path := r.URL.Path
 	switch {
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/wiki/rest/api/space/"):
+		key := strings.TrimPrefix(path, "/wiki/rest/api/space/")
+		_ = json.NewEncoder(rw).Encode(map[string]any{"key": key, "name": key, "type": "global"})
+		return
 	case r.Method == http.MethodPost && path == "/wiki/rest/api/content":
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		var payload map[string]any

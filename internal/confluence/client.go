@@ -91,10 +91,14 @@ func (e *APIError) Is(target error) bool {
 // caller refetches and decides. This client does not retry a 409.
 var ErrConflict = &APIError{Status: http.StatusConflict}
 
-// Client talks to Confluence Cloud under <site>/wiki.
+// Client talks to a Confluence API under <site>/wiki. Which dialect it speaks
+// is fixed by its constructor: New is Confluence Cloud, NewTracker the wiki
+// gadak's own tracker serves. No answer switches one to the other.
 type Client struct {
 	base string // e.g. https://example.atlassian.net/wiki
 	auth string
+	// cloud is the Cloud dialect's state (v2.go); nil speaks v1 throughout.
+	cloud *v2State
 
 	HTTP *http.Client
 	// Retries is the total number of attempts per request; Backoff is the first
@@ -118,8 +122,18 @@ type Client struct {
 	atlhttp.UsageBox
 }
 
-// New builds a client. site is the Atlassian origin (no /wiki suffix).
+// New builds a Confluence Cloud client. site is the Atlassian origin (no /wiki
+// suffix).
 func New(site, email, token string) *Client {
+	c := NewTracker(site, email, token)
+	c.cloud = newV2State()
+	return c
+}
+
+// NewTracker builds a client for the wiki of gadak's own tracker, in-process
+// or behind a paired serve. That origin implements the v1 content routes and
+// none of v2.
+func NewTracker(site, email, token string) *Client {
 	return &Client{
 		base:         strings.TrimRight(site, "/") + "/wiki",
 		auth:         "Basic " + base64.StdEncoding.EncodeToString([]byte(email+":"+token)),
@@ -155,12 +169,15 @@ func (c *Client) transport() atlhttp.Config {
 // was requested; its id is the content id of the space's root page (same
 // id scheme as Page.ID / pages.parent_id).
 type Space struct {
-	Key      string `json:"key"`
-	Name     string `json:"name"`
-	Type     string `json:"type"`
-	Homepage *struct {
-		ID string `json:"id"`
-	} `json:"homepage"`
+	Key      string         `json:"key"`
+	Name     string         `json:"name"`
+	Type     string         `json:"type"`
+	Homepage *SpaceHomepage `json:"homepage"`
+}
+
+// SpaceHomepage names a space's root page.
+type SpaceHomepage struct {
+	ID string `json:"id"`
 }
 
 // User is a Confluence account reference on version.by.
@@ -213,13 +230,16 @@ type Page struct {
 	// children.comment, GDK-1888). The zero value reads as "no expansion came
 	// back".
 	Children PageChildren `json:"children"`
-	// Ancestors, when expanded, lists the parent chain; the last entry is the direct parent.
-	Ancestors []struct {
-		ID string `json:"id"`
-	} `json:"ancestors"`
-	Links struct {
+	// Ancestors ends with the direct parent. Cloud fills that one entry only.
+	Ancestors []Ancestor `json:"ancestors"`
+	Links     struct {
 		WebUI string `json:"webui"`
 	} `json:"_links"`
+}
+
+// Ancestor is one entry of a page's parent chain.
+type Ancestor struct {
+	ID string `json:"id"`
 }
 
 // PageChildren is the expand=children.* object on a search hit. Only
@@ -346,6 +366,9 @@ func (b ContentBody) ADFRaw() json.RawMessage {
 // Spaces lists every space the credential can see (start/limit paging).
 // expand=homepage fills Space.Homepage so callers can store the root page id.
 func (c *Client) Spaces(ctx context.Context) ([]Space, error) {
+	if c.cloud != nil {
+		return c.spacesV2(ctx)
+	}
 	out := []Space{}
 	for start := 0; ; {
 		var page struct {
@@ -369,6 +392,9 @@ func (c *Client) Spaces(ctx context.Context) ([]Space, error) {
 // Space fetches one space by key with expand=homepage. 404 wraps ErrNotFound
 // (same as Page); callers that tolerate a missing/restricted space skip it.
 func (c *Client) Space(ctx context.Context, key string) (Space, error) {
+	if c.cloud != nil {
+		return c.spaceV2(ctx, key)
+	}
 	var out Space
 	p := fmt.Sprintf("%s/space/%s?expand=homepage", apiPath, url.PathEscape(key))
 	if err := c.do(ctx, http.MethodGet, p, nil, &out); err != nil {
@@ -479,10 +505,12 @@ func (c *Client) SpacePageCount(ctx context.Context, key string) (int, bool) {
 // Page fetches one content id with ADF body, version, space, ancestors, and
 // labels. metadata.labels is the first page only (≤25 results); see LabelNames.
 func (c *Client) Page(ctx context.Context, id string) (Page, error) {
-	var out Page
-	p := fmt.Sprintf("%s/content/%s?expand=body.atlas_doc_format,version,space,ancestors,metadata.labels",
-		apiPath, url.PathEscape(id))
-	if err := c.do(ctx, http.MethodGet, p, nil, &out); err != nil {
+	read := c.pageV1
+	if c.cloud != nil {
+		read = c.pageV2
+	}
+	out, err := read(ctx, id)
+	if err != nil {
 		return Page{}, err
 	}
 	if c.PauseBetween > 0 && c.pauseOn() {
@@ -501,6 +529,14 @@ func (c *Client) Page(ctx context.Context, id string) (Page, error) {
 	return out, nil
 }
 
+func (c *Client) pageV1(ctx context.Context, id string) (Page, error) {
+	var out Page
+	p := fmt.Sprintf("%s/content/%s?expand=body.atlas_doc_format,version,space,ancestors,metadata.labels",
+		apiPath, url.PathEscape(id))
+	err := c.do(ctx, http.MethodGet, p, nil, &out)
+	return out, err
+}
+
 // pauseOn is the PauseBetween gate: true unless PauseDecide opts this fetch
 // out (the pool runs the pause only at effective width 1, GDK-1673).
 func (c *Client) pauseOn() bool {
@@ -515,6 +551,9 @@ func (c *Client) pauseOn() bool {
 // _links.next the same way SearchPages does. The server's order is not
 // trusted: results are sorted by Number ascending before return.
 func (c *Client) PageVersions(ctx context.Context, id string) ([]Version, error) {
+	if c.cloud != nil {
+		return c.pageVersionsV2(ctx, id)
+	}
 	var out []Version
 	path := fmt.Sprintf("%s/content/%s/version?limit=100", apiPath, url.PathEscape(id))
 	for path != "" {
@@ -539,6 +578,9 @@ func (c *Client) PageVersions(ctx context.Context, id string) ([]Version, error)
 // parent: ParentID empty on a top-level comment, the parent's id on a
 // reply (GDK-1888).
 func (c *Client) Comments(ctx context.Context, pageID string) ([]Comment, error) {
+	if c.cloud != nil {
+		return c.commentsV2(ctx, pageID)
+	}
 	top, err := c.childComments(ctx, pageID)
 	if err != nil {
 		return nil, err
@@ -557,6 +599,20 @@ func (c *Client) Comments(ctx context.Context, pageID string) ([]Comment, error)
 		}
 	}
 	return out, nil
+}
+
+// CommentPage returns the id of the page a comment (or reply) sits on, "" when
+// the origin does not say.
+func (c *Client) CommentPage(ctx context.Context, id string) (string, error) {
+	if c.cloud != nil {
+		return c.commentPageV2(ctx, id)
+	}
+	cm, err := c.pageV1(ctx, id)
+	if err != nil || len(cm.Ancestors) == 0 {
+		return "", err
+	}
+	// The page comes first; a reply lists its parent comment after it.
+	return cm.Ancestors[0].ID, nil
 }
 
 // pageChildren walks one content-child listing's start/limit pages until a
@@ -590,11 +646,24 @@ func (c *Client) childComments(ctx context.Context, contentID string) ([]Comment
 
 // Attachments lists a page's file attachments — child/attachment with the
 // same start/limit paging childComments uses. The rows carry metadata only;
-// the bytes come from content/{id}/download, which is the proxy's route, not
-// a stored URL (GDK-1541).
+// the bytes come from AttachmentStream, not a stored URL (GDK-1541).
 func (c *Client) Attachments(ctx context.Context, pageID string) ([]Attachment, error) {
+	if c.cloud != nil {
+		return c.attachmentsV2(ctx, pageID)
+	}
 	return pageChildren[Attachment](ctx, c, fmt.Sprintf("%s/content/%s/child/attachment?limit=100",
 		apiPath, url.PathEscape(pageID)))
+}
+
+// AttachmentStream streams one attachment's bytes, under Stream's contract.
+// Cloud serves them below the page that holds the file and 404s on the
+// tracker's shorter route.
+func (c *Client) AttachmentStream(ctx context.Context, pageID, id string, hdr http.Header) (*http.Response, error) {
+	p := apiPath + "/content/" + url.PathEscape(id) + "/download"
+	if c.cloud != nil {
+		p = apiPath + "/content/" + url.PathEscape(pageID) + "/child/attachment/" + url.PathEscape(id) + "/download"
+	}
+	return c.Stream(ctx, http.MethodGet, p, hdr)
 }
 
 // nextPath turns a _links.next value into a path relative to c.base.
@@ -644,6 +713,26 @@ func (c *Client) write(ctx context.Context, method, path string, body, out any) 
 // The returned page is a GET of the new id, not the request body and not
 // the POST envelope — the origin is the record.
 func (c *Client) CreatePage(ctx context.Context, spaceKey, title, adf string, parentID string) (Page, error) {
+	create := c.createPageV1
+	if c.cloud != nil {
+		create = c.createPageV2
+	}
+	id, err := create(ctx, spaceKey, title, adf, parentID)
+	if err != nil {
+		return Page{}, err
+	}
+	created := Page{ID: id, Type: "page", Title: title, Space: SpaceRef{Key: spaceKey}}
+	if id == "" {
+		return created, nil
+	}
+	got, err := c.Page(ctx, id)
+	if err != nil {
+		return created, fmt.Errorf("confluence: create landed, read failed: %w", err)
+	}
+	return got, nil
+}
+
+func (c *Client) createPageV1(ctx context.Context, spaceKey, title, adf, parentID string) (string, error) {
 	body := map[string]any{
 		"type":  "page",
 		"title": title,
@@ -660,16 +749,9 @@ func (c *Client) CreatePage(ctx context.Context, spaceKey, title, adf string, pa
 	}
 	var created Page
 	if err := c.write(ctx, http.MethodPost, apiPath+"/content", body, &created); err != nil {
-		return Page{}, err
+		return "", err
 	}
-	if created.ID == "" {
-		return created, nil
-	}
-	got, err := c.Page(ctx, created.ID)
-	if err != nil {
-		return created, fmt.Errorf("confluence: create landed, read failed: %w", err)
-	}
-	return got, nil
+	return created.ID, nil
 }
 
 // UpdatePage PUTs a page. nextVersion must be the origin's current
@@ -678,6 +760,21 @@ func (c *Client) CreatePage(ctx context.Context, spaceKey, title, adf string, pa
 //
 // The returned page is a GET after the write, same as CreatePage.
 func (c *Client) UpdatePage(ctx context.Context, id, title, adf string, nextVersion int) (Page, error) {
+	update := c.updatePageV1
+	if c.cloud != nil {
+		update = c.updatePageV2
+	}
+	if err := update(ctx, id, title, adf, nextVersion); err != nil {
+		return Page{}, err
+	}
+	got, err := c.Page(ctx, id)
+	if err != nil {
+		return Page{ID: id, Type: "page", Title: title, Version: Version{Number: nextVersion}}, fmt.Errorf("confluence: update landed, read failed: %w", err)
+	}
+	return got, nil
+}
+
+func (c *Client) updatePageV1(ctx context.Context, id, title, adf string, nextVersion int) error {
 	body := map[string]any{
 		"type":  "page",
 		"title": title,
@@ -692,21 +789,15 @@ func (c *Client) UpdatePage(ctx context.Context, id, title, adf string, nextVers
 		},
 	}
 	p := fmt.Sprintf("%s/content/%s", apiPath, url.PathEscape(id))
-	var written Page
-	if err := c.write(ctx, http.MethodPut, p, body, &written); err != nil {
-		return Page{}, err
-	}
-	got, err := c.Page(ctx, id)
-	if err != nil {
-		return written, fmt.Errorf("confluence: update landed, read failed: %w", err)
-	}
-	return got, nil
+	return c.write(ctx, http.MethodPut, p, body, nil)
 }
 
-// AddPageComment POSTs a top-level comment on a page (v1 content with
-// type=comment and the page as container). ADF is the atlas_doc_format
+// AddPageComment POSTs a top-level comment on a page. ADF is the atlas_doc_format
 // value as a JSON string, same as CreatePage.
 func (c *Client) AddPageComment(ctx context.Context, pageID, adf string) (Comment, error) {
+	if c.cloud != nil {
+		return c.addPageCommentV2(ctx, pageID, adf)
+	}
 	body := map[string]any{
 		"type":      "comment",
 		"container": map[string]any{"id": pageID, "type": "page"},
@@ -805,6 +896,9 @@ func statusError(method, path string, status int, data []byte) error {
 	}
 	if body == "" {
 		body = fmt.Sprintf("%d %s", status, http.StatusText(status))
+	}
+	if status == http.StatusGone {
+		body = "the site has removed this API route; a newer gadak may be needed: " + body
 	}
 	return fmt.Errorf("%s %s: %w", method, path, &APIError{Status: status, Body: body})
 }

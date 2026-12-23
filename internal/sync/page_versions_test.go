@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/midagedev/gadak/internal/confluence"
+	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 )
 
 // wikiHistStub is a one-space, one-page Confluence stand-in that can serve
@@ -38,7 +39,7 @@ type histVer struct {
 }
 
 func (s *wikiHistStub) start() *confluence.Client {
-	srv := httptest.NewServer(s)
+	srv := httptest.NewServer(cloudtest.Wrap(s))
 	s.t.Cleanup(srv.Close)
 	c := confluence.New(srv.URL, "user@example.invalid", "secret-token")
 	c.Retries, c.Backoff, c.PauseBetween = 2, time.Millisecond, 0

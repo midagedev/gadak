@@ -2,6 +2,16 @@
 
 <sub><a href="CHANGELOG.md">English</a> · <a href="CHANGELOG.ko.md">한국어</a> ·日本語.英語版を訳したもので、英語版と一緒に更新します（最終同期2026-09-09）。</sub>
 
+## v0.25.1 — 2026-12-23
+
+**Confluence Cloudの同期が再び動きます。**
+gadakがページ、スペース、コメント、添付ファイル、バージョン履歴の読み取りに使っていた古いREST APIのパスを、Atlassianが廃止しました。
+それ以降、Wikiの同期は毎回`410`で終わり、`gadak page get`、`page edit`、`page create`、`page comment`は失敗するか、キャッシュを更新できませんでした。
+現在はすべてREST v2を使います。`404`になっていたページの添付ファイルも再び開けます。
+設定の変更は不要で、更新後の最初の同期が、最後に成功した時点から続きを取得します。
+`410`を「ページが削除された」とは解釈しなくなったので、Atlassianがパスを廃止しても、キャッシュからページが消えることはありません。
+内蔵トラッカーのWikiには影響ありません([GDK-2129])。
+
 ## v0.25.0 — 2026-12-22
 
 **ターミナルを独自のエンジンで描画します。**
@@ -2000,3 +2010,4 @@ Jiraサイトでも同じ意味になる軸をキーにします。解決の判�
 [GDK-2123]: https://gadak.dev/backlog/#/?ks=GDK-2123
 [GDK-2124]: https://gadak.dev/backlog/#/?ks=GDK-2124
 [GDK-2126]: https://gadak.dev/backlog/#/?ks=GDK-2126
+[GDK-2129]: https://gadak.dev/backlog/#/?ks=GDK-2129

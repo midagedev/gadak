@@ -19,7 +19,7 @@ func TestPagePauseDecideSkipsAndKeepsPause(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	fetch := func(decide func() bool) time.Duration {
-		c := New(srv.URL, "user@example.invalid", "secret-token")
+		c := NewTracker(srv.URL, "user@example.invalid", "secret-token")
 		c.PauseBetween = 50 * time.Millisecond
 		c.PauseDecide = decide
 		start := time.Now()

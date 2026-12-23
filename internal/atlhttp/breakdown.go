@@ -47,12 +47,16 @@ type kindRule struct {
 var kindRules = []kindRule{
 	// The Agile API sits outside /rest/api on every dialect that has it.
 	{KindAgile, "", regexp.MustCompile(`^/rest/agile/`)},
-	// Confluence content tree (Cloud v1 and the built-in tracker's wiki
-	// shape). Longer paths first: page-body's [^/]+$ would otherwise eat
-	// the search route.
+	// Confluence Cloud v2.
+	{KindPageComments, http.MethodGet, regexp.MustCompile(`^/api/v2/(pages/[^/]+/)?(footer|inline)-comments`)},
+	{KindPageVersions, http.MethodGet, regexp.MustCompile(`^/api/v2/pages/[^/]+/versions$`)},
+	{KindPageBody, http.MethodGet, regexp.MustCompile(`^/api/v2/pages/[^/]+$`)},
+	// Confluence v1: the built-in tracker's wiki, and Cloud's CQL search.
+	// Longer paths first: page-body's [^/]+$ would otherwise eat the search
+	// route.
 	{KindPageComments, http.MethodGet, regexp.MustCompile(`^/rest/api/content/[^/]+/child/comment`)},
 	{KindPageVersions, http.MethodGet, regexp.MustCompile(`^/rest/api/content/[^/]+/version`)},
-	{KindPageList, http.MethodGet, regexp.MustCompile(`^(/rest/api/content/search|/api/v2/pages)`)},
+	{KindPageList, http.MethodGet, regexp.MustCompile(`^(/rest/api/content/search|/api/v2/pages$)`)},
 	{KindPageBody, http.MethodGet, regexp.MustCompile(`^/rest/api/content/[^/]+$`)},
 	// Jira per-issue reads. Cloud serves /rest/api/3, Server /rest/api/2.
 	{KindIssueComment, http.MethodGet, regexp.MustCompile(`^/rest/api/[23]/issue/[^/]+/comment`)},

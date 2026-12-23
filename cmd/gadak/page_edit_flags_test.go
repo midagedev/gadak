@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/midagedev/gadak/internal/adf"
+	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 )
 
 // TestCmdPageEditVersionFlagParses is FAIL-first for GDK-408: --version must
@@ -72,7 +73,7 @@ func newCLIWikiOrigin(t *testing.T) *cliWikiOrigin {
 			"200": {Title: "Plain page", ADF: cliWikiSimpleADF, Ver: 1},
 		},
 	}
-	w.Server = httptest.NewServer(http.HandlerFunc(w.route))
+	w.Server = httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(w.route)))
 	t.Cleanup(w.Close)
 	return w
 }

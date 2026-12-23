@@ -2,6 +2,18 @@
 
 <sub>English · <a href="CHANGELOG.ko.md">한국어</a></sub>
 
+## v0.25.1 — 2026-12-23
+
+**Confluence Cloud syncs again.** Atlassian removed the older REST routes that
+gadak read pages, spaces, comments, attachments and version history from. Since
+then every wiki sync ended in `410` and `gadak page get`, `page edit`,
+`page create` and `page comment` failed or could not refresh the cache. gadak
+now uses REST v2 for all of them, and page attachments open again, which had
+been answering `404`. No setting changes: the first sync after the update picks
+up where the last good one stopped. A `410` is also no longer read as "this page
+was deleted", so a route Atlassian removes cannot take pages out of the cache.
+The wiki of the built-in tracker was never affected ([GDK-2129]).
+
 ## v0.25.0 — 2026-12-22
 
 **The terminal draws with an engine of its own.** The pane in the desktop app,
@@ -2049,3 +2061,4 @@ priority sorting keyed on `priority_rank`.
 [GDK-2123]: https://gadak.dev/backlog/#/?ks=GDK-2123
 [GDK-2124]: https://gadak.dev/backlog/#/?ks=GDK-2124
 [GDK-2126]: https://gadak.dev/backlog/#/?ks=GDK-2126
+[GDK-2129]: https://gadak.dev/backlog/#/?ks=GDK-2129

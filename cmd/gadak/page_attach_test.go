@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 	"github.com/midagedev/gadak/internal/store"
 	syncer "github.com/midagedev/gadak/internal/sync"
 )
@@ -26,7 +27,7 @@ func TestPageAttachUploadsAndMirrors(t *testing.T) {
 		}
 		return out
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Method + " " + r.URL.Path {
 		case "GET /wiki/rest/api/content/200":
@@ -57,7 +58,7 @@ func TestPageAttachUploadsAndMirrors(t *testing.T) {
 		default:
 			_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{}})
 		}
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	mirror(t, srv.URL)
 	db, err := openStore()

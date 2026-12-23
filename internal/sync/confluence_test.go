@@ -18,6 +18,7 @@ import (
 	"github.com/midagedev/gadak/internal/atlhttp"
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/confluence"
+	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/store"
 
@@ -158,7 +159,7 @@ func newConfFixture(t *testing.T) *confFixture {
 }
 
 func (f *confFixture) start() *confluence.Client {
-	srv := httptest.NewServer(f)
+	srv := httptest.NewServer(cloudtest.Wrap(f))
 	f.t.Cleanup(srv.Close)
 	c := confluence.New(srv.URL, "user@example.invalid", "secret-token")
 	c.Retries, c.Backoff, c.PauseBetween = 4, time.Millisecond, 0
@@ -1908,8 +1909,7 @@ func TestConfluenceScheduledReconcileConfirmsOnlyMissingPage(t *testing.T) {
 // sorts a failed candidate (classifyReconcileConfirm, GDK-1887): one bad
 // candidate must cost only itself. An undecidable 4xx keeps the row and lets
 // the pass continue; a dead credential, a throttle or a server error still
-// fails the pass loudly; 410 shares ErrNotFound's gone reading (the fetch
-// path already reads "deleted or restricted" that way, fetchPageRecord).
+// fails the pass loudly, and so does a 410, a removed route (GDK-2129).
 // A wire 403 keeps only its candidate while other deletions still complete.
 func TestConfluenceReconcileConfirmVerdicts(t *testing.T) {
 	ctx := context.Background()
@@ -2021,18 +2021,18 @@ func TestConfluenceReconcileConfirmVerdicts(t *testing.T) {
 		}
 	})
 
-	t.Run("410 reads as gone like 404", func(t *testing.T) {
+	// 2026-12-23 GDK-2129: this row used to read "gone like 404". Measured on
+	// Cloud, a missing page is a 404 and 410 is what a removed API route
+	// answers for every id, so the old reading deleted live pages.
+	t.Run("410 is a removed route, not a deleted page", func(t *testing.T) {
 		f, client, db, cfg := prepare(t, "")
 		injectStatus(f, map[string]int{"1002": http.StatusGone})
 		res, err := RunConfluence(ctx, cfg, db.DB, Options{Reconcile: true, ConfluenceClient: client})
-		if err != nil {
-			t.Fatal(err)
+		if err == nil {
+			t.Fatalf("a removed route must fail the pass; it deleted %d pages", res.Deleted)
 		}
-		if res.Deleted != 1 {
-			t.Fatalf("deleted = %d, want 1 (410 left this credential's view)", res.Deleted)
-		}
-		if !tombstoned(t, db, "1002") {
-			t.Fatal("the 410 candidate must leave a tombstone")
+		if !mirrored(t, db, "1002") || tombstoned(t, db, "1002") {
+			t.Fatal("the 410 candidate must keep its mirror row")
 		}
 	})
 
@@ -2121,8 +2121,8 @@ func TestClassifyReconcileConfirm(t *testing.T) {
 			&atlhttp.StatusError{Status: http.StatusForbidden, Err: confluence.ErrAuth}), confirmAbort},
 		{"not found (wire 404)",
 			fmt.Errorf("GET /rest/api/content/1002: %w: page gone", confluence.ErrNotFound), confirmGone},
-		{"gone 410", wrapAPI(http.StatusGone), confirmGone},
-		{"gone 410 wrapped deeper", fmt.Errorf("outer: %w", wrapAPI(http.StatusGone)), confirmGone},
+		{"removed route 410", wrapAPI(http.StatusGone), confirmAbort},
+		{"removed route 410 wrapped deeper", fmt.Errorf("outer: %w", wrapAPI(http.StatusGone)), confirmAbort},
 		{"throttle 429", wrapAPI(http.StatusTooManyRequests), confirmAbort},
 		{"server 500", wrapAPI(http.StatusInternalServerError), confirmAbort},
 		{"server 503", wrapAPI(http.StatusServiceUnavailable), confirmAbort},

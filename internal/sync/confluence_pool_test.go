@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/midagedev/gadak/internal/confluence"
+	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 )
 
 // The fetch-pool tests (GDK-1673). confFixture (confluence_test.go) is
@@ -89,7 +90,7 @@ type poolFixture struct {
 func newPoolFixture(t *testing.T, pages ...*poolPage) *poolFixture {
 	t.Helper()
 	f := &poolFixture{pages: pages, spaces: map[string]string{"AAA": "Alpha Space"}}
-	srv := httptest.NewServer(http.HandlerFunc(f.serve))
+	srv := httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(f.serve)))
 	t.Cleanup(srv.Close)
 	f.srv = srv
 	return f

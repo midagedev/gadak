@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/midagedev/gadak/internal/config"
+	"github.com/midagedev/gadak/internal/confluence/cloudtest"
 )
 
 /*
@@ -89,7 +90,7 @@ func spacePagesHandler(t *testing.T, cfg *config.Config, mock *spacePagesMock) h
 	if cfg.Token == "" {
 		cfg.Token = "space-pages-token-secret"
 	}
-	srv := httptest.NewServer(mock)
+	srv := httptest.NewServer(cloudtest.Wrap(mock))
 	t.Cleanup(srv.Close)
 	cfg.Site = srv.URL
 	live := *cfg

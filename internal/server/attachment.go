@@ -551,7 +551,7 @@ func writeOriginDenied(w http.ResponseWriter, e *originDeniedError) {
 // one side of the split (GDK-1541).
 func (s *server) fetchAttachmentFor(ctx context.Context, cfg *config.Config, key, id string, hdr http.Header, page bool) (*http.Response, error) {
 	if page {
-		return s.fetchPageAttachment(ctx, cfg, id, hdr)
+		return s.fetchPageAttachment(ctx, cfg, key, id, hdr)
 	}
 	return s.fetchAttachment(ctx, cfg, key, id, hdr)
 }
@@ -559,18 +559,16 @@ func (s *server) fetchAttachmentFor(ctx context.Context, cfg *config.Config, key
 // fetchPageAttachment streams a page attachment's bytes over the wiki
 // client. origin.Wiki is the single owner of "which transport reaches this
 // workspace's wiki" — Cloud, in-process built-in and paired all resolve
-// there with the right credential, and its base already ends in /wiki, so
-// the download path is Confluence's own content/{id}/download on every
-// origin. A built-in origin that has not grown the route yet answers 501,
+// there with the right credential, and the client knows its own download
+// route. A built-in origin that has not grown the route yet answers 501,
 // which mapAttachmentStatus reports as an upstream error rather than
 // serving anything wrong.
-func (s *server) fetchPageAttachment(ctx context.Context, cfg *config.Config, id string, hdr http.Header) (*http.Response, error) {
+func (s *server) fetchPageAttachment(ctx context.Context, cfg *config.Config, pageID, id string, hdr http.Header) (*http.Response, error) {
 	c, err := origin.Wiki(cfg)
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.Stream(ctx, http.MethodGet,
-		"/rest/api/content/"+url.PathEscape(id)+"/download", hdr)
+	res, err := c.AttachmentStream(ctx, pageID, id, hdr)
 	if err != nil {
 		return nil, err
 	}

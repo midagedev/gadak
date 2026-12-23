@@ -997,8 +997,9 @@ const (
 
 // classifyReconcileConfirm sorts one confirm-GET error. The readings follow
 // the fetch path's existing attitude (fetchPageRecord): ErrNotFound is
-// "deleted or view-restricted between listing and fetch — not a failure",
-// and 410 joins it. A forbidden confirm GET keeps the candidate and lets
+// "deleted or view-restricted between listing and fetch — not a failure".
+// 410 is not that: Cloud answers it for a route it removed, whatever the id
+// (GDK-2129), so it aborts rather than delete live pages. A forbidden confirm GET keeps the candidate and lets
 // the pass continue: 403 cannot prove deletion. A dead credential
 // (IsRejectedCredential), a cancelled context, a throttle (429) or a server
 // error (≥500) aborts the pass loudly: those answers say nothing about the
@@ -1025,9 +1026,7 @@ func classifyReconcileConfirm(err error) confirmVerdict {
 	var apiErr *confluence.APIError
 	if errors.As(err, &apiErr) {
 		switch {
-		case apiErr.Status == http.StatusGone:
-			return confirmGone
-		case apiErr.Status == http.StatusTooManyRequests || apiErr.Status >= 500:
+		case apiErr.Status == http.StatusGone || apiErr.Status == http.StatusTooManyRequests || apiErr.Status >= 500:
 			return confirmAbort
 		case apiErr.Status >= 400 && apiErr.Status < 500:
 			return confirmKeep
@@ -1086,8 +1085,8 @@ func deleteAbsentConfluencePages(ctx context.Context, c *confluence.Client, db *
 				case confirmGone:
 					// Search pagination can omit a still-current page under
 					// concurrent edits. A direct read must confirm it really
-					// left the live set; ErrNotFound and 410 both mean it
-					// left this credential's view.
+					// left the live set; ErrNotFound means it left this
+					// credential's view.
 					guards[id] = stamp
 				case confirmCheckPage:
 					if (page.Status == "" || page.Status == "current") && (page.Space.Key == "" || kept[page.Space.Key]) {
@@ -1968,9 +1967,7 @@ func commentContainerFromWebUI(webui string) string {
 }
 
 // resolveCommentContainer maps a type=comment search hit to its page id.
-// Prefer _links.webui (no extra GET). Fallback: GET the comment and take
-// the first ancestor (page; replies list the page first, then the parent
-// comment).
+// Prefer _links.webui (no extra GET); otherwise ask the origin.
 func resolveCommentContainer(ctx context.Context, c *confluence.Client, hit confluence.Page) (string, error) {
 	if hit.Type == "page" && hit.ID != "" {
 		return hit.ID, nil
@@ -1981,14 +1978,7 @@ func resolveCommentContainer(ctx context.Context, c *confluence.Client, hit conf
 	if hit.ID == "" {
 		return "", nil
 	}
-	full, err := c.Page(ctx, hit.ID)
-	if err != nil {
-		return "", err
-	}
-	if n := len(full.Ancestors); n > 0 {
-		return full.Ancestors[0].ID, nil
-	}
-	return "", nil
+	return c.CommentPage(ctx, hit.ID)
 }
 
 func pageURL(c *confluence.Client, spaceKey, pageID string) string {
