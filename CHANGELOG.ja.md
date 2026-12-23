@@ -17,6 +17,8 @@ gadakがAtlassianに送る68種類の呼び出しを、公開されているAPI�
 Jiraでは3つが廃止予定でした。同期のたびに読む優先度の一覧、解決状況の一覧、作成できる課題タイプの一覧です。
 まだ応答はありますが、Confluenceも同じ状態から止まりました。
 Jira Cloudでは後継の呼び出しを使い、Jira Serverと内蔵トラッカーでは従来の呼び出しをそのまま使います([GDK-2130])。
+Linearの同期は、使わずに読んでいた廃止予定のフィールドをもう読みません([GDK-2131])。
+仕様との照合は毎日自動で実行するので、次の廃止予定は止まる前に分かります([GDK-2132])。
 
 ## v0.25.0 — 2026-12-22
 
@@ -2018,3 +2020,5 @@ Jiraサイトでも同じ意味になる軸をキーにします。解決の判�
 [GDK-2126]: https://gadak.dev/backlog/#/?ks=GDK-2126
 [GDK-2129]: https://gadak.dev/backlog/#/?ks=GDK-2129
 [GDK-2130]: https://gadak.dev/backlog/#/?ks=GDK-2130
+[GDK-2131]: https://gadak.dev/backlog/#/?ks=GDK-2131
+[GDK-2132]: https://gadak.dev/backlog/#/?ks=GDK-2132

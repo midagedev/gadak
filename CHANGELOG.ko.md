@@ -18,6 +18,8 @@
 동기화할 때마다 읽는 우선순위 목록, 해결 사유 목록, 만들 수 있는 이슈 유형 목록입니다.
 아직 답은 오지만 Confluence도 그러다 끊겼습니다. Jira Cloud에서는 이제 새 호출을
 쓰고, Jira Server와 내장 트래커는 원래 쓰던 호출을 그대로 씁니다([GDK-2130]).
+Linear 동기화는 쓰지도 않으면서 읽던 폐기 예정 필드를 더는 읽지 않습니다([GDK-2131]).
+명세와의 대조는 이제 매일 자동으로 돌아서, 다음 폐기 예정은 끊기기 전에 알 수 있습니다([GDK-2132]).
 
 ## v0.25.0 — 2026-12-22
 
@@ -1956,3 +1958,5 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-2126]: https://gadak.dev/backlog/#/?ks=GDK-2126
 [GDK-2129]: https://gadak.dev/backlog/#/?ks=GDK-2129
 [GDK-2130]: https://gadak.dev/backlog/#/?ks=GDK-2130
+[GDK-2131]: https://gadak.dev/backlog/#/?ks=GDK-2131
+[GDK-2132]: https://gadak.dev/backlog/#/?ks=GDK-2132

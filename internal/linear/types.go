@@ -16,10 +16,9 @@ type User struct {
 // Team is the scope unit a workspace divides issues by — the closest Linear
 // counterpart to a Jira project (see MAPPING.md, "project_key").
 type Team struct {
-	ID      string `json:"id"`
-	Key     string `json:"key"`
-	Name    string `json:"name"`
-	Private bool   `json:"private"`
+	ID   string `json:"id"`
+	Key  string `json:"key"`
+	Name string `json:"name"`
 }
 
 // Cycle is a team's date-bounded iteration — the Linear object gadak maps

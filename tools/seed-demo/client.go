@@ -15,7 +15,7 @@ import (
 // Client is a minimal Jira Cloud REST helper for seeding. It is intentionally
 // separate from internal/jira so this tool can write without touching the
 // read-only connector package. The same client also talks to Confluence under
-// /wiki/rest/api for --docs mode.
+// /wiki for --docs mode.
 type Client struct {
 	base  string
 	auth  string

@@ -44,7 +44,6 @@ const queryTeams = `query Teams($after: String) {
       id
       key
       name
-      private
     }
   }
 }`

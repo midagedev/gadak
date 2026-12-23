@@ -58,40 +58,33 @@ func TestSeedDocsCreatesSpacePageComment(t *testing.T) {
 	var gets atomic.Int32
 	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/wiki/rest/api/space/"):
+		case r.Method == http.MethodGet && r.URL.Path == "/wiki/api/v2/spaces":
 			gets.Add(1)
-			http.NotFound(w, r) // force create
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/wiki/rest/api/space"):
+			_, _ = w.Write([]byte(`{"results":[]}`)) // force create
+		case r.Method == http.MethodPost && r.URL.Path == "/wiki/rest/api/space":
 			posts.Add(1)
-			_ = json.NewEncoder(w).Encode(map[string]string{"key": "ENG", "id": "s1"})
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/wiki/rest/api/content"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"key": "ENG", "id": 7})
+		case r.Method == http.MethodGet && r.URL.Path == "/wiki/api/v2/pages":
 			gets.Add(1)
 			// empty results → create
 			_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{}})
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/wiki/rest/api/content"):
+		case r.Method == http.MethodPost && r.URL.Path == "/wiki/api/v2/pages":
 			posts.Add(1)
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			typ, _ := body["type"].(string)
-			if typ == "page" {
-				if body["title"] != "Root" && body["title"] != "Child" {
-					t.Errorf("unexpected title %v", body["title"])
-				}
-				if body["title"] == "Child" {
-					anc, _ := body["ancestors"].([]any)
-					if len(anc) == 0 {
-						t.Error("child must have ancestors")
-					}
-				}
-				_ = json.NewEncoder(w).Encode(map[string]string{"id": "p-" + body["title"].(string)})
-				return
+			if body["spaceId"] != "7" {
+				t.Errorf("spaceId %v, want the created space's id", body["spaceId"])
 			}
-			if typ == "comment" {
-				_ = json.NewEncoder(w).Encode(map[string]string{"id": "c1"})
-				return
+			if body["title"] != "Root" && body["title"] != "Child" {
+				t.Errorf("unexpected title %v", body["title"])
 			}
-			t.Errorf("unexpected type %v", typ)
-			http.Error(w, "bad", 400)
+			if body["title"] == "Child" && body["parentId"] != "p-Root" {
+				t.Errorf("child's parentId = %v", body["parentId"])
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "p-" + body["title"].(string)})
+		case r.Method == http.MethodPost && r.URL.Path == "/wiki/api/v2/footer-comments":
+			posts.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "c1"})
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.String())
 			http.NotFound(w, r)
@@ -110,8 +103,8 @@ func TestSeedDocsCreatesSpacePageComment(t *testing.T) {
 	if code := c.seedDocsData(data, false); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	if posts.Load() < 3 { // space + 2 pages + comment
-		t.Errorf("posts=%d, want ≥ 3", posts.Load())
+	if posts.Load() != 4 { // space + 2 pages + comment
+		t.Errorf("posts=%d, want 4", posts.Load())
 	}
 }
 
@@ -119,13 +112,13 @@ func TestSeedDocsSkipsExistingPage(t *testing.T) {
 	var pageCreates atomic.Int32
 	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/wiki/rest/api/space/"):
-			_ = json.NewEncoder(w).Encode(map[string]string{"key": "ENG"})
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/wiki/rest/api/content"):
+		case r.Method == http.MethodGet && r.URL.Path == "/wiki/api/v2/spaces":
+			_, _ = w.Write([]byte(`{"results":[{"id":"7","key":"ENG"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/wiki/api/v2/pages":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"results": []map[string]string{{"id": "existing-1"}},
 			})
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/wiki/rest/api/content"):
+		case r.Method == http.MethodPost && r.URL.Path == "/wiki/api/v2/pages":
 			pageCreates.Add(1)
 			http.Error(w, "should not create", 500)
 		default:
@@ -155,17 +148,17 @@ func TestSeedDocsRetries429WithRetryAfter(t *testing.T) {
 	start := time.Now()
 	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := calls.Add(1)
-		if n == 1 && r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/space/") {
+		if n == 1 && r.Method == http.MethodGet && r.URL.Path == "/wiki/api/v2/spaces" {
 			w.Header().Set("Retry-After", "0")
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
 		switch {
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/space/"):
-			_ = json.NewEncoder(w).Encode(map[string]string{"key": "ENG"})
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/content"):
+		case r.Method == http.MethodGet && r.URL.Path == "/wiki/api/v2/spaces":
+			_, _ = w.Write([]byte(`{"results":[{"id":"7","key":"ENG"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/wiki/api/v2/pages":
 			_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{}})
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/content"):
+		case r.Method == http.MethodPost && r.URL.Path == "/wiki/api/v2/pages":
 			_ = json.NewEncoder(w).Encode(map[string]string{"id": "p1"})
 		default:
 			http.NotFound(w, r)
@@ -218,9 +211,9 @@ func TestSeedDocsAppliesLabelsGetDiffPost(t *testing.T) {
 	var postedBody []map[string]string
 	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/wiki/rest/api/space/"):
-			_ = json.NewEncoder(w).Encode(map[string]string{"key": "ENG"})
-		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/label"):
+		case r.Method == http.MethodGet && r.URL.Path == "/wiki/api/v2/spaces":
+			_, _ = w.Write([]byte(`{"results":[{"id":"7","key":"ENG"}]}`))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/labels"):
 			labelGets.Add(1)
 			// page already has "runbook"; seeder should only POST missing ones
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -232,9 +225,9 @@ func TestSeedDocsAppliesLabelsGetDiffPost(t *testing.T) {
 			labelPosts.Add(1)
 			_ = json.NewDecoder(r.Body).Decode(&postedBody)
 			_ = json.NewEncoder(w).Encode(map[string]any{"results": postedBody})
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/wiki/rest/api/content"):
+		case r.Method == http.MethodGet && r.URL.Path == "/wiki/api/v2/pages":
 			_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{}})
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/wiki/rest/api/content"):
+		case r.Method == http.MethodPost && r.URL.Path == "/wiki/api/v2/pages":
 			_ = json.NewEncoder(w).Encode(map[string]string{"id": "p1"})
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.String())
@@ -282,9 +275,9 @@ func TestSeedDocsLabelsIdempotentNoPostWhenPresent(t *testing.T) {
 	var labelPosts atomic.Int32
 	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/wiki/rest/api/space/"):
-			_ = json.NewEncoder(w).Encode(map[string]string{"key": "ENG"})
-		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/label"):
+		case r.Method == http.MethodGet && r.URL.Path == "/wiki/api/v2/spaces":
+			_, _ = w.Write([]byte(`{"results":[{"id":"7","key":"ENG"}]}`))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/labels"):
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"results": []map[string]string{
 					{"prefix": "global", "name": "runbook"},
@@ -294,12 +287,12 @@ func TestSeedDocsLabelsIdempotentNoPostWhenPresent(t *testing.T) {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/label"):
 			labelPosts.Add(1)
 			http.Error(w, "should not POST labels", 500)
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/wiki/rest/api/content"):
+		case r.Method == http.MethodGet && r.URL.Path == "/wiki/api/v2/pages":
 			// existing page
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"results": []map[string]string{{"id": "existing-1"}},
 			})
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/wiki/rest/api/content"):
+		case r.Method == http.MethodPost && r.URL.Path == "/wiki/api/v2/pages":
 			http.Error(w, "should not create page", 500)
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.String())
@@ -327,19 +320,19 @@ func TestSeedDocsLabelsOnSkippedPage(t *testing.T) {
 	var labelGets, labelPosts atomic.Int32
 	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/wiki/rest/api/space/"):
-			_ = json.NewEncoder(w).Encode(map[string]string{"key": "ENG"})
-		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/label"):
+		case r.Method == http.MethodGet && r.URL.Path == "/wiki/api/v2/spaces":
+			_, _ = w.Write([]byte(`{"results":[{"id":"7","key":"ENG"}]}`))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/labels"):
 			labelGets.Add(1)
 			_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{}})
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/label"):
 			labelPosts.Add(1)
 			_ = json.NewEncoder(w).Encode(map[string]any{})
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/wiki/rest/api/content"):
+		case r.Method == http.MethodGet && r.URL.Path == "/wiki/api/v2/pages":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"results": []map[string]string{{"id": "existing-9"}},
 			})
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/wiki/rest/api/content"):
+		case r.Method == http.MethodPost && r.URL.Path == "/wiki/api/v2/pages":
 			http.Error(w, "should not create", 500)
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.String())

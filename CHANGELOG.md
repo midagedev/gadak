@@ -19,7 +19,10 @@ calls gadak makes were checked against the published API specification. Three
 Jira ones were marked deprecated: the priority list, which every sync reads, the
 resolution list, and the list of what can be created. They still answered, but
 so had Confluence's. On Jira Cloud gadak now uses their replacements; Jira
-Server and the built-in tracker keep the calls they serve ([GDK-2130]).
+Server and the built-in tracker keep the calls they serve ([GDK-2130]). A
+Linear sync no longer reads a deprecated team field that gadak never used
+([GDK-2131]). The comparison with the published specifications now runs every
+day, so the next such mark is seen before the call stops ([GDK-2132]).
 
 ## v0.25.0 — 2026-12-22
 
@@ -2070,3 +2073,5 @@ priority sorting keyed on `priority_rank`.
 [GDK-2126]: https://gadak.dev/backlog/#/?ks=GDK-2126
 [GDK-2129]: https://gadak.dev/backlog/#/?ks=GDK-2129
 [GDK-2130]: https://gadak.dev/backlog/#/?ks=GDK-2130
+[GDK-2131]: https://gadak.dev/backlog/#/?ks=GDK-2131
+[GDK-2132]: https://gadak.dev/backlog/#/?ks=GDK-2132

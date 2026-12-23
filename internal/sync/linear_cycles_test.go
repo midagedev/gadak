@@ -102,7 +102,7 @@ func teamsBody(t *testing.T) string {
 			"teams": map[string]any{
 				"pageInfo": map[string]any{"hasNextPage": false, "endCursor": nil},
 				"nodes": []map[string]any{{
-					"id": cycleTeamUUID, "key": "FIX", "name": "Fixture Team", "private": false,
+					"id": cycleTeamUUID, "key": "FIX", "name": "Fixture Team",
 				}},
 			},
 		},

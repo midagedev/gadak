@@ -1,0 +1,24 @@
+# Compares every Atlassian and Linear call gadak makes with the vendors'
+# published specifications (GDK-2132). A red run means a call is marked
+# deprecated or is gone: replace it before the vendor turns it off.
+#
+# Not part of CI: a vendor's edit must not turn a commit red.
+
+name: API deprecations
+
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare with the published specifications
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/api-deprecations.py

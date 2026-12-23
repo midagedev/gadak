@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -79,11 +80,14 @@ func (c *Client) seedDocsData(data *DocsDataset, dry bool) int {
 	}
 
 	// Ensure spaces.
+	spaceIDs := make(map[string]string) // key → id
 	for _, s := range data.Spaces {
-		if !c.ensureSpace(s.Key, s.Name) {
+		id, ok := c.ensureSpace(s.Key, s.Name)
+		if !ok {
 			fmt.Fprintf(os.Stderr, "ERROR ensure space %s\n", s.Key)
 			return 1
 		}
+		spaceIDs[s.Key] = id
 		c.pace()
 	}
 
@@ -94,7 +98,7 @@ func (c *Client) seedDocsData(data *DocsDataset, dry bool) int {
 	for _, p := range ordered {
 		key := p.Space + "\x00" + p.Title
 		var id string
-		if existing, ok := c.findPage(p.Space, p.Title); ok && existing != "" {
+		if existing, ok := c.findPage(spaceIDs[p.Space], p.Title); ok && existing != "" {
 			fmt.Printf("  skip existing page [%s] %s (id %s)\n", p.Space, p.Title, existing)
 			ids[key] = existing
 			id = existing
@@ -111,7 +115,7 @@ func (c *Client) seedDocsData(data *DocsDataset, dry bool) int {
 					return 1
 				}
 			}
-			newID, ok := c.createPage(p.Space, p.Title, parentID, p.BodyStorage)
+			newID, ok := c.createPage(spaceIDs[p.Space], p.Title, parentID, p.BodyStorage)
 			if !ok || newID == "" {
 				fmt.Fprintf(os.Stderr, "ERROR create page [%s] %s\n", p.Space, p.Title)
 				return 1
@@ -210,7 +214,7 @@ func (c *Client) listPageLabels(pageID string) ([]string, bool) {
 			Name string `json:"name"`
 		} `json:"results"`
 	}
-	path := "/wiki/rest/api/content/" + url.PathEscape(pageID) + "/label"
+	path := "/wiki/api/v2/pages/" + url.PathEscape(pageID) + "/labels?limit=250"
 	if !c.call("GET", path, nil, &res) {
 		return nil, false
 	}
@@ -301,37 +305,46 @@ func (c *Client) pace() {
 	time.Sleep(c.paceDelay)
 }
 
-func (c *Client) ensureSpace(key, name string) bool {
-	// GET existing
-	var existing map[string]any
-	if c.call("GET", "/wiki/rest/api/space/"+url.PathEscape(key), nil, &existing) {
-		fmt.Printf("  space %s exists\n", key)
-		return true
+// ensureSpace finds or creates a space and returns its id, which REST v2 wants
+// where v1 took the key. Creating one stays a v1 call: v2 offers it only on sites
+// with role-based access control.
+func (c *Client) ensureSpace(key, name string) (id string, ok bool) {
+	var found struct {
+		Results []struct {
+			ID string `json:"id"`
+		} `json:"results"`
 	}
-	// create
-	var created map[string]any
-	ok := c.call("POST", "/wiki/rest/api/space", map[string]any{
+	if !c.call("GET", "/wiki/api/v2/spaces?keys="+url.QueryEscape(key), nil, &found) {
+		return "", false
+	}
+	if len(found.Results) > 0 {
+		fmt.Printf("  space %s exists\n", key)
+		return found.Results[0].ID, true
+	}
+	var created struct {
+		ID json.Number `json:"id"`
+	}
+	if !c.call("POST", "/wiki/rest/api/space", map[string]any{
 		"key":  key,
 		"name": name,
-	}, &created)
-	if ok {
-		fmt.Printf("  space %s created\n", key)
+	}, &created) || created.ID == "" {
+		return "", false
 	}
-	return ok
+	fmt.Printf("  space %s created\n", key)
+	return created.ID.String(), true
 }
 
-func (c *Client) findPage(spaceKey, title string) (id string, ok bool) {
+func (c *Client) findPage(spaceID, title string) (id string, ok bool) {
 	q := url.Values{}
-	q.Set("spaceKey", spaceKey)
+	q.Set("space-id", spaceID)
 	q.Set("title", title)
-	q.Set("type", "page")
 	q.Set("status", "current")
 	var res struct {
 		Results []struct {
 			ID string `json:"id"`
 		} `json:"results"`
 	}
-	if !c.call("GET", "/wiki/rest/api/content?"+q.Encode(), nil, &res) {
+	if !c.call("GET", "/wiki/api/v2/pages?"+q.Encode(), nil, &res) {
 		return "", false
 	}
 	if len(res.Results) == 0 {
@@ -340,45 +353,32 @@ func (c *Client) findPage(spaceKey, title string) (id string, ok bool) {
 	return res.Results[0].ID, true
 }
 
-func (c *Client) createPage(spaceKey, title, parentID, body string) (id string, ok bool) {
+func storageBody(value string) map[string]string {
+	return map[string]string{"representation": "storage", "value": value}
+}
+
+func (c *Client) createPage(spaceID, title, parentID, body string) (id string, ok bool) {
 	payload := map[string]any{
-		"type":  "page",
-		"title": title,
-		"space": map[string]string{"key": spaceKey},
-		"body": map[string]any{
-			"storage": map[string]string{
-				"value":          body,
-				"representation": "storage",
-			},
-		},
+		"spaceId": spaceID,
+		"status":  "current",
+		"title":   title,
+		"body":    storageBody(body),
 	}
 	if parentID != "" {
-		payload["ancestors"] = []map[string]string{{"id": parentID}}
+		payload["parentId"] = parentID
 	}
 	var res struct {
 		ID string `json:"id"`
 	}
-	if !c.call("POST", "/wiki/rest/api/content", payload, &res) {
+	if !c.call("POST", "/wiki/api/v2/pages", payload, &res) {
 		return "", false
 	}
 	return res.ID, true
 }
 
 func (c *Client) createComment(pageID, body string) bool {
-	payload := map[string]any{
-		"type": "comment",
-		"container": map[string]string{
-			"id":   pageID,
-			"type": "page",
-		},
-		"body": map[string]any{
-			"storage": map[string]string{
-				"value":          body,
-				"representation": "storage",
-			},
-		},
-	}
-	return c.call("POST", "/wiki/rest/api/content", payload, nil)
+	return c.call("POST", "/wiki/api/v2/footer-comments",
+		map[string]any{"pageId": pageID, "body": storageBody(body)}, nil)
 }
 
 // parseRetryAfter returns a wait duration from a Retry-After header value
