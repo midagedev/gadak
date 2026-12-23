@@ -40,15 +40,15 @@ import (
 	"time"
 
 	"github.com/midagedev/gadak/internal/fsperm"
-	"github.com/midagedev/gadak/internal/httppolicy"
 )
 
 // Cache limits. MaxLibBytes bounds both a lying Content-Length and an
 // infinite stream (the reader is capped one byte above, so a body at the
 // limit is read to that point and refused, never buffered unbounded).
 // Redirects are bounded because a redirect chain is attacker-controlled
-// routing, not content. The timeout reuses the origin clients' budget
-// (httppolicy.DefaultTimeout): one user-invoked fetch, no retries — a 5xx is
+// routing, not content. The timeout is fixed and not httppolicy's:
+// GADAK_HTTP_TIMEOUT is about a slow origin, and with it at 0 a stalled
+// download would never end. One user-invoked fetch, no retries — a 5xx is
 // an answer, and retrying would re-download bytes the user pays for. The
 // rest of httppolicy (retryable statuses, the 64 MiB MaxBody) belongs to
 // API clients; this is not one.
@@ -59,6 +59,8 @@ const (
 	MaxLibBytes     = 50 << 20
 	MaxLibRedirects = 3
 	MaxLibs         = 8
+
+	libTimeout = 60 * time.Second
 )
 
 // LibIDPattern is the lib id rule: 16 hex of the content's sha256, a dash,
@@ -251,10 +253,10 @@ func sanitizeLibName(base string) string {
 }
 
 // libHTTPClient is the one-shot downloader: bounded redirects, each hop
-// re-validated, whole-request timeout from the shared policy.
+// re-validated, whole-request timeout.
 func libHTTPClient() *http.Client {
 	return &http.Client{
-		Timeout: httppolicy.DefaultTimeout,
+		Timeout: libTimeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) > MaxLibRedirects {
 				return fmt.Errorf("more than %d redirects", MaxLibRedirects)

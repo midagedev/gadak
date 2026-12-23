@@ -2,7 +2,11 @@ package sync
 
 import (
 	"context"
+	"database/sql"
+	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/midagedev/gadak/internal/config"
 )
@@ -231,5 +235,59 @@ func TestFirstSyncDocBuildsFromRows(t *testing.T) {
 	}
 	if doc := FirstSync(ctx, db.DB, cfg); doc != nil {
 		t.Fatalf("doc for a non-first row = %+v, want nil", doc)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestProgressRowStaysLiveDuringASlowRequest: with GADAK_HTTP_TIMEOUT raised,
+// one request can outlast the liveness window. The row is aged past the window
+// while a search is in flight and must come back without any page committing.
+func TestProgressRowStaysLiveDuringASlowRequest(t *testing.T) {
+	old := syncProgressBeat
+	syncProgressBeat = 10 * time.Millisecond
+	t.Cleanup(func() { syncProgressBeat = old })
+
+	site := newSite(t, "en")
+	db := newMirror(t)
+	ctx := context.Background()
+	client := site.start()
+	next := client.HTTP.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	var held, revived bool
+	client.HTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if !held && strings.Contains(r.URL.Path, "/search") {
+			held = true
+			conn, err := sql.Open("sqlite", "file:"+db.path+"?_pragma=busy_timeout(5000)")
+			if err != nil {
+				return nil, err
+			}
+			defer conn.Close()
+			stale := time.Now().UTC().Add(-time.Hour).Format(config.ISOMilli)
+			if _, err := conn.Exec(`UPDATE sync_progress SET updated_at = ?`, stale); err != nil {
+				return nil, err
+			}
+			for deadline := time.Now().Add(3 * time.Second); !revived && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+				doc := FirstSync(ctx, db.DB, testConfig())
+				revived = doc != nil && doc.Fetched == 0
+			}
+		}
+		return next.RoundTrip(r)
+	})
+	if _, err := Run(ctx, testConfig(), db.DB, Options{Full: true, Client: client}); err != nil {
+		t.Fatal(err)
+	}
+	if !held {
+		t.Fatal("no search request seen; the test proves nothing")
+	}
+	if !revived {
+		t.Error("the first sync read as absent while its request was in flight")
+	}
+	if rows, err := db.SyncProgress(ctx); err != nil || len(rows) != 0 {
+		t.Errorf("rows after the pass = %v (err %v), want none", rows, err)
 	}
 }

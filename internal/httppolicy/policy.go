@@ -15,8 +15,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -37,8 +39,31 @@ const DefaultRetries = 5
 // MaxWait.
 const DefaultBackoff = time.Second
 
-// DefaultTimeout is the HTTP client timeout origin clients apply in New.
-const DefaultTimeout = 60 * time.Second
+// DefaultTimeout is the HTTP client timeout origin clients apply in New: 60s,
+// or GADAK_HTTP_TIMEOUT for an origin that needs longer to answer one request.
+// The variable is read on the first call, not at package init, so a process
+// that never builds an origin client does not warn about a bad value.
+var DefaultTimeout = sync.OnceValue(func() time.Duration {
+	return timeoutFromEnv(os.Getenv("GADAK_HTTP_TIMEOUT"))
+})
+
+// timeoutFromEnv reads a Go duration ("5m") or seconds ("300"); 0 means
+// no limit. Empty is unset, and a value it cannot use falls back and says so.
+func timeoutFromEnv(v string) time.Duration {
+	const fallback = 60 * time.Second
+	if v == "" {
+		return fallback
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		d, err = time.ParseDuration(v + "s")
+	}
+	if err != nil || d < 0 {
+		fmt.Fprintf(os.Stderr, "gadak: ignoring GADAK_HTTP_TIMEOUT=%q (want a duration like 5m, or seconds; 0 for no limit) — using %s\n", v, fallback)
+		return fallback
+	}
+	return d
+}
 
 // IsRetryable is the read-path retry set: throttle and transient server
 // errors. 501 and 505 are answers, not transients. Writes use
@@ -110,10 +135,11 @@ func Snippet(b []byte) string {
 // sending the body too, so a large file on a slow link ran out of it.
 const UploadTimeout = 30 * time.Minute
 
-// UploadClient is hc with room for the body; everything else is hc's own.
+// UploadClient is hc with room for the body; everything else is hc's own. It
+// only ever extends the timeout: a longer one, or none (0), is kept.
 func UploadClient(hc *http.Client) *http.Client {
 	c := *hc
-	if c.Timeout > 0 {
+	if c.Timeout > 0 && c.Timeout < UploadTimeout {
 		c.Timeout = UploadTimeout
 	}
 	return &c

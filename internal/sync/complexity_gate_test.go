@@ -53,7 +53,6 @@ type cyclomaticCap struct {
 var cyclomaticRatchet = map[string]cyclomaticCap{
 	"internal/sync/sync.go:runJiraPass":     {67, "Jira pass, same closure-web shape the Confluence pass had (GDK-1920 sibling)"},
 	"internal/sync/linear.go:runLinearPass": {42, "Linear pass, same closure-web shape (GDK-1920 sibling)"},
-	"internal/sync/run.go:runSource":        {34, "shared runSource skeleton — defer bookkeeping plus setup/pass callbacks"},
 }
 
 func TestSyncFuncCyclomaticCeiling(t *testing.T) {
