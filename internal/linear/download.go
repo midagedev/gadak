@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/midagedev/gadak/internal/httppolicy"
 )
 
 // UploadsHost is the only Linear storage hostname allowed to receive the API
@@ -30,9 +32,10 @@ func IsUploadsURL(target string) bool {
 }
 
 // downloadClient refuses a hop off uploads.linear.app so Authorization
-// cannot follow a subdomain redirect (GDK-558).
+// cannot follow a subdomain redirect (GDK-558). Timeout limits silence, not
+// the size of the file: it is only used through httppolicy.DoStream.
 var downloadClient = &http.Client{
-	Timeout: 5 * time.Minute,
+	Timeout: 2 * time.Minute,
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
 			return fmt.Errorf("linear: stopped after 10 redirects")
@@ -58,7 +61,7 @@ func Download(ctx context.Context, target, apiKey string) (io.ReadCloser, string
 	if apiKey != "" {
 		req.Header.Set("Authorization", apiKey)
 	}
-	res, err := downloadClient.Do(req)
+	res, err := httppolicy.DoStream(downloadClient, req)
 	if err != nil {
 		return nil, "", err
 	}

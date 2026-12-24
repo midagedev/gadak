@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -1031,4 +1032,30 @@ func TestBuiltInUploadHTMLAttachmentMirrorsTextHTML(t *testing.T) {
 		t.Fatalf("body = %q, want the uploaded document", got.Body.String())
 	}
 	assertArtifactHeaders(t, got)
+}
+
+// GDK-2135: the client's timeout is a limit on silence. A file that keeps
+// arriving is served whole however long it takes.
+func TestAttachmentDownloadOutlivesTheClientTimeout(t *testing.T) {
+	const limit = 400 * time.Millisecond
+	saved := proxyClient
+	proxyClient = &http.Client{Timeout: limit, CheckRedirect: saved.CheckRedirect}
+	t.Cleanup(func() { proxyClient = saved })
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1200")
+		for range 12 {
+			_, _ = w.Write(make([]byte, 100))
+			w.(http.Flusher).Flush()
+			time.Sleep(limit / 8)
+		}
+	}))
+	t.Cleanup(src.Close)
+	res, err := fetchStoredURL(context.Background(), src.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if b, err := io.ReadAll(res.Body); err != nil || len(b) != 1200 {
+		t.Fatalf("read %d of 1200 bytes, err %v", len(b), err)
+	}
 }

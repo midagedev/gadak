@@ -82,6 +82,12 @@ func failJira(w http.ResponseWriter, r *http.Request, cfg *config.Config, err er
 	var confErr *confluence.APIError
 	var pairErr *origin.PairingError
 	switch {
+	case origin.Unanswered(err):
+		// Not jira_unavailable: that sentence says to try again, and the
+		// origin may have applied this one (GDK-2134).
+		log.Printf("server: %s %s: %v", r.Method, r.URL.Path, err)
+		fail(w, http.StatusBadGateway, "write_unanswered")
+		return http.StatusBadGateway
 	case errors.As(err, &pairErr):
 		// Folded pairing sentence — do not collapse it to jira_unavailable.
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": pairErr.Error()})

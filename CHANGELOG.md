@@ -2,6 +2,22 @@
 
 <sub>English · <a href="CHANGELOG.ko.md">한국어</a></sub>
 
+## Unreleased
+
+**A slow Jira no longer means a lost sync or a doubled issue.**
+`GADAK_HTTP_TIMEOUT=10m gadak sync` gives each request longer than the default
+60 seconds, and a first sync whose one request takes minutes no longer looks
+finished in `gadak status` (#121, thanks @crabvk). When a create, a comment or
+any other write gets no answer, gadak now says the change may already be saved
+and to check first; it used to say Jira could not be reached and to try again,
+which could make the same issue twice ([GDK-2134]). A read whose answer breaks
+off halfway is asked again instead of ending the sync, and a request the server
+received but did not answer in time is sent twice, not five times ([GDK-2137]).
+The status menu on an issue opens on a server that needs more than six seconds
+to list the transitions: Retry picks up the answer that was already on its way
+([GDK-2136]). An attachment opened from Jira Cloud or Linear is no longer cut
+off after two minutes while it is still arriving ([GDK-2135]).
+
 ## v0.25.1 — 2026-12-23
 
 **Confluence Cloud syncs again.** Atlassian removed the older REST routes that
@@ -2075,3 +2091,7 @@ priority sorting keyed on `priority_rank`.
 [GDK-2130]: https://gadak.dev/backlog/#/?ks=GDK-2130
 [GDK-2131]: https://gadak.dev/backlog/#/?ks=GDK-2131
 [GDK-2132]: https://gadak.dev/backlog/#/?ks=GDK-2132
+[GDK-2134]: https://gadak.dev/backlog/#/?ks=GDK-2134
+[GDK-2135]: https://gadak.dev/backlog/#/?ks=GDK-2135
+[GDK-2136]: https://gadak.dev/backlog/#/?ks=GDK-2136
+[GDK-2137]: https://gadak.dev/backlog/#/?ks=GDK-2137

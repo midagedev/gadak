@@ -329,6 +329,10 @@ export function errorMessage(err: unknown): string {
       return t('app.errorNoCredential')
     case 'bad_response':
       return t('app.errorBadResponse')
+    case 'write_unanswered':
+      // The origin may have applied it (GDK-2134); the generic line below
+      // reads as "it failed".
+      return t('write.unanswered')
     default:
       // Same sentence as the catch-all refusal one branch up, so it is the
       // same key — a second copy would be a second thing to translate.

@@ -21,7 +21,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { en } from './i18n/en'
-import { MENU_ORIGIN_TIMEOUT_MS, MenuOriginTimeout, withMenuTimeout } from './menu-loading'
+import { LateAnswer, MENU_ORIGIN_TIMEOUT_MS, MenuOriginTimeout, withMenuTimeout } from './menu-loading'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PICKER = join(HERE, '../components/write/PriorityPicker.svelte')
@@ -132,6 +132,49 @@ describe('withMenuTimeout (GDK-1566)', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(events.calls, 'a settled race stays settled').toEqual(['rejected'])
     expect(events.error()).toBeInstanceOf(MenuOriginTimeout)
+  })
+})
+
+describe('LateAnswer (GDK-2136)', () => {
+  test('a Retry joins the request in flight, and an answer after the cap is not lost', async () => {
+    // Blocks: an origin that always needs 7 s never opening the status menu.
+    const d = deferred<string>()
+    const request = vi.fn(() => d.promise)
+    const answers = new LateAnswer<string>()
+
+    const first = eventsOf(answers.ask('A', request))
+    await vi.advanceTimersByTimeAsync(MENU_ORIGIN_TIMEOUT_MS)
+    expect(first.error()).toBeInstanceOf(MenuOriginTimeout)
+
+    const retry = eventsOf(answers.ask('A', request))
+    await vi.advanceTimersByTimeAsync(1_000)
+    d.resolve('transitions')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(retry.value()).toBe('transitions')
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  test('a late answer is handed out once, and only for what it was asked about', async () => {
+    const slow = deferred<string>()
+    const answers = new LateAnswer<string>()
+    const lose = async () => {
+      eventsOf(answers.ask('A', () => slow.promise))
+      await vi.advanceTimersByTimeAsync(MENU_ORIGIN_TIMEOUT_MS)
+      slow.resolve('late A')
+      await vi.advanceTimersByTimeAsync(1)
+    }
+    await lose()
+    expect(await answers.ask('A', async () => 'fresh A')).toBe('late A')
+    expect(await answers.ask('A', async () => 'fresh A')).toBe('fresh A')
+    await lose()
+    expect(await answers.ask('B', async () => 'fresh B')).toBe('fresh B')
+    expect(await answers.ask('A', async () => 'fresh A')).toBe('fresh A')
+  })
+
+  test('a failed request is asked again', async () => {
+    const answers = new LateAnswer<string>()
+    await expect(answers.ask('A', () => Promise.reject(new Error('refused')))).rejects.toThrow('refused')
+    expect(await answers.ask('A', async () => 'fresh A')).toBe('fresh A')
   })
 })
 

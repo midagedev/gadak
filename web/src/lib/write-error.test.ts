@@ -33,6 +33,13 @@ describe('writeErrorMessage', () => {
     expect(writeErrorMessage('jira_unavailable', FALLBACK, t)).not.toBe('jira_unavailable')
   })
 
+  test('an unanswered write never reads as "could not reach" (GDK-2134)', () => {
+    // Blocks: telling a person to repeat a create the origin may have applied.
+    const said = writeErrorMessage('write_unanswered', FALLBACK, t)
+    expect(said).not.toBe(en['write.jiraUnavailable'])
+    expect(said).toContain('may already be saved')
+  })
+
   test('mapped write.go codes resolve to catalog sentences', () => {
     const want: Record<keyof typeof WRITE_ERROR_KEYS, string> = {
       workspace_frozen: en['sync.frozen'],
@@ -40,6 +47,7 @@ describe('writeErrorMessage', () => {
       workspace_busy: en['write.workspaceBusy'],
       credential_rejected: en['write.tokenRejected'],
       jira_unavailable: en['write.jiraUnavailable'],
+      write_unanswered: en['write.unanswered'],
       write_applied_mirror_stale: en['write.mirrorStale'],
       not_found: en['write.notFound'],
       summary_required: en['write.titleRequired'],

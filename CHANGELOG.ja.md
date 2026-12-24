@@ -2,6 +2,17 @@
 
 <sub><a href="CHANGELOG.md">English</a> · <a href="CHANGELOG.ko.md">한국어</a> ·日本語.英語版を訳したもので、英語版と一緒に更新します（最終同期2026-09-09）。</sub>
 
+## Unreleased
+
+**遅いJiraでも、同期が途切れたり課題が二重に作られたりしません。**
+`GADAK_HTTP_TIMEOUT=10m gadak sync`のように、1リクエストの制限時間を既定の60秒より長くできます。
+初回同期で1つのリクエストに数分かかっても、`gadak status`で終わったように見えることはなくなりました（#121、@crabvkさんに感謝します）。
+課題の作成やコメントなどの書き込みに応答がないときは、すでに保存されている可能性があるので先に確認するよう伝えます。
+以前はJiraに到達できないので再試行するよう案内しており、同じ課題が2つできることがありました（[GDK-2134]）。
+読み取りの応答が途中で切れた場合は、同期を終わらせずにもう一度リクエストします。サーバーが受け取ったのに時間内に答えなかったリクエストは、5回ではなく2回までにしました（[GDK-2137]）。
+変更できるステータスの取得に6秒以上かかるサーバーでも、課題のステータスメニューが開きます。再試行を押すと、届きかけていた応答をそのまま使います（[GDK-2136]）。
+Jira CloudとLinearの添付ファイルは、受信中に2分たっても途切れません（[GDK-2135]）。
+
 ## v0.25.1 — 2026-12-23
 
 **Confluence Cloudの同期が再び動きます。**
@@ -2022,3 +2033,7 @@ Jiraサイトでも同じ意味になる軸をキーにします。解決の判�
 [GDK-2130]: https://gadak.dev/backlog/#/?ks=GDK-2130
 [GDK-2131]: https://gadak.dev/backlog/#/?ks=GDK-2131
 [GDK-2132]: https://gadak.dev/backlog/#/?ks=GDK-2132
+[GDK-2134]: https://gadak.dev/backlog/#/?ks=GDK-2134
+[GDK-2135]: https://gadak.dev/backlog/#/?ks=GDK-2135
+[GDK-2136]: https://gadak.dev/backlog/#/?ks=GDK-2136
+[GDK-2137]: https://gadak.dev/backlog/#/?ks=GDK-2137

@@ -5,13 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/midagedev/gadak/internal/httppolicy"
 )
 
 // testKey stands where the real API key would. It is deliberately not
@@ -904,5 +908,33 @@ func TestGraphQLRateLimitedExhaustsRetryBudget(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), testKey) {
 		t.Error("exhausted RATELIMITED error leaked the credential")
+	}
+}
+
+// The Linear half of GDK-2137 and GDK-2134: a dropped body is asked again on a
+// read, and is sent once and reported as possibly applied on a write.
+func TestDroppedBodyRetriesReadsNotWrites(t *testing.T) {
+	var calls atomic.Int32
+	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Length", "100")
+		_, _ = w.Write([]byte(`{"data":`))
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}))
+	c.Retries, c.Backoff = 3, time.Millisecond
+	var un *httppolicy.UnansweredError
+	if err := c.gql(context.Background(), "query { x }", nil, nil); err == nil || errors.As(err, &un) {
+		t.Errorf("read err = %v, want a plain transport error", err)
+	}
+	if n := calls.Swap(0); n != 3 {
+		t.Errorf("read attempts = %d, want 3", n)
+	}
+	if err := c.gqlWrite(context.Background(), "mutation { x }", nil, nil); !errors.As(err, &un) {
+		t.Errorf("write err = %v, want UnansweredError", err)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("write attempts = %d, want 1", n)
 	}
 }

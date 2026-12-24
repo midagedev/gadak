@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/midagedev/gadak/internal/httppolicy"
 )
 
 const testAuth = "Basic test-auth-value-not-a-real-token"
@@ -643,3 +645,68 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 type errReader struct{}
 
 func (errReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
+
+// GDK-2137: a failure after the headers is the same failure as one before
+// them, and an origin too slow for the limit is asked twice, not five times.
+// GDK-2134: a write is sent once either way and says it may have been applied.
+func TestDoRawUnansweredRequest(t *testing.T) {
+	partial := func(w http.ResponseWriter) {
+		w.Header().Set("Content-Length", "100")
+		_, _ = w.Write([]byte(`{"a":`))
+		w.(http.Flusher).Flush()
+	}
+	hang := func(r *http.Request) { <-r.Context().Done() }
+	for name, tc := range map[string]struct {
+		h     func(w http.ResponseWriter, r *http.Request)
+		reads int32
+	}{
+		"times out before the headers":   {func(w http.ResponseWriter, r *http.Request) { hang(r) }, httppolicy.TimeoutAttempts},
+		"times out in the body":          {func(w http.ResponseWriter, r *http.Request) { partial(w); hang(r) }, httppolicy.TimeoutAttempts},
+		"connection dropped in the body": {func(w http.ResponseWriter, r *http.Request) { partial(w); panic(http.ErrAbortHandler) }, 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int32
+			cfg, _ := testCfg(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				calls.Add(1)
+				tc.h(w, r)
+			}))
+			cfg.HTTP = &http.Client{Timeout: 150 * time.Millisecond}
+			cfg.Retries, cfg.Backoff = 4, time.Millisecond
+			var un *httppolicy.UnansweredError
+			_, _, err := do(t, cfg, http.MethodGet, "/x", nil, false, false)
+			if err == nil || errors.As(err, &un) {
+				t.Errorf("read err = %v, want a plain transport error", err)
+			}
+			if n := calls.Load(); n != tc.reads {
+				t.Errorf("read attempts = %d, want %d", n, tc.reads)
+			}
+			calls.Store(0)
+			_, _, err = do(t, cfg, http.MethodPost, "/x", []byte(`{}`), true, true)
+			if !errors.As(err, &un) {
+				t.Errorf("write err = %v, want UnansweredError", err)
+			}
+			if n := calls.Load(); n != 1 {
+				t.Errorf("write attempts = %d, want 1", n)
+			}
+		})
+	}
+}
+
+func TestDoRawReadRecoversFromADroppedBody(t *testing.T) {
+	var calls atomic.Int32
+	cfg, _ := testCfg(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.Header().Set("Content-Length", "100")
+			_, _ = w.Write([]byte("half"))
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		}
+		_, _ = w.Write([]byte("whole"))
+	}))
+	cfg.Backoff = time.Millisecond
+	_, body, err := do(t, cfg, http.MethodGet, "/x", nil, false, false)
+	if err != nil || string(body) != "whole" {
+		t.Fatalf("body %q, err %v", body, err)
+	}
+}

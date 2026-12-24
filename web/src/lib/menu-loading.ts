@@ -15,7 +15,8 @@
  * e2e imports the constant so no spec re-derives it (no magic numbers).
  *
  * The cap is a client-side Promise.race — the request itself is not aborted:
- * a late success still lands in the store for the next open.
+ * a late success is kept for the next open or Retry. The priority loaders keep
+ * it in the write store; a menu with no store entry uses LateAnswer.
  */
 
 /** How long a menu waits on one origin round-trip before falling back. */
@@ -49,4 +50,41 @@ export function withMenuTimeout<T>(call: Promise<T>): Promise<T> {
       },
     )
   })
+}
+
+/**
+ * One menu's origin question, asked under the shared cap without losing a slow
+ * answer (GDK-2136). On an origin that always needs longer than the cap, a menu
+ * that dropped the late answer and asked again on Retry could never open.
+ *
+ * `id` is what the answer is valid for. A Retry joins the request still in
+ * flight, and an answer that arrived after the cap is handed out once. The menu
+ * that already shows its failure row is not changed under the reader.
+ */
+export class LateAnswer<T> {
+  #flight: { id: string; call: Promise<T> } | null = null
+  #late: { id: string; value: T } | null = null
+
+  async ask(id: string, request: () => Promise<T>): Promise<T> {
+    const late = this.#late
+    this.#late = null
+    if (late?.id === id) return late.value
+    if (this.#flight?.id !== id) {
+      const flight = { id, call: request() }
+      this.#flight = flight
+      flight.call.then(
+        (value) => {
+          if (this.#flight !== flight) return
+          this.#flight = null
+          this.#late = { id, value }
+        },
+        () => {
+          if (this.#flight === flight) this.#flight = null
+        },
+      )
+    }
+    const value = await withMenuTimeout(this.#flight!.call)
+    this.#late = null // answered in time: the next open asks the origin again
+    return value
+  }
 }

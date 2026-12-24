@@ -28,6 +28,7 @@ import (
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/confluence"
 	"github.com/midagedev/gadak/internal/create"
+	"github.com/midagedev/gadak/internal/httppolicy"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/linear"
 	"github.com/midagedev/gadak/internal/origin"
@@ -3042,6 +3043,12 @@ func TestFailJiraMapsUnsupportedAndRefused(t *testing.T) {
 			err:        fmt.Errorf("connection refused"),
 			wantStatus: http.StatusBadGateway,
 			wantError:  "jira_unavailable",
+		},
+		{
+			name:       "a write nobody answered is not jira_unavailable",
+			err:        fmt.Errorf("POST /issue: %w", &httppolicy.UnansweredError{Err: context.DeadlineExceeded}),
+			wantStatus: http.StatusBadGateway,
+			wantError:  "write_unanswered",
 		},
 	}
 	for _, tc := range cases {

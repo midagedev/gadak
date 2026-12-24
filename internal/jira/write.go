@@ -620,7 +620,7 @@ func (c *Client) Upload(ctx context.Context, key, filename string, file io.Reade
 	// stops a cross-site form post from uploading on the user's behalf.
 	req.Header.Set("X-Atlassian-Token", "no-check")
 
-	res, err := httppolicy.UploadClient(c.HTTP).Do(req)
+	res, err := httppolicy.DoWrite(httppolicy.UploadClient(c.HTTP), req)
 	if err != nil {
 		return nil, fmt.Errorf("POST %s: %w", p, err)
 	}

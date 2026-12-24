@@ -112,6 +112,13 @@ export const write = {
     ko: 'Jira에 연결하지 못했습니다. 연결을 확인한 뒤 다시 시도하세요.',
     ja: 'Jiraに到達できませんでした。接続を確認して再試行してください。',
   },
+  // GDK-2134: the write went out and no answer came. It may be saved, so this
+  // sentence must not say "try again".
+  'write.unanswered': {
+    en: 'No answer came back, so this may already be saved. Check before you repeat it.',
+    ko: '응답을 받지 못했습니다. 이미 저장됐을 수 있으니 확인한 뒤 다시 시도하세요.',
+    ja: '応答がありませんでした。すでに保存されている可能性があるため、確認してからやり直してください。',
+  },
   'write.workspaceBusy': {
     en: 'Another process is using this workspace. Write through its serve, or close it and retry.',
     ko: '다른 프로세스가 이 워크스페이스를 사용 중입니다. 그 serve를 통해 쓰거나, 닫은 뒤 다시 시도하세요.',

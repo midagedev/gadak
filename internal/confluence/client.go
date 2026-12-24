@@ -832,7 +832,7 @@ func (c *Client) UploadAttachment(ctx context.Context, pageID, filename string, 
 	req.Header.Set("Content-Type", contentType)
 	// Atlassian's cross-site check refuses an upload without it.
 	req.Header.Set("X-Atlassian-Token", "no-check")
-	res, err := httppolicy.UploadClient(c.HTTP).Do(req)
+	res, err := httppolicy.DoWrite(httppolicy.UploadClient(c.HTTP), req)
 	if err != nil {
 		return nil, fmt.Errorf("POST %s: %w", p, err)
 	}

@@ -21,7 +21,8 @@ import (
 
 /* ── attachment bytes: local cache first, Jira only on a miss ── */
 
-// ponytail: a 2-minute ceiling on one attachment download, no resumption.
+// Timeout limits silence, not the size of the file: the client is only used
+// through origin.Stream (GDK-2135). No resumption.
 // CheckRedirect refuses hops off uploads.linear.app (GDK-558): Go's default
 // policy keeps Authorization on a subdomain redirect, which would send the
 // Linear API key to *.uploads.linear.app. Jira fetches start on the site
@@ -628,7 +629,7 @@ func (s *server) fetchAttachment(ctx context.Context, cfg *config.Config, issueK
 			req.Header.Add(k, v)
 		}
 	}
-	res, err := proxyClient.Do(req)
+	res, err := origin.Stream(proxyClient, req)
 	if err != nil {
 		return nil, err
 	}
@@ -690,7 +691,7 @@ func fetchStoredURL(ctx context.Context, target, apiKey string) (*http.Response,
 	if apiKey != "" {
 		req.Header.Set("Authorization", apiKey)
 	}
-	res, err := proxyClient.Do(req)
+	res, err := origin.Stream(proxyClient, req)
 	if err != nil {
 		return nil, err
 	}

@@ -598,6 +598,11 @@ func FoldPairedError(cfg *config.Config, err error) error {
 	if rerr != nil || rem == nil {
 		return err
 	}
+	// A write that went out unanswered is not "cannot reach the home serve":
+	// that sentence invites a second one (GDK-2134).
+	if Unanswered(err) {
+		return err
+	}
 	var p *PairingError
 	if errors.As(err, &p) {
 		return p

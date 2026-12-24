@@ -354,7 +354,8 @@ func (c *Client) gqlCall(ctx context.Context, query string, vars map[string]any,
 	}
 
 	for attempt := 0; ; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Endpoint, strings.NewReader(string(payload)))
+		actx, sent := httppolicy.TrackSent(ctx)
+		req, err := http.NewRequestWithContext(actx, http.MethodPost, c.Endpoint, strings.NewReader(string(payload)))
 		if err != nil {
 			return err
 		}
@@ -370,12 +371,15 @@ func (c *Client) gqlCall(ctx context.Context, query string, vars map[string]any,
 			// A mutating request is not retried on a transport failure
 			// either: the request may have reached Linear and only the reply
 			// was lost, so a retry could apply the write twice.
-			if !mutating && attempt < c.Retries-1 {
+			if !mutating && sent.RetryRead(err, attempt, c.Retries) {
 				if werr := httppolicy.Wait(ctx, c.Backoff, attempt, "", &c.usage); werr != nil {
 					return werr
 				}
 				c.usage.NoteRetry()
 				continue
+			}
+			if mutating {
+				err = sent.WriteErr(err)
 			}
 			return fmt.Errorf("POST /graphql: %w", err)
 		}
@@ -407,6 +411,16 @@ func (c *Client) gqlCall(ctx context.Context, query string, vars map[string]any,
 			continue
 		}
 		if readErr != nil && res.StatusCode >= 200 && res.StatusCode < 300 {
+			if !mutating && sent.RetryRead(readErr, attempt, c.Retries) {
+				if werr := httppolicy.Wait(ctx, c.Backoff, attempt, "", &c.usage); werr != nil {
+					return werr
+				}
+				c.usage.NoteRetry()
+				continue
+			}
+			if mutating {
+				readErr = sent.WriteErr(readErr)
+			}
 			return fmt.Errorf("POST /graphql: %w", readErr)
 		}
 		// GraphQL errors — including HTTP 400 + RATELIMITED after the

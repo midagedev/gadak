@@ -2,6 +2,20 @@
 
 <sub><a href="CHANGELOG.md">English</a> · 한국어. 영문판을 옮긴 것이고, 영문과 함께 갱신합니다(마지막 동기화 2026-09-09).</sub>
 
+## Unreleased
+
+**느린 Jira에서도 동기화가 끊기거나 이슈가 두 번 만들어지지 않습니다.**
+`GADAK_HTTP_TIMEOUT=10m gadak sync`처럼 요청 하나에 주는 시간을 기본 60초보다 늘릴 수
+있습니다. 첫 동기화에서 요청 하나가 몇 분씩 걸려도 `gadak status`에 끝난 것처럼 나오지
+않습니다(#121, 기여해 주신 @crabvk 님 감사합니다). 이슈 생성이나 댓글 같은 쓰기에 응답이
+없으면, 이미 저장됐을 수 있으니 먼저 확인하라고 알려 줍니다. 전에는 Jira에 연결하지
+못했으니 다시 시도하라고 해서 같은 이슈가 두 번 만들어질 수 있었습니다([GDK-2134]).
+읽는 도중에 응답이 끊기면 동기화를 끝내지 않고 다시 요청합니다. 서버가 받고도 제시간에
+답하지 못한 요청은 다섯 번이 아니라 두 번만 보냅니다([GDK-2137]). 바꿀 수 있는 상태를
+불러오는 데 6초가 넘게 걸리는 서버에서도 이슈의 상태 메뉴가 열립니다. 다시 시도를 누르면
+이미 오고 있던 응답을 받아 씁니다([GDK-2136]). Jira Cloud와 Linear의 첨부 파일은 받는
+도중에 2분이 지났다고 끊기지 않습니다([GDK-2135]).
+
 ## v0.25.1 — 2026-12-23
 
 **Confluence Cloud 동기화가 다시 됩니다.** gadak이 페이지·스페이스·댓글·첨부·버전
@@ -1960,3 +1974,7 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-2130]: https://gadak.dev/backlog/#/?ks=GDK-2130
 [GDK-2131]: https://gadak.dev/backlog/#/?ks=GDK-2131
 [GDK-2132]: https://gadak.dev/backlog/#/?ks=GDK-2132
+[GDK-2134]: https://gadak.dev/backlog/#/?ks=GDK-2134
+[GDK-2135]: https://gadak.dev/backlog/#/?ks=GDK-2135
+[GDK-2136]: https://gadak.dev/backlog/#/?ks=GDK-2136
+[GDK-2137]: https://gadak.dev/backlog/#/?ks=GDK-2137

@@ -15,6 +15,7 @@ export const WRITE_ERROR_KEYS = {
   credential_rejected: 'write.tokenRejected',
   workspace_busy: 'write.workspaceBusy',
   jira_unavailable: 'write.jiraUnavailable',
+  write_unanswered: 'write.unanswered',
   write_applied_mirror_stale: 'write.mirrorStale',
   not_found: 'write.notFound',
   summary_required: 'write.titleRequired',

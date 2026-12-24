@@ -10,7 +10,7 @@
    *    Local fail (stale map) → remote refresh.
    */
   import { t } from '../../lib/i18n'
-  import type { IssueLite, Transition } from '../../lib/types'
+  import type { IssueLite, Transition, TransitionsResponse } from '../../lib/types'
   import * as api from '../../lib/api'
   import { ApiError } from '../../lib/api'
   import { write } from '../../stores/write.svelte'
@@ -20,7 +20,7 @@
   import { effectiveCategory } from '../../lib/view-config'
   import { assignedTo } from '../../lib/person-match'
   import { ESC_TIER, isEscapeKey, onEscape, onOutsideClick } from '../../lib/dom-actions'
-  import { withMenuTimeout } from '../../lib/menu-loading'
+  import { LateAnswer } from '../../lib/menu-loading'
   import { createSkeletonGrace } from '../../lib/skeleton-grace.svelte'
   import { DETAIL_TESTID } from '../../lib/commands'
   import { asKeyTarget } from '../../lib/key-targets'
@@ -36,6 +36,9 @@
   // whole upstream timeout (measured 15 s). Transitions have no cached
   // stand-in: the local map was already empty when this GET started.
   const loadGrace = createSkeletonGrace(() => loading, () => issue.issue_key)
+  const answers = new LateAnswer<TransitionsResponse>()
+  /** Transitions are valid for one issue in one status. */
+  const askFor = () => `${issue.issue_key}\n${issue.status}`
   let remote = $state<Transition[] | null>(null) // fallback GET result
   let source = $state<'local' | 'remote'>('local')
   let loadError = $state<string | null>(null)
@@ -138,7 +141,7 @@
     source = 'remote'
     loadError = null
     try {
-      const res = await withMenuTimeout(api.getTransitions(issue.issue_key))
+      const res = await answers.ask(askFor(), () => api.getTransitions(issue.issue_key))
       remote = res.transitions
       focusFirst()
     } catch (e) {

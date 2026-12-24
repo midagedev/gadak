@@ -92,7 +92,8 @@ func DoRawWithHeaders(ctx context.Context, cfg Config, method, path string, payl
 				return 0, nil, nil, err
 			}
 		}
-		req, err := http.NewRequestWithContext(ctx, method, fullURL, bytes.NewReader(payload))
+		actx, sent := httppolicy.TrackSent(ctx)
+		req, err := http.NewRequestWithContext(actx, method, fullURL, bytes.NewReader(payload))
 		if err != nil {
 			return 0, nil, nil, err
 		}
@@ -115,12 +116,15 @@ func DoRawWithHeaders(ctx context.Context, cfg Config, method, path string, payl
 			// (GDK-1762): the paired transport's 501 is the serve's "route
 			// not implemented", and IsRetryable already said no to the
 			// status — the ladder would only delay the upgrade hint.
-			if attempt < cfg.Retries-1 && !mutating && !httppolicy.IsAnswer(err) {
+			if !mutating && sent.RetryRead(err, attempt, cfg.Retries) {
 				if werr := httppolicy.Wait(ctx, cfg.Backoff, attempt, "", cfg.Usage); werr != nil {
 					return 0, nil, nil, werr
 				}
 				cfg.Usage.NoteRetry()
 				continue
+			}
+			if mutating {
+				err = sent.WriteErr(err)
 			}
 			return 0, nil, nil, fmt.Errorf("%s %s: %w", method, path, err)
 		}
@@ -143,6 +147,18 @@ func DoRawWithHeaders(ctx context.Context, cfg Config, method, path string, payl
 			continue
 		}
 		if res.StatusCode >= 200 && res.StatusCode < 300 && readErr != nil {
+			// The same failure as one before the headers, a moment later: a
+			// read asks again, a write may already be applied.
+			if !mutating && sent.RetryRead(readErr, attempt, cfg.Retries) {
+				if werr := httppolicy.Wait(ctx, cfg.Backoff, attempt, "", cfg.Usage); werr != nil {
+					return 0, nil, nil, werr
+				}
+				cfg.Usage.NoteRetry()
+				continue
+			}
+			if mutating {
+				readErr = sent.WriteErr(readErr)
+			}
 			return 0, nil, nil, fmt.Errorf("%s %s: %w", method, path, readErr)
 		}
 		if err := refuseHTML(res, data); err != nil {

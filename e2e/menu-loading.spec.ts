@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test'
 import { test, expect } from './helpers'
 import { appConsoleErrors, attachConsoleErrors, gotoApp } from './helpers'
 import { en } from '../web/src/lib/i18n/en'
+import { DETAIL_TESTID } from '../web/src/lib/commands'
 import { MENU_ORIGIN_TIMEOUT_MS } from '../web/src/lib/menu-loading'
 
 /*
@@ -101,5 +102,32 @@ test.describe('menu origin wait is capped (GDK-1566)', () => {
     await expect(menu.getByText(en['common.loading'])).toBeVisible()
 
     expect(appConsoleErrors(errors), `console errors:\n${errors.join('\n')}`).toEqual([])
+  })
+
+  test('status menu: an origin slower than the cap still opens on Retry (GDK-2136)', async ({ page }) => {
+    // The whole wait is real: longer than the cap, so the first wait must fail,
+    // and the Retry must be answered by the request already in flight.
+    const KEY = 'NMB-110'
+    let asked = 0
+    await page.route(`**/api/v1/issues/${KEY}/transitions/`, async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      asked++
+      await new Promise((resolve) => setTimeout(resolve, MENU_ORIGIN_TIMEOUT_MS + 1_500))
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        json: { transitions: [{ id: '31', name: 'Slow Done', to_status: 'Done', to_category: 'done' }] },
+      })
+    })
+    await gotoApp(page)
+    await page.goto(`/#/?issue=${KEY}`)
+    const panel = page.getByTestId('issue-detail-panel')
+    await expect(panel).toBeVisible()
+    await panel.getByTestId(DETAIL_TESTID.status).click()
+    const retry = panel.getByTestId('menu-load-retry')
+    await expect(retry).toBeVisible({ timeout: MENU_ORIGIN_TIMEOUT_MS + 4_000 })
+    await retry.click()
+    await expect(panel.getByRole('option', { name: 'Slow Done' })).toBeVisible()
+    expect(asked, 'Retry joins the slow request instead of starting over').toBe(1)
   })
 })

@@ -135,7 +135,7 @@ Markers:
     bodies are Linear markdown.
 
 [^11]: Serve proxies `cfg.Site + /rest/api/3/attachment/content/{id}`
-    (`internal/server/attachment.go:314`), passing the browser's `Range`
+    (`internal/server/attachment.go:315`), passing the browser's `Range`
     through and relaying 206. Measured against a live Cloud site: the media
     target advertises `Accept-Ranges: bytes` and answers `bytes=100-199`
     with 206 and the right slice, on an image and on a 33 MB QuickTime
@@ -145,12 +145,12 @@ Markers:
     ([^13]).
 
 [^12]: Serve fetches `uploads.linear.app` with the workspace's Linear API key
-    (`internal/server/attachment.go:559`).
+    (`internal/server/attachment.go:560`).
 
 [^13]: The origin serves the bytes from disk with `Accept-Ranges` and an
     `ETag` (`issuetap/docs/COMPATIBILITY.md:77`) and serve streams them
     through `origin.Client`, passing `Range` on and relaying 206
-    (`internal/server/attachment.go:792`) — so seeking in a video works on
+    (`internal/server/attachment.go:793`) — so seeking in a video works on
     the path that does not go through the byte cache (GDK-1617). Until
     GDK-1613 the proxy concatenated `cfg.Site`, which a Built-in workspace
     does not have — every view answered 502 on both transports, in-process
@@ -246,9 +246,9 @@ Markers:
     three columns (`internal/sync/linear.go:409`); the state is derived from
     the dates rather than stored — `completedAt` set or `endsAt` past is
     `closed`, a window containing now is `active`, a future `startsAt` is
-    `future` (`internal/linear/client.go:608`). Cycle UUIDs become the
+    `future` (`internal/linear/client.go:622`). Cycle UUIDs become the
     mirror's INTEGER sprint space through one FNV-1a derive
-    (`internal/linear/client.go:591`), with the UUID kept in
+    (`internal/linear/client.go:605`), with the UUID kept in
     `sprints.external_id` (schemaV46) so a write can walk it back.
 
 [^34]: The origin's issue model has no sprint field — the editable set
@@ -662,7 +662,7 @@ Markers:
 
 [^132]: Same routes as Cloud; Server answers the link POST with 201 and an
     empty `text/html` body, which the page guard refused until GDK-1662
-    (`internal/atlhttp/transport.go:298`). Measured after the fix: link,
+    (`internal/atlhttp/transport.go:314`). Measured after the fix: link,
     `links` rows on both issues, unlink.
 
 [^133]: Same two-call fallback as Cloud (footnote 85) and the same warning
@@ -771,9 +771,9 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 
 [^111]: The Linear branch fetches the stored `uploads.linear.app` URL with the
     workspace's API key (`cmd/gadak/attach_get.go:154` →
-    `internal/linear/download.go:50`). A stored URL on any other host is
+    `internal/linear/download.go:53`). A stored URL on any other host is
     refused before the request leaves the process (GDK-560,
-    `internal/linear/download.go:24`).
+    `internal/linear/download.go:26`).
 
 [^112]: The in-process Built-in origin answers the same content route, so the
     verb needs no site: measured on a `gadak init --local` workspace, `attach
@@ -849,7 +849,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     one of the v1 routes Cloud keeps, through `origin.Wiki` on the
     `pages/` byte route, which reuses the issue byte handler rather than
     growing a second copy (`internal/server/server.go:356`,
-    `internal/server/attachment.go:566`). The listing was measured
+    `internal/server/attachment.go:567`). The listing was measured
     against a live Cloud site on 2026-12-23. Adding or
     deleting an attachment bumps no page version, so the hourly reconcile
     compares each search hit's `children.attachment` ids (a shape measured
