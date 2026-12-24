@@ -18,7 +18,24 @@ import (
 const TimeoutAttempts = 2
 
 // Sent tells whether an attempt reached the wire.
-type Sent struct{ v atomic.Bool }
+type Sent struct {
+	v    atomic.Bool
+	once bool
+}
+
+type timeoutOnceKey struct{}
+
+// TimeoutOnce marks requests whose caller answers a timeout itself, by asking
+// for less, so the client must not repeat the same request first (GDK-2138).
+func TimeoutOnce(ctx context.Context) context.Context {
+	return context.WithValue(ctx, timeoutOnceKey{}, true)
+}
+
+// IsTimeout reports whether err is a request that ran out of time.
+func IsTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
 
 // TrackSent returns a context for one attempt and the record it fills. The
 // mark is set when the headers are written, which is before the origin can
@@ -26,7 +43,7 @@ type Sent struct{ v atomic.Bool }
 // transport that does not support httptrace (the in-process tracker) leaves
 // it unset.
 func TrackSent(ctx context.Context) (context.Context, *Sent) {
-	s := &Sent{}
+	s := &Sent{once: ctx.Value(timeoutOnceKey{}) != nil}
 	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		WroteHeaders: func() { s.v.Store(true) },
 	}), s
@@ -47,8 +64,10 @@ func (s *Sent) RetryRead(err error, attempt, retries int) bool {
 	if IsAnswer(err) {
 		return false
 	}
-	var ne net.Error
-	if s.v.Load() && errors.As(err, &ne) && ne.Timeout() {
+	if s.v.Load() && IsTimeout(err) {
+		if s.once {
+			return false
+		}
 		retries = min(retries, TimeoutAttempts)
 	}
 	return attempt < retries-1

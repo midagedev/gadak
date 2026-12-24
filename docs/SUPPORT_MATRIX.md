@@ -268,7 +268,7 @@ Markers:
     change re-reads the sprint listing and the issues that were in it, so the
     mirror states what the origin holds rather than what gadak sent.
 
-[^35]: `GET /field` catalog (`internal/jira/client.go:449`); editable kinds
+[^35]: `GET /field` catalog (`internal/jira/client.go:465`); editable kinds
     `text`, `number`, `date`, `option`, `user`, `multi_option` /
     `version_array`, gated by the issue's editmeta and the configured field
     allowlist. Cascading selects and textarea custom fields have no editor.
@@ -302,12 +302,12 @@ Markers:
 [^43]: A parent must exist and sit exactly one hierarchy level above the child
     (`issuetap/docs/COMPATIBILITY.md:76`).
 
-[^44]: Confluence Cloud through the wiki client (`internal/origin/origin.go:512`,
+[^44]: Confluence Cloud through the wiki client (`internal/origin/origin.go:556`,
     `internal/sync/confluence.go`). A team-spaces fix landed on main after
     this table's base (17e48607).
 
 [^45]: Linear provides no wiki — the client refuses with one sentence
-    (`internal/origin/origin.go:74`).
+    (`internal/origin/origin.go:75`).
 
 [^46]: `/wiki/rest/api` spaces, CQL, pages, versions, comments
     (`issuetap/docs/COMPATIBILITY.md:79–83`).
@@ -365,7 +365,7 @@ Markers:
 
 [^58]: `fields.resolution` and `update.comment` are honored, screen-checked
     (`issuetap/docs/COMPATIBILITY.md:71`). The seeded workflow puts an optional
-    `resolution` on the done transition's screen (`internal/origin/origin.go:855`,
+    `resolution` on the done transition's screen (`internal/origin/origin.go:865`,
     GDK-1347); a workspace seeded before 0.20.1 has none, and its screen 400 is
     reworded in gadak's terms (`cmd/gadak/agent_write.go:976`).
 
@@ -460,7 +460,7 @@ Markers:
 
 [^83]: `gadak page create|edit|comment` → Confluence REST through the wiki
     client (`cmd/gadak/page.go:219`, `:458`, `:366`;
-    `internal/origin/origin.go:539`).
+    `internal/origin/origin.go:547`).
 
 [^84]: `POST /wiki/rest/api/content`, `PUT …/{id}` with a version check
     (`issuetap/docs/COMPATIBILITY.md:84`).
@@ -479,7 +479,7 @@ Markers:
     (`cmd/gadak/api.go:135`).
 
 [^89]: The `api` verb needs a Jira-family credential; a Linear-only workspace
-    is refused (`internal/origin/origin.go:154`).
+    is refused (`internal/origin/origin.go:155`).
 
 [^90]: Unknown Jira routes get the honest 501 `unsupported_endpoint`
     (`issuetap/internal/api/jira.go:92`).
@@ -566,7 +566,7 @@ Markers:
 [^117]: Server keeps REST v2 only (a v3 route answers 401, not 404) and the
     classic `POST /search` paged by `startAt`/`total`
     (`internal/jira/client.go:252`, GDK-1636); `expand` is a list there, a
-    string on Cloud (`internal/jira/client.go:273`). Users key by `name`,
+    string on Cloud (`internal/jira/client.go:278`). Users key by `name`,
     not `accountId` (GDK-1638); the credential is a PAT Bearer, because
     basic auth is off by default on 11.x (GDK-1640). Measured: 409 issues in
     one 3 s full sync, then quiet incremental ticks. Data Center states its
@@ -875,7 +875,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 
 [^150]: The seed YAML is the built-in tracker's own format — a Jira, Server,
     or Linear workspace has nothing to hand over in it, and the verb says so
-    instead of exporting an empty document (`internal/origin/origin.go:446`).
+    instead of exporting an empty document (`internal/origin/origin.go:453`).
 
 [^151]: `gadak workspace export [--out FILE]` writes the persist file's
     contents as the seed YAML `origin/issuetap.yaml` always was — the export

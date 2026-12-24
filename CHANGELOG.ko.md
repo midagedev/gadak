@@ -5,9 +5,12 @@
 ## Unreleased
 
 **느린 Jira에서도 동기화가 끊기거나 이슈가 두 번 만들어지지 않습니다.**
-`GADAK_HTTP_TIMEOUT=10m gadak sync`처럼 요청 하나에 주는 시간을 기본 60초보다 늘릴 수
-있습니다. 첫 동기화에서 요청 하나가 몇 분씩 걸려도 `gadak status`에 끝난 것처럼 나오지
-않습니다(#121, 기여해 주신 @crabvk 님 감사합니다). 이슈 생성이나 댓글 같은 쓰기에 응답이
+이슈 한 묶음이 60초 안에 오지 않으면 개수를 줄여 다시 요청하므로, 느린 사이트도
+대부분 설정 없이 동기화됩니다([GDK-2138]). 그래도 모자라면
+`GADAK_HTTP_TIMEOUT=10m gadak sync`처럼 요청 하나에 주는 시간을 늘릴 수 있습니다. 첫 동기화에서 요청 하나가 몇 분씩 걸려도 `gadak status`에 끝난 것처럼 나오지
+않습니다(#121, 기여해 주신 @crabvk 님 감사합니다).
+`gadak config set requestTimeoutSec 600`으로 저장해 두면 데스크톱 앱과 설치한 서비스에도
+적용됩니다([GDK-2139]). 이슈 생성이나 댓글 같은 쓰기에 응답이
 없으면, 이미 저장됐을 수 있으니 먼저 확인하라고 알려 줍니다. 전에는 Jira에 연결하지
 못했으니 다시 시도하라고 해서 같은 이슈가 두 번 만들어질 수 있었습니다([GDK-2134]).
 읽는 도중에 응답이 끊기면 동기화를 끝내지 않고 다시 요청합니다. 서버가 받고도 제시간에
@@ -1978,3 +1981,5 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-2135]: https://gadak.dev/backlog/#/?ks=GDK-2135
 [GDK-2136]: https://gadak.dev/backlog/#/?ks=GDK-2136
 [GDK-2137]: https://gadak.dev/backlog/#/?ks=GDK-2137
+[GDK-2138]: https://gadak.dev/backlog/#/?ks=GDK-2138
+[GDK-2139]: https://gadak.dev/backlog/#/?ks=GDK-2139

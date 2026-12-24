@@ -53,6 +53,7 @@ func TestSettingsSyncIntervalsRoundtrip(t *testing.T) {
 	// Not a Settings field: the PUT must carry it over untouched.
 	cfg.SprintIntervalSec = 120
 	cfg.QuietSpaceIntervalSec = 900
+	cfg.RequestTimeoutSec = 600
 	h := New(db, cfg)
 
 	// Valid custom intervals persist and re-read.
@@ -91,6 +92,9 @@ func TestSettingsSyncIntervalsRoundtrip(t *testing.T) {
 	}
 	if saved.SprintIntervalSec != 120 || saved.QuietSpaceIntervalSec != 900 {
 		t.Fatalf("sprintIntervalSec = %d, quietSpaceIntervalSec = %d after a Settings save, want 120 and 900 — a key the dialog does not show was dropped", saved.SprintIntervalSec, saved.QuietSpaceIntervalSec)
+	}
+	if saved.RequestTimeoutSec != 600 {
+		t.Fatalf("requestTimeoutSec = %d after a Settings save, want 600", saved.RequestTimeoutSec)
 	}
 	// Credential block must survive.
 	if saved.Token != "secret-token" || saved.Email != "hc@example.com" {

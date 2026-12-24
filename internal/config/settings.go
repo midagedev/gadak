@@ -761,6 +761,17 @@ func buildSettings() []Setting {
 				return nil
 			},
 		),
+		intSetting("requestTimeoutSec", "requestTimeoutSec",
+			"how long one request to Jira, Confluence, Linear or a paired serve may take, in seconds (0 = default 60; min 10 when set; GADAK_HTTP_TIMEOUT wins for one run)",
+			func(c *Config) int { return c.RequestTimeoutSec },
+			func(c *Config, n int) error {
+				if err := validateInterval("requestTimeoutSec", n, MinRequestTimeoutSec); err != nil {
+					return err
+				}
+				c.RequestTimeoutSec = n
+				return nil
+			},
+		),
 		intSetting("staleThresholdHours", "staleThresholdHours",
 			"hours in the current status before an unresolved issue counts as stale (0 = client default 72)",
 			func(c *Config) int { return c.StaleThresholdHours },

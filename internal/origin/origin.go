@@ -16,6 +16,7 @@ import (
 
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/confluence"
+	"github.com/midagedev/gadak/internal/httppolicy"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/linear"
 	"github.com/midagedev/gadak/internal/pairing"
@@ -181,7 +182,9 @@ func Client(cfg *config.Config) (*jira.Client, error) {
 		if cfg.Site == "" || cfg.Token == "" {
 			return nil, errNeedCredential
 		}
-		return jira.NewServer(cfg.Site, cfg.Token), nil
+		c := jira.NewServer(cfg.Site, cfg.Token)
+		c.HTTP.Timeout = httppolicy.Timeout(cfg.RequestTimeoutSec)
+		return c, nil
 	}
 	if cfg.Site == "" || cfg.Email == "" || cfg.Token == "" {
 		if cfg.HasLinearCredential() && cfg.Site == "" {
@@ -189,7 +192,9 @@ func Client(cfg *config.Config) (*jira.Client, error) {
 		}
 		return nil, errNeedCredential
 	}
-	return Connected(cfg.Site, cfg.Email, cfg.Token), nil
+	c := Connected(cfg.Site, cfg.Email, cfg.Token)
+	c.HTTP.Timeout = httppolicy.Timeout(cfg.RequestTimeoutSec)
+	return c, nil
 }
 
 // ConnectedServer builds a client for an explicit Server base URL and PAT —
@@ -298,6 +303,7 @@ func pairedJira(cfg *config.Config, rem *pairing.Remote) (*jira.Client, error) {
 		tr.actor, tr.actorName, tr.actorKind = a.Slug, a.Name, a.Kind
 	}
 	c := transportJira(tr)
+	c.HTTP.Timeout = httppolicy.Timeout(cfg.RequestTimeoutSec)
 	return c, nil
 }
 
@@ -312,6 +318,7 @@ func pairedWiki(cfg *config.Config, rem *pairing.Remote) (*confluence.Client, er
 		tr.actor, tr.actorName, tr.actorKind = a.Slug, a.Name, a.Kind
 	}
 	w := transportWiki(tr)
+	w.HTTP.Timeout = httppolicy.Timeout(cfg.RequestTimeoutSec)
 	return w, nil
 }
 
@@ -536,6 +543,7 @@ func Linear(cfg *config.Config) (*linear.Client, error) {
 		return nil, errors.New("origin: linear api key is required")
 	}
 	c := linear.New(cfg.Linear.APIKey)
+	c.HTTP.Timeout = httppolicy.Timeout(cfg.RequestTimeoutSec)
 	if LinearEndpoint != "" {
 		c.Endpoint = LinearEndpoint
 	}
@@ -572,7 +580,9 @@ func Wiki(cfg *config.Config) (*confluence.Client, error) {
 		}
 		return nil, errNeedCredential
 	}
-	return confluence.New(cfg.Site, cfg.Email, cfg.Token), nil
+	w := confluence.New(cfg.Site, cfg.Email, cfg.Token)
+	w.HTTP.Timeout = httppolicy.Timeout(cfg.RequestTimeoutSec)
+	return w, nil
 }
 
 func builtInWiki(cfg *config.Config) (*confluence.Client, error) {

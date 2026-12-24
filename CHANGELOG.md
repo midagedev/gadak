@@ -5,9 +5,12 @@
 ## Unreleased
 
 **A slow Jira no longer means a lost sync or a doubled issue.**
-`GADAK_HTTP_TIMEOUT=10m gadak sync` gives each request longer than the default
-60 seconds, and a first sync whose one request takes minutes no longer looks
-finished in `gadak status` (#121, thanks @crabvk). When a create, a comment or
+A page of issues that does not arrive within 60 seconds is asked for again with
+fewer issues in it, so most slow sites need no setting ([GDK-2138]). For the rest,
+`GADAK_HTTP_TIMEOUT=10m gadak sync` gives each request longer, and a first sync
+whose one request takes minutes no longer looks finished in `gadak status` (#121,
+thanks @crabvk). `gadak config set requestTimeoutSec 600` keeps that limit, for
+the desktop app and an installed service too ([GDK-2139]). When a create, a comment or
 any other write gets no answer, gadak now says the change may already be saved
 and to check first; it used to say Jira could not be reached and to try again,
 which could make the same issue twice ([GDK-2134]). A read whose answer breaks
@@ -2095,3 +2098,5 @@ priority sorting keyed on `priority_rank`.
 [GDK-2135]: https://gadak.dev/backlog/#/?ks=GDK-2135
 [GDK-2136]: https://gadak.dev/backlog/#/?ks=GDK-2136
 [GDK-2137]: https://gadak.dev/backlog/#/?ks=GDK-2137
+[GDK-2138]: https://gadak.dev/backlog/#/?ks=GDK-2138
+[GDK-2139]: https://gadak.dev/backlog/#/?ks=GDK-2139

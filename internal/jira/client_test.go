@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -520,5 +524,85 @@ func TestCatalogRoutesFollowTheDialect(t *testing.T) {
 	_, _ = c.CreateMeta(ctx, []string{"STD"})
 	if want := "/rest/api/3/priority /rest/api/3/resolution /rest/api/3/issue/createmeta"; strings.Join(asked, " ") != want {
 		t.Errorf("tracker was asked for %v, want %s", asked, want)
+	}
+}
+
+// A page the site cannot build in time is asked for again, smaller, from the
+// same place (GDK-2138): no issue is lost or walked twice, and the size that
+// timed out is not sent a second time.
+func TestSearchShrinksAPageThatTimesOut(t *testing.T) {
+	const total = 60
+	for name, server := range map[string]bool{"cloud": false, "server": true} {
+		t.Run(name, func(t *testing.T) {
+			var mu sync.Mutex
+			var asked []string
+			h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Max   int    `json:"maxResults"`
+					Token string `json:"nextPageToken"`
+					Start int    `json:"startAt"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				at := body.Start
+				if body.Token != "" {
+					at, _ = strconv.Atoi(body.Token)
+				}
+				mu.Lock()
+				asked = append(asked, fmt.Sprintf("%d@%d", body.Max, at))
+				mu.Unlock()
+				if body.Max > 25 {
+					<-r.Context().Done()
+					return
+				}
+				end := min(at+body.Max, total)
+				issues := []map[string]any{}
+				for i := at; i < end; i++ {
+					issues = append(issues, map[string]any{"id": strconv.Itoa(i), "key": fmt.Sprintf("A-%d", i)})
+				}
+				page := map[string]any{"issues": issues, "total": total, "startAt": at}
+				if end < total {
+					page["nextPageToken"] = strconv.Itoa(end)
+				}
+				_ = json.NewEncoder(w).Encode(page)
+			})
+			c := testClient(t, h)
+			if server {
+				c = serverTestClient(t, h)
+			}
+			c.HTTP.Timeout = 300 * time.Millisecond
+			var keys []string
+			if err := c.Search(context.Background(), "project = A", nil, false, func(page []Issue) error {
+				for _, i := range page {
+					keys = append(keys, i.Key)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if len(keys) != total || keys[0] != "A-0" || keys[total-1] != "A-59" {
+				t.Errorf("walked %d issues: %v", len(keys), keys)
+			}
+			if got := strings.Join(asked, " "); got != "100@0 25@0 25@25 25@50" {
+				t.Errorf("requests = %s", got)
+			}
+		})
+	}
+}
+
+// An origin that answers nothing is given up on after one request per size.
+func TestSearchGivesUpOnASilentOrigin(t *testing.T) {
+	var n atomic.Int32
+	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		n.Add(1)
+		<-r.Context().Done()
+	}))
+	c.HTTP.Timeout = 150 * time.Millisecond
+	err := c.Search(context.Background(), "project = A", nil, false, func([]Issue) error { return nil })
+	if !httppolicy.IsTimeout(err) {
+		t.Errorf("err = %v, want the timeout", err)
+	}
+	if got := n.Load(); got != int32(len(searchPageSizes)) {
+		t.Errorf("requests = %d, want %d", got, len(searchPageSizes))
 	}
 }

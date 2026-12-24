@@ -389,13 +389,17 @@ gadak install-service -- --addr 0.0.0.0:7777 --allow-remote   # non-loopback sti
 gadak install-service --uninstall   # ignores extras; the unit is named by profile alone
 ```
 
-**A slow Jira** can fail the first sync with `Client.Timeout`: gadak gives each
-request 60 seconds, and a page is 100 issues with their history. Give it longer
-for that run (`10m`, or seconds; `0` is no limit):
+**A slow Jira** can fail a sync with `Client.Timeout`: gadak gives each request
+60 seconds. A page of 100 issues that takes longer is asked for again as 25,
+then 5. If that is still too slow, allow more time, in seconds. The desktop app
+and an installed service use this setting too:
 
 ```bash
-GADAK_HTTP_TIMEOUT=10m gadak sync
+gadak config set requestTimeoutSec 600
 ```
+
+`GADAK_HTTP_TIMEOUT=10m gadak sync` does the same for one run (`0` is no limit)
+and wins over the setting.
 
 **Mirroring the wiki too** is one config key — the same site, email, and token
 already cover it. Add to `~/.gadak/config.json`:

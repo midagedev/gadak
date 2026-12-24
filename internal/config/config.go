@@ -205,6 +205,11 @@ type Config struct {
 	// asks every space every tick, the behaviour before the setting existed.
 	QuietSpaceIntervalSec int `json:"quietSpaceIntervalSec,omitempty"`
 
+	// RequestTimeoutSec is how long one request to the origin may take. 0
+	// means the 60 s default; GADAK_HTTP_TIMEOUT overrides it for one run
+	// (httppolicy.Timeout).
+	RequestTimeoutSec int `json:"requestTimeoutSec,omitempty"`
+
 	// Notify enables OS desktop notifications from the sync watch loop after
 	// new personal-feed events. Default true when absent; set false to opt out.
 	// Pointer so omitempty can distinguish "unset" from explicit false.
@@ -447,6 +452,8 @@ const (
 	// the Confluence spaces had not changed in a week, and every one of them
 	// was asked every minute.
 	DefaultQuietSpaceIntervalSec = 3600 // 1 hour
+	// MinRequestTimeoutSec: under this an ordinary page of issues fails.
+	MinRequestTimeoutSec = 10
 )
 
 // EffectiveQuietSpaceIntervalSec returns how long a watch loop leaves a

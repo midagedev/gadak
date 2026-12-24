@@ -490,6 +490,7 @@ is nothing to say, and a client-supplied value is ignored.
 | `reconcileIntervalSec` | int (seconds) | `0` → **3600** | Settings → Sync (presets / custom) / `gadak config` | Next watch tick; no process restart |
 | `sprintIntervalSec` | int (seconds) | `0` → **600** | `gadak config` (not on Settings UI or Settings PUT) | Next watch tick. How often a running `serve` re-reads boards and sprints when no fetched issue pointed at a sprint it did not hold; a full sync, a reconcile and a one-shot `gadak sync` always read them. At or under `syncIntervalSec` means every tick |
 | `quietSpaceIntervalSec` | int (seconds) | `0` → **3600** | `gadak config` (not on Settings UI or Settings PUT) | Next watch tick. How often a running `serve` asks the Confluence spaces whose pages and comments have not changed in seven days; those spaces are also walked by the deletion reconcile once a day instead of on every one. A one-shot `gadak sync` asks every space. At or under `syncIntervalSec` means every space on every tick |
+| `requestTimeoutSec` | int (seconds) | `0` → **60** | `gadak config` (not on Settings UI or Settings PUT) | Next sync or write. How long one request to Jira, Confluence, Linear or a paired serve may take. The environment variable `GADAK_HTTP_TIMEOUT` (`10m`, or seconds; `0` is no limit) wins over it for one run |
 | `notify` | bool | **true** when absent | `gadak config set notify` / `config.json` (not on Settings UI or Settings PUT) | Next watch-loop tick; OS desktop alerts for new personal-feed events |
 | `attachmentCacheMB` | int | `0` → package **512** | `gadak config set attachmentCacheMB` / `config.json` (not on Settings UI or Settings PUT) | Cap (MB) for the on-disk cache opened when a workspace mounts; `0` becomes the package default |
 | `confluence` | object or absent | absent = wiki mirror off. `gadak init --local` writes the block scoped to `LOC`; pairing writes it with `spaces` empty (every team space of the home origin — anything but personal). The CLI also takes `wiki` / `wiki.enabled` / `wiki.spaces` for the three paths and names the stored one on stderr — the Built-in tracker's wiki is not Confluence, and the file key is the one that does not move (GDK-1289) | Settings → Sources / `gadak config set confluence` (or `wiki`) | Next wiki pass |
@@ -601,6 +602,7 @@ PUT ignores both so it cannot wipe discovery.
 | `reconcileIntervalSec` | 300 seconds (5 minutes) |
 | `sprintIntervalSec` | 15 seconds |
 | `quietSpaceIntervalSec` | 15 seconds |
+| `requestTimeoutSec` | 10 seconds |
 
 Below the floor → `400` with a clear `error` string; the file is not written.
 `gadak config set` uses the same `ValidateIntervals` and refuses the write
@@ -663,7 +665,7 @@ list. Credentials and per-machine prefs are never included.
 | --- | --- |
 | `projects` | `site`, `email`, `token` |
 | `fields`, `bodyFields` | `account_id`, `tokenOwner`, `tokenVerifiedAt` |
-| `groupRules`, `groupQuery`, `groupLabels`, `groupColors`, `productByGroup` | `syncIntervalSec`, `reconcileIntervalSec` |
+| `groupRules`, `groupQuery`, `groupLabels`, `groupColors`, `productByGroup` | `syncIntervalSec`, `reconcileIntervalSec`, `requestTimeoutSec` |
 | `features`, `qaDashboardUrl`, `staleThresholdHours` | `notify`, `attachmentCacheMB` |
 | `members` only with `export --with-members` (emails; stderr warns) | personal machine intervals / notification prefs |
 | saved views (`name` + `config`; new ids on import) | view `id` / timestamps |

@@ -127,3 +127,17 @@ func TestWaitDoesNotUseTimeAfter(t *testing.T) {
 		t.Fatal("Wait must use time.NewTimer so a cancelled ctx Stops the timer")
 	}
 }
+
+func TestTimeoutPrefersTheVariable(t *testing.T) {
+	t.Setenv("GADAK_HTTP_TIMEOUT", "")
+	if got := Timeout(300); got != 5*time.Minute {
+		t.Errorf("Timeout(300) = %s, want the setting", got)
+	}
+	if got := Timeout(0); got != DefaultTimeout() {
+		t.Errorf("Timeout(0) = %s, want the default", got)
+	}
+	t.Setenv("GADAK_HTTP_TIMEOUT", "7")
+	if got := Timeout(300); got != DefaultTimeout() {
+		t.Errorf("Timeout(300) with the variable set = %s, want the variable's value", got)
+	}
+}

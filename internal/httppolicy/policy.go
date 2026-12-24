@@ -47,6 +47,17 @@ var DefaultTimeout = sync.OnceValue(func() time.Duration {
 	return timeoutFromEnv(os.Getenv("GADAK_HTTP_TIMEOUT"))
 })
 
+// Timeout is the request timeout for a workspace whose config asks for sec
+// seconds (0 = not set). GADAK_HTTP_TIMEOUT wins, so one run can differ from
+// the stored setting; the setting is what reaches a desktop app or a service,
+// which never see a shell's environment (GDK-2139).
+func Timeout(sec int) time.Duration {
+	if sec <= 0 || os.Getenv("GADAK_HTTP_TIMEOUT") != "" {
+		return DefaultTimeout()
+	}
+	return time.Duration(sec) * time.Second
+}
+
 // timeoutFromEnv reads a Go duration ("5m") or seconds ("300"); 0 means
 // no limit. Empty is unset, and a value it cannot use falls back and says so.
 func timeoutFromEnv(v string) time.Duration {

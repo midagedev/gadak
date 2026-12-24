@@ -267,15 +267,27 @@ func (c *Client) searchPath() string {
 	return c.apiBase + "/search/jql"
 }
 
+// searchPageSizes is the page size a walk starts with and the ones it falls
+// back to. Three requests in all, so an origin that answers nothing is given
+// up on after three timeouts.
+var searchPageSizes = []int{100, 25, 5}
+
 // Search pages a JQL query and calls fn once per page, which is what lets sync
 // commit page by page. Pagination is by nextPageToken: the legacy startAt search
 // is deprecated and drifts under concurrent writes. Server is the exception
 // (GDK-1636): it never adopted tokens, so its pages walk by startAt/total with
 // the same body.
+//
+// A page that times out is asked again from the same place with fewer issues
+// (GDK-2138), and the walk stays at that size: what made one page slow, long
+// histories or a slow site, is usually there on the next. Cloud takes a new
+// maxResults with a running token (measured 2026-12-25: 20, 5, then 25 gave
+// the same walk as one page of 100).
 func (c *Client) Search(ctx context.Context, jql string, fields []string, withChangelog bool, fn func([]Issue) error) error {
 	token := ""
+	sizes := searchPageSizes
 	for startAt := 0; ; {
-		body := map[string]any{"jql": jql, "maxResults": 100, "fields": fields}
+		body := map[string]any{"jql": jql, "maxResults": sizes[0], "fields": fields}
 		if withChangelog {
 			// v2 types SearchRequestBean.expand as a list; v3 takes the
 			// comma-separated string. Sending Cloud's shape to Server is a
@@ -292,7 +304,11 @@ func (c *Client) Search(ctx context.Context, jql string, fields []string, withCh
 			body["nextPageToken"] = token
 		}
 		var page searchPage
-		if err := c.do(ctx, http.MethodPost, c.searchPath(), body, &page); err != nil {
+		if err := c.do(httppolicy.TimeoutOnce(ctx), http.MethodPost, c.searchPath(), body, &page); err != nil {
+			if len(sizes) > 1 && httppolicy.IsTimeout(err) && ctx.Err() == nil {
+				sizes = sizes[1:]
+				continue
+			}
 			return err
 		}
 		if len(page.Issues) > 0 {
