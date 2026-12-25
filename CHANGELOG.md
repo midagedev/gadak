@@ -68,7 +68,11 @@ opens no other file; given several statements, it says so instead of running som
 them. An attached SVG or HTML file is downloaded or shown in isolation, a download
 stays in the folder you chose, and another web site cannot show gadak inside its
 own page. `gadak pairing revoke` says when a lost device can still get in, and what
-to do about it. A gadak that starts before Tailscale answers under the machine's
+to do about it. `gadak migrate` keeps a comment that only a role, a group or the service agents
+may read restricted, and holds back what the target cannot restrict: such comments
+on the way to Linear, and issues with a security level. Earlier versions moved them
+as open ones without saying so; if you migrated any, restrict them at the target.
+A gadak that starts before Tailscale answers under the machine's
 name as soon as Tailscale is up, and every workspace can be reached by that name
 ([GDK-2194], [GDK-2195]).
 
