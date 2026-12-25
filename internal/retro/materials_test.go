@@ -67,6 +67,7 @@ type matIssue struct {
 	category    string
 	created     time.Time
 	updated     time.Time
+	started     time.Time
 	changedAt   time.Time
 	resolvedAt  time.Time
 	reopenReas  string
@@ -75,6 +76,7 @@ type matIssue struct {
 	labels      string
 	body        string
 	sprintID    int64
+	firstSprint int64 // entered at creation
 	carryover   int
 	hierarchy   int
 }
@@ -94,6 +96,8 @@ type matSprintLog struct {
 	at             time.Time
 	fromID, toID   int64
 	fromName, toNa string
+	// Jira Cloud's shape: the whole membership on each side.
+	fromList, toList string
 }
 
 type matComment struct {
@@ -112,6 +116,7 @@ type matSprint struct {
 	id, board  int64
 	name       string
 	start, end time.Time
+	complete   time.Time // set: the sprint is closed
 }
 
 type matFixture struct {
@@ -164,7 +169,13 @@ func buildMirror(t *testing.T, f matFixture) *sql.DB {
 		exec(`INSERT INTO items (id, source_id, kind, external_id, key, title, body_text)
 			VALUES (?, 'jira', 'issue', ?, ?, ?, ?)`,
 			itemID(is.key), is.key, is.key, is.summary, is.body)
-		var resolved, changed any
+		var resolved, changed, started, firstSprint, firstSprintAt any
+		if !is.started.IsZero() {
+			started = ts(is.started)
+		}
+		if is.firstSprint != 0 {
+			firstSprint, firstSprintAt = is.firstSprint, ts(is.created)
+		}
 		if !is.resolvedAt.IsZero() {
 			resolved = ts(is.resolvedAt)
 		}
@@ -182,13 +193,13 @@ func buildMirror(t *testing.T, f matFixture) *sql.DB {
 		exec(`INSERT INTO issues_raw (item_id, key, project_key, issue_type, issue_type_id,
 			status_id, status_category, epic_key, created_at, updated_at, status_changed_at,
 			resolved_at, reopen_count, reopen_reason, cycle_hours, labels, sprint_id,
-			carryover_count, hierarchy_level)
-			VALUES (?,?,'T',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			carryover_count, hierarchy_level, started_at, first_sprint_id, first_sprint_at)
+			VALUES (?,?,'T',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			itemID(is.key), is.key, is.typeName, is.typeID,
 			statusIDs[is.category], is.category, is.epicKey,
 			ts(is.created), ts(is.updated), changed, resolved,
 			is.reopenCount, is.reopenReas, cycle, labels, sprint,
-			is.carryover, is.hierarchy)
+			is.carryover, is.hierarchy, started, firstSprint, firstSprintAt)
 	}
 	for i, s := range f.statuses {
 		exec(`INSERT INTO changelog (id, item_id, at, author, author_id, field, from_id, to_id, from_value, to_value)
@@ -202,6 +213,9 @@ func buildMirror(t *testing.T, f matFixture) *sql.DB {
 		}
 		if s.toID != 0 {
 			to = fmt.Sprint(s.toID)
+		}
+		if s.fromList != "" || s.toList != "" {
+			from, to = s.fromList, s.toList
 		}
 		exec(`INSERT INTO changelog (id, item_id, at, author, author_id, field, from_id, to_id, from_value, to_value)
 			VALUES (?,?,?,'Ada','ada','sprint',?,?,?,?)`,
@@ -219,8 +233,12 @@ func buildMirror(t *testing.T, f matFixture) *sql.DB {
 		if !s.end.IsZero() {
 			end = ts(s.end)
 		}
-		exec(`INSERT INTO sprints (source_id, id, board_id, name, state, start_at, end_at)
-			VALUES ('jira',?,?,?,'active',?,?)`, s.id, s.board, s.name, ts(s.start), end)
+		state, complete := "active", any(nil)
+		if !s.complete.IsZero() {
+			state, complete = "closed", ts(s.complete)
+		}
+		exec(`INSERT INTO sprints (source_id, id, board_id, name, state, start_at, end_at, complete_at)
+			VALUES ('jira',?,?,?,?,?,?,?)`, s.id, s.board, s.name, state, ts(s.start), end, complete)
 	}
 	w.Close()
 
@@ -307,13 +325,18 @@ func baseFixture() matFixture {
 // matReport computes the pinned report over the fixture's two week columns.
 func matReport(t *testing.T, f matFixture) Report {
 	t.Helper()
-	db := buildMirror(t, f)
-	rep, err := Compute(context.Background(), db, store.FeedIdentity{}, 7*24*time.Hour, matNow, Options{})
-	if err != nil {
-		t.Fatalf("Compute: %v", err)
-	}
+	rep := matCompute(t, f, Options{})
 	if len(rep.Buckets) != 2 {
 		t.Fatalf("want two buckets around the pinned clock, got %d", len(rep.Buckets))
+	}
+	return rep
+}
+
+func matCompute(t *testing.T, f matFixture, opts Options) Report {
+	t.Helper()
+	rep, err := Compute(context.Background(), buildMirror(t, f), store.FeedIdentity{}, 7*24*time.Hour, matNow, opts)
+	if err != nil {
+		t.Fatalf("Compute: %v", err)
 	}
 	return rep
 }

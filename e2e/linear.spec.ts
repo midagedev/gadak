@@ -122,6 +122,27 @@ test.describe('linear fixture — the origin the mirror says it is', () => {
     expect(errors, `console errors:\n${errors.join('\n')}`).toEqual([])
   })
 
+  test('the retro reads the dates and leaves out what needs a history', async ({ page }) => {
+    const errors = appConsoleErrors(attachConsoleErrors(page))
+    await bootLinear(page)
+    await page.goto(linearApiURL('/#/?retro=1'))
+    const view = page.getByTestId('retro-view')
+    await expect(view).toBeVisible()
+
+    // Closed, unplanned and age: no reopened count, and no "seen and moved".
+    await expect(view.getByTestId('retro-sentence-value')).toHaveCount(3)
+    await expect(view.getByTestId('retro-seen')).toHaveCount(0)
+    await expect(view.getByTestId('retro-notes')).toContainText('are not available')
+
+    await view.getByTestId('retro-table-toggle').click()
+    await view.getByTestId('retro-defs-toggle').click()
+    const defs = view.getByTestId('retro-def')
+    await expect(defs.filter({ hasText: 'finish date is in the week' })).toHaveCount(1)
+    await expect(defs.filter({ hasText: 'since the start date' })).toHaveCount(1)
+
+    expect(errors, `console errors:\n${errors.join('\n')}`).toEqual([])
+  })
+
   test('issue-link writes are refused with the Linear sentence', async ({ page }) => {
     const errors = appConsoleErrors(attachConsoleErrors(page))
     await bootLinear(page)

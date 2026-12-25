@@ -562,7 +562,8 @@ func applySpread(planned []plannedIssue, window time.Duration, now time.Time, se
 		// Remap issue-level optional timestamps. status_changed_at,
 		// resolved_at and reopened_at are re-derived from the placed changelog
 		// by store.BackfillFlow before the snapshot is published (GDK-1684,
-		// GDK-1720), so these are a floor, not the published value.
+		// GDK-1720), and assignee_changed_at by Build, so these are a floor,
+		// not the published value.
 		if v, ok := p.src.issueCols["status_changed_at"].(string); ok && v != "" {
 			p.statusChangedAt = mapOrEven(v, p, 0, 1)
 		}

@@ -25,8 +25,12 @@ const agingTop = 10
 // the sections print, so the flag adds prose without moving anything.
 func (r Report) explanations() map[string]string {
 	b := r.BucketNoun()
+	since := "last status change"
+	if r.ReopenUnavailable {
+		since = "start date"
+	}
 	return map[string]string{
-		"aging": "What: every issue in progress right now, oldest first, aged from its last status change. " +
+		"aging": "What: every issue in progress right now, oldest first, aged from its " + since + ". " +
 			"Why: one in-progress count per " + b + " hides which items have stopped moving, and the tail is where the queue actually is. " +
 			"How to read: the p85 is the line most of the queue sits under, so a row far above it is one item, not a trend.",
 		"surprises": "What: the events this " + b + " had that no plan contained — work that came back, work that churned through statuses, work that arrived or was carried in. " +
@@ -36,6 +40,20 @@ func (r Report) explanations() map[string]string {
 			"Why: closing nine issues means something different when eight are bugs than when eight are features. " +
 			"How to read: the groups sum to the closed row above, so a shift in the mix is visible even when the total does not move.",
 	}
+}
+
+const noStatusRecord = "this origin keeps no record of status changes"
+
+// Unavailable says why a cell of OpenMetrics has no answer on this origin, ""
+// when it has one: an empty key list alone would read as "nothing happened".
+func (r Report) Unavailable(metric string) string {
+	switch metric {
+	case "surprises", "seen-not-moved", "moved-not-seen":
+		if r.ReopenUnavailable {
+			return noStatusRecord
+		}
+	}
+	return ""
 }
 
 // Sections is the text under the table: the three material sections, and
@@ -67,7 +85,10 @@ func (r Report) Sections(explain bool) string {
 	}
 
 	head("surprises")
-	any := false
+	any := r.ReopenUnavailable
+	if any {
+		b.WriteString("  not available: " + noStatusRecord + "\n")
+	}
 	for _, bk := range r.Buckets {
 		if len(bk.Surprises) == 0 {
 			continue
@@ -104,7 +125,10 @@ func (r Report) Sections(explain bool) string {
 		parts := make([]string, 0, len(bk.ClosedByType))
 		for _, tc := range bk.ClosedByType {
 			name := tc.IssueType
-			if name == "" {
+			switch {
+			case name == "" && tc.IssueTypeID == "":
+				name = "no type" // Linear has none
+			case name == "":
 				name = "type " + tc.IssueTypeID
 			}
 			parts = append(parts, fmt.Sprintf("%s %d", name, tc.Count))

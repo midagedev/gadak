@@ -5,7 +5,7 @@
   import { t } from '../lib/i18n'
   import { app, openIssue, setOwner } from '../lib/store.svelte'
   import { request } from '../lib/api'
-  import { agingChart, hasMaterials, setCount, splitTemplate } from '../../../web/src/lib/retro/materials'
+  import { agingChart, currentBucketIndex, hasMaterials, setCount, splitTemplate } from '../../../web/src/lib/retro/materials'
   import {
     METRIC_SPECS,
     SUMMARY_KEYS,
@@ -82,10 +82,7 @@
   // The bucket the whole screen speaks for: the one still filling, or the
   // newest finished one — the desk's own currentIndex rule, so the sentence,
   // the numbers and the closures are one week's reading, never three.
-  const currentIndex = $derived.by(() => {
-    const p = buckets.findIndex((b) => b.partial)
-    return p >= 0 ? p : buckets.length - 1
-  })
+  const currentIndex = $derived(currentBucketIndex(buckets))
   const cur = $derived<RetroBucket | undefined>(buckets[currentIndex])
   const prev = $derived(currentIndex > 0 ? buckets[currentIndex - 1] : undefined)
   // Whether this server fills the materials at all. Absent on the release
@@ -249,7 +246,7 @@
       {:else}
         {#each closedGroups as g, gi (`${g.issue_type_id ?? gi}`)}
           <div class="section group">
-            <span class="sec-label">{g.issue_type || g.issue_type_id || ''}</span>
+            <span class="sec-label">{g.issue_type || g.issue_type_id || t('retro.closed.noType')}</span>
             <span class="n">{g.count}</span>
           </div>
           {#each g.keys as k (k)}

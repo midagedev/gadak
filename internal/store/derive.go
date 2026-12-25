@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,6 +42,9 @@ type DeriveInput struct {
 	// last_activity_at — the mirror's own notion of when the origin last
 	// touched the issue, which can outrank every changelog entry.
 	UpdatedAt string
+	// CurrentSprintID is the sprint the issue sits in now. With a history that
+	// holds no sprint row it is also the sprint the issue was created in.
+	CurrentSprintID *int64
 	// StartedAtHint / ResolvedAtHint are the flow stamps an origin with no
 	// changelog carries on the issue itself (Linear: Issue.startedAt, and
 	// completedAt — else canceledAt — as the finish), ISO-8601 UTC or empty.
@@ -81,10 +85,11 @@ type Derived struct {
 	// distinguish them (GDK-1694, and GDK-1690's rule).
 	CarryoverCount *int
 	// FirstSprintID / FirstSprintAt are the first sprint the issue entered
-	// and when. The scope-creep question — was this added after the sprint
-	// began? — is FirstSprintAt against that sprint's start_at, so the stamp
-	// is the column with leverage, not the count. The id lives in the
-	// sprints(source_id, id) space.
+	// and when: its creation, for an issue created with the sprint set. The
+	// scope-creep question — was this added after the sprint began? — is
+	// FirstSprintAt against that sprint's start_at, so the stamp is the column
+	// with leverage, not the count. The id lives in the sprints(source_id, id)
+	// space.
 	FirstSprintID *int64
 	FirstSprintAt *string
 	// BlockedHours is the time the issue has spent flagged, in hours — every
@@ -126,8 +131,7 @@ func Derive(in DeriveInput) Derived {
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].At < entries[j].At })
 
 	// Sprint membership, accumulated across the pass — see the "sprint" case.
-	var seenSprints map[int64]bool
-	sprintEntries := 0
+	var sprints sprintHistory
 
 	// The open flag interval, if one is up — see the "flagged" case.
 	var blockedStart *string
@@ -161,23 +165,14 @@ func Derive(in DeriveInput) Derived {
 			// tracker states the single sprint moved into ("12" -> "13").
 			// Counting ids that are new to this issue answers both the same
 			// way, and it also refuses to count a removal ("12, 13" -> "12")
-			// or a re-add of a sprint the issue already visited.
-			for _, id := range sprintIDs(e.ToID) {
-				if seenSprints == nil {
-					seenSprints = map[int64]bool{}
-				}
-				if seenSprints[id] {
-					continue
-				}
-				seenSprints[id] = true
-				sprintEntries++
-				if sprintEntries == 1 {
-					first := id
-					firstAt := at
-					d.FirstSprintID = &first
-					d.FirstSprintAt = &firstAt
-				}
+			// or a re-add of a sprint the issue already visited. What the
+			// oldest row leaves was entered with no row of its own: the
+			// issue was created there.
+			if !sprints.recorded {
+				sprints.enter(SprintIDs(e.FromID), in.CreatedAt)
 			}
+			sprints.recorded = true
+			sprints.enter(SprintIDs(e.ToID), at)
 		case "flagged":
 			// Jira's Flagged is a checkbox: a set names its option
 			// ("Impediment" by default) in to_value/to_id, a clear leaves both
@@ -211,12 +206,13 @@ func Derive(in DeriveInput) Derived {
 	// Carry-over is a changelog answer, so an origin that supplies none
 	// leaves it NULL rather than 0 (see the field comment).
 	if !in.NoHistory {
-		n := sprintEntries - 1
-		if n < 0 {
-			n = 0
+		if !sprints.recorded && in.CurrentSprintID != nil && *in.CurrentSprintID != 0 {
+			sprints.enter([]int64{*in.CurrentSprintID}, in.CreatedAt)
 		}
+		n := max(len(sprints.seen)-1, 0)
 		d.CarryoverCount = &n
 	}
+	d.FirstSprintID, d.FirstSprintAt = sprints.firstID, sprints.firstAt
 
 	// Blocked time is a changelog answer the same way: with a history the
 	// column is always set (0.0 = never flagged), without one it stays NULL —
@@ -391,12 +387,36 @@ func priorityRank(priority string, list []string) int {
 	return 0
 }
 
-// sprintIDs splits a changelog sprint value into ids. Jira sends the whole
+// sprintHistory accumulates the distinct sprints one issue has been in.
+type sprintHistory struct {
+	recorded bool // a sprint row was read
+	seen     map[int64]bool
+	firstID  *int64
+	firstAt  *string
+}
+
+func (h *sprintHistory) enter(ids []int64, at string) {
+	for _, id := range ids {
+		if h.seen[id] {
+			continue
+		}
+		if h.seen == nil {
+			h.seen = map[int64]bool{}
+			h.firstID = &id
+			if at != "" {
+				h.firstAt = &at
+			}
+		}
+		h.seen[id] = true
+	}
+}
+
+// SprintIDs splits a changelog sprint value into ids. Jira sends the whole
 // membership as a comma-separated list with a space ("12, 13"); the built-in
 // tracker sends one id. Neither shape is promised, so both separators are
 // accepted and every element is trimmed. A non-numeric element is dropped
 // rather than guessed at: the sprints table keys on an integer id.
-func sprintIDs(v string) []int64 {
+func SprintIDs(v string) []int64 {
 	if v == "" {
 		return nil
 	}
@@ -413,4 +433,22 @@ func sprintIDs(v string) []int64 {
 		out = append(out, id)
 	}
 	return out
+}
+
+// SprintMove is what one sprint row changed: the sprints left and the sprints
+// joined. A sprint on both sides did neither, which is how a Cloud row that
+// carries the whole membership is read.
+func SprintMove(from, to string) (left, joined []int64) {
+	was, is := SprintIDs(from), SprintIDs(to)
+	for _, id := range was {
+		if !slices.Contains(is, id) {
+			left = append(left, id)
+		}
+	}
+	for _, id := range is {
+		if !slices.Contains(was, id) {
+			joined = append(joined, id)
+		}
+	}
+	return left, joined
 }

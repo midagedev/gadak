@@ -17,6 +17,13 @@
 
 import type { RetroAgingItem, RetroBucket, RetroCyclePoint, RetroEvent } from '../types'
 
+/** The bucket the screen speaks for: the newest one still running (an overdue
+ *  sprint can run beside its successor), or the newest finished one. */
+export function currentBucketIndex(buckets: readonly { partial: boolean }[]): number {
+  const p = buckets.findLastIndex((b) => b.partial)
+  return p >= 0 ? p : buckets.length - 1
+}
+
 /** Nearest-rank percentile, the ladder the report itself uses. `p` is 0..1. */
 export function percentile(values: number[], p: number): number | null {
   const xs = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b)

@@ -244,12 +244,16 @@ func (s *Server) toolRetro(args map[string]any) ([]contentItem, error) {
 	if keys == nil {
 		keys = []string{}
 	}
-	return s.marshalResult(map[string]any{
+	out := map[string]any{
 		"metric": metric,
 		"week":   week,
 		"bucket": b.Label(),
 		"keys":   keys,
-	})
+	}
+	if why := rep.Unavailable(metric); why != "" {
+		out["not_available"] = why
+	}
+	return s.marshalResult(out)
 }
 
 // retroHeavyBucketFields are the per-bucket arrays the table answer leaves

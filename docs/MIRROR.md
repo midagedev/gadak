@@ -204,11 +204,12 @@ WHERE json_valid(i.fix_version_ids)
 ORDER BY v.release_date, i.key;
 
 -- 7. What moved this week, and who moved it
--- Same GDK-369 clock caveat on the built-in tracker; datetime('now', '-7 days')
--- then returns no rows. Do not rewrite this query.
+-- Same GDK-369 clock caveat on the built-in tracker: the window then returns no
+-- rows. Do not rewrite this query. The bound is in the stamps' own format,
+-- because they compare as strings.
 SELECT c.at, c.author, c.field, c.from_value, c.to_value, i.key
 FROM changelog c JOIN issues i ON i.item_id = c.item_id
-WHERE c.at > datetime('now', '-7 days') ORDER BY c.at DESC LIMIT 50;
+WHERE c.at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days') ORDER BY c.at DESC LIMIT 50;
 
 -- 8. Untriaged: nobody on it, no priority set
 SELECT key, created_at, summary

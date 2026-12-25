@@ -569,7 +569,8 @@ function, so the CLI and the chart cannot drift apart.
   total: `scope` is how many issues were in the sprint that day, `started` and
   `completed` are counted inside that scope, so `0 ≤ completed ≤ started ≤
   scope` holds and `scope` may dip when an issue leaves.
-- Membership comes from `field = 'sprint'` changelog rows and progress from
+- Membership comes from `field = 'sprint'` changelog rows — an issue created in
+  the sprint has none for that and counts from its creation — and progress from
   `field = 'status'` rows mapped through the status id → category catalog —
   never a display name.
 - `has_history` is `false` for an origin that keeps no changelog; then `days`

@@ -472,7 +472,9 @@ type Report struct {
 	SelfBasis string
 	// ReopenUnavailable is set when the origin supplies no changelog, so the
 	// reopen surfaces cannot be counted at all. A surface hides them or says
-	// it cannot count; it never prints 0 (GDK-1690).
+	// it cannot count; it never prints 0 (GDK-1690). The rows a start or a
+	// finish date can answer are read from those instead, and Notes and
+	// Definitions say so.
 	ReopenUnavailable bool
 	// selfActor is the resolved actor slug the report matched with; kept off
 	// the wire because it is an input, not a finding.
@@ -557,7 +559,8 @@ func Compute(ctx context.Context, db *sql.DB, me store.FeedIdentity, since time.
 	// The built-in tracker attributes a write to the actor slug, not to a
 	// credential, so an actor is an identity here even when the config carries
 	// no account (GDK-1427).
-	rep.ReopenUnavailable = !OriginSuppliesChangelog(opts.Origin)
+	history := OriginSuppliesChangelog(opts.Origin)
+	rep.ReopenUnavailable = !history
 	rep.selfActor = opts.Actor
 	rep.SelfResolved = me != store.FeedIdentity{} || opts.Actor != ""
 	// Both identifiers can be live at once — an agent reading a connected
@@ -601,13 +604,13 @@ func Compute(ctx context.Context, db *sql.DB, me store.FeedIdentity, since time.
 		return rep, err
 	}
 
-	// Items and issues: the key<->item and item<->category maps every other
+	// Items and issues: the key<->item map and the issue columns every other
 	// pass walks.
 	itemByID, keyItems, err := loadItems(ctx, db)
 	if err != nil {
 		return rep, err
 	}
-	issCategory, issChangedAt, err := loadIssues(ctx, db)
+	meta, err := loadIssueMeta(ctx, db)
 	if err != nil {
 		return rep, err
 	}
@@ -620,7 +623,7 @@ func Compute(ctx context.Context, db *sql.DB, me store.FeedIdentity, since time.
 		if sprintItems, err = loadSprintIssues(ctx, db); err != nil {
 			return rep, err
 		}
-		fillSprintMembership(rep.Buckets, itemByID, issCategory, sprintItems)
+		fillSprintMembership(rep.Buckets, itemByID, meta, sprintItems)
 	}
 
 	// Cycle columns (v43), only when the schema has them — see the schema
@@ -638,7 +641,7 @@ func Compute(ctx context.Context, db *sql.DB, me store.FeedIdentity, since time.
 	if err != nil {
 		return rep, err
 	}
-	rep.CatalogEmpty = len(cat) == 0
+	rep.CatalogEmpty = history && len(cat) == 0
 
 	// Status changelog, whole history before now: wip age and closed walk it
 	// backwards from each week end.
@@ -696,82 +699,17 @@ func Compute(ctx context.Context, db *sql.DB, me store.FeedIdentity, since time.
 
 	/* wip age p85, in progress, closed, mismatch */
 
+	states := issueStates{meta: meta, itemByID: itemByID, statusByItem: statusByItem, cat: cat, history: history}
 	for bi := range rep.Buckets {
 		b := &rep.Buckets[bi]
-		if b.Partial {
-			// The current week answers from the issues rows themselves:
-			// status_category and status_changed_at are live, no catalog
-			// needed. Closed still needs the changelog below.
-			count := 0
-			var ages []float64
-			for item := range issCategory {
-				if issCategory[item] != store.CategoryInProgress {
-					continue
-				}
-				count++
-				b.InProgressKeys = append(b.InProgressKeys, itemByID[item].key)
-				if t, ok := parseTime(issChangedAt[item]); ok && !t.After(now) {
-					ages = append(ages, now.Sub(t).Hours()/24)
-				}
-			}
-			n := count
-			b.InProg = &n
-			if p, ok := P85(ages); ok {
-				b.WipP85 = &p
-			}
-			if m, ok := Max(ages); ok {
-				b.WipMax = &m
-			}
-		} else if !rep.CatalogEmpty {
-			// A finished week answers from the changelog: the last status row
-			// at or before week end, mapped through status_catalog.
-			var ages []float64
-			for item, rows := range statusByItem {
-				it, ok := itemByID[item]
-				if !ok {
-					continue
-				}
-				if lastStatusCategory(rows, cat, it.sourceID, b.To) != store.CategoryInProgress {
-					continue
-				}
-				if at, ok := lastStatusAt(rows, b.To); ok {
-					ages = append(ages, b.To.Sub(at).Hours()/24)
-					b.InProgressKeys = append(b.InProgressKeys, it.key)
-				}
-			}
-			n := len(ages)
-			b.InProg = &n
-			if p, ok := P85(ages); ok {
-				b.WipP85 = &p
-			}
-			if m, ok := Max(ages); ok {
-				b.WipMax = &m
-			}
+		// The current week answers from the issue rows, which need no
+		// catalog; a finished one and every closed row read the changelog
+		// through it.
+		if b.Partial || !rep.CatalogEmpty {
+			states.fillInProgress(b)
 		}
-
 		if !rep.CatalogEmpty {
-			closed := map[string]bool{}
-			for item, rows := range statusByItem {
-				it, ok := itemByID[item]
-				if !ok {
-					continue
-				}
-				for _, r := range rows {
-					if r.at.Before(b.From) || !r.at.Before(b.To) {
-						continue
-					}
-					if cat[it.sourceID+"\x00"+r.toID] == store.CategoryDone &&
-						cat[it.sourceID+"\x00"+r.fromID] != store.CategoryDone {
-						closed[item] = true
-					}
-				}
-			}
-			n := len(closed)
-			b.Closed = &n
-			for item := range closed {
-				b.ClosedKeys = append(b.ClosedKeys, itemByID[item].key)
-				b.closedItems = append(b.closedItems, item)
-			}
+			states.fillClosed(b)
 		}
 
 		// Cycle rows: the closures of the week that are done now and were
@@ -805,14 +743,14 @@ func Compute(ctx context.Context, db *sql.DB, me store.FeedIdentity, since time.
 			if c.at.Before(b.From) || !c.at.Before(b.To) {
 				continue
 			}
-			if issCategory[c.item] == "" || issCategory[c.item] == store.CategoryDone {
+			if cat := meta[c.item].category; cat == "" || cat == store.CategoryDone {
 				continue // not an issue, or done now
 			}
 			// Recency: a done-word claim that predates the issue's last
 			// status change was answered by that change — only a claim newer
 			// than the change is a live mismatch. Comments without a stamp
 			// never reach this loop (dropped at load), so commentOK is true.
-			if !ClaimStands(c.at, true, issChangedAt[c.item]) {
+			if !ClaimStands(c.at, true, meta[c.item].changedAt) {
 				continue
 			}
 			if word, ok := doneWordIn(c.body); ok {
@@ -824,8 +762,6 @@ func Compute(ctx context.Context, db *sql.DB, me store.FeedIdentity, since time.
 				})
 			}
 		}
-		sort.Strings(b.ClosedKeys)
-		sort.Strings(b.InProgressKeys)
 		sort.Strings(b.MismatchKeys)
 		sort.Strings(b.CycleKeys)
 	}
@@ -833,14 +769,12 @@ func Compute(ctx context.Context, db *sql.DB, me store.FeedIdentity, since time.
 	// The materials: the second half of the document, computed from the
 	// samples above rather than from a second pass at the same questions.
 	if err := computeMaterials(ctx, db, &rep, materialsInput{
-		itemByID:     itemByID,
-		issCycle:     issCycle,
-		cat:          cat,
-		statusByItem: statusByItem,
-		comments:     comments,
-		writes:       writes,
-		visits:       visits,
-		now:          now,
+		issueStates: states,
+		issCycle:    issCycle,
+		comments:    comments,
+		writes:      writes,
+		visits:      visits,
+		now:         now,
 	}); err != nil {
 		return rep, err
 	}
@@ -945,27 +879,6 @@ func loadItems(ctx context.Context, db *sql.DB) (map[string]item, map[string][]s
 		keyItems[it.key] = append(keyItems[it.key], it.id)
 	}
 	return itemByID, keyItems, rows.Err()
-}
-
-// loadIssues reads the live per-issue status columns: category now, and
-// the stamp of the last status change (mismatch recency).
-func loadIssues(ctx context.Context, db *sql.DB) (map[string]string, map[string]string, error) {
-	rows, err := db.QueryContext(ctx, `SELECT item_id, COALESCE(status_category,''), COALESCE(status_changed_at,'') FROM issues`)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	issCategory := map[string]string{}
-	issChangedAt := map[string]string{}
-	for rows.Next() {
-		var id, cat, changed string
-		if err := rows.Scan(&id, &cat, &changed); err != nil {
-			return nil, nil, err
-		}
-		issCategory[id] = cat
-		issChangedAt[id] = changed
-	}
-	return issCategory, issChangedAt, rows.Err()
 }
 
 // cycleRow is the cycle columns (v43). resolved_at and cycle_hours are
@@ -1630,11 +1543,26 @@ func (r Report) Definitions() [][2]string {
 	} else if r.SelfBasis != "" {
 		defs = append(defs, [2]string{"self", r.SelfBasis})
 	}
+	if r.BySprint {
+		defs = append(defs, [2]string{"sprint end", "the later of the planned end and the real completion; a sprint that has not been completed is running, past its planned end too, and is measured now"})
+	}
+	// What the state rows count, and the words that differ on an origin that
+	// keeps dates instead of a changelog.
+	age := "last status change (its creation when it never changed)"
+	inProgress := fmt.Sprintf("issues in progress at %s end", b)
+	closed := fmt.Sprintf("issues that entered a done status during the %s (status ids resolved through status_catalog)", b)
+	cycles := "that are done now and were never reopened (reopen_count = 0)"
+	if r.ReopenUnavailable {
+		age = "start date"
+		inProgress = fmt.Sprintf("issues in progress now, and at the end of an earlier %s those whose start date had come and whose finish date had not; one that was moved back since is not counted there", b)
+		closed = fmt.Sprintf("issues done now whose finish date is in the %s", b)
+		cycles = "that are done now (whether one was reopened is not known)"
+	}
 	defs = append(defs,
-		[2]string{"wip age p85", fmt.Sprintf("nearest-rank 85th percentile of the days an issue had been in progress at %s end", b)},
-		[2]string{"wip age max", fmt.Sprintf("the oldest in-progress issue at %s end, in days", b)},
-		[2]string{"in progress", fmt.Sprintf("issues in progress at %s end", b)},
-		[2]string{"closed", fmt.Sprintf("issues that entered a done status during the %s (status ids resolved through status_catalog)", b)},
+		[2]string{"wip age p85", fmt.Sprintf("nearest-rank 85th percentile, over the issues in progress at %s end, of the days since each one's %s", b, age)},
+		[2]string{"wip age max", fmt.Sprintf("the most days since the %s of any issue in progress at %s end", age, b)},
+		[2]string{"in progress", inProgress},
+		[2]string{"closed", closed},
 	)
 	// The membership pair sits between closed and the cycle rows it stands
 	// beside in the table, and only the sprint cut defines it.
@@ -1642,8 +1570,8 @@ func (r Report) Definitions() [][2]string {
 		defs = append(defs, sprintMembershipDefinitions()...)
 	}
 	defs = append(defs,
-		[2]string{"cycle p50", fmt.Sprintf("median of cycle_hours — first entry into progress to the latest done entry — in days, over issues resolved during the %s that are done now and were never reopened (reopen_count = 0)", b)},
-		[2]string{"cycle p85", fmt.Sprintf("nearest-rank 85th percentile of cycle_hours — first entry into progress to the latest done entry — in days, over issues resolved during the %s that are done now and were never reopened (reopen_count = 0)", b)},
+		[2]string{"cycle p50", fmt.Sprintf("median of cycle_hours — first entry into progress to the latest done entry — in days, over issues resolved during the %s %s", b, cycles)},
+		[2]string{"cycle p85", fmt.Sprintf("nearest-rank 85th percentile of cycle_hours — first entry into progress to the latest done entry — in days, over issues resolved during the %s %s", b, cycles)},
 		[2]string{"mismatch", "comments claiming the work is finished on issues not done now (heuristic: a done-word standing on its own, negations and quoted text excluded; only comments newer than the issue's last status change count)"},
 		[2]string{"change", fmt.Sprintf("percentage for resume, wip age and cycle rows, signed count for the rest; n/a when the previous %s has no value", b)},
 	)
@@ -1669,6 +1597,7 @@ func (r Report) Notes() [][2]string {
 	}
 	if r.ReopenUnavailable {
 		out = append(out, [2]string{"reopened", "cannot be counted — this origin supplies no changelog, so reopen_count is unknown rather than zero; the reopen rows are left out instead of shown as 0"})
+		out = append(out, [2]string{"history", "this origin keeps dates, not a record of status changes: closed, in progress and wip age are read from the start and finish dates; surprises, seen_not_moved, moved_not_seen and sprint moves are not available; resume (median) counts comments only; a mismatch may have been answered by a later status change"})
 	}
 	if r.VisitsEmpty {
 		out = append(out, [2]string{"visits", "no issue reads recorded in this window — seen_not_moved and moved_not_seen are empty everywhere, because without a record of what was opened neither question has an answer"})
@@ -2126,13 +2055,13 @@ func (e *ErrAmbiguousBoard) Error() string {
 
 // SprintBuckets lays one bucket per sprint of one board, oldest first.
 //
-// A sprint's window is its own start_at..end_at, which is what makes the
-// column mean "that sprint" rather than "the fortnight around it". The one
-// sprint that is still running is the partial bucket: its end is in the
-// future, and every metric here is measured at the bucket's end, so reading
-// it to end_at would report a week that has not happened. Sprints with no
-// start are skipped — a future sprint nobody has scheduled has no window —
-// and so is anything starting after now.
+// A sprint's window is its own start to its own end, which is what makes the
+// column mean "that sprint" rather than "the fortnight around it". It ends at
+// the later of the planned end and the real completion, as in SprintBurnup. A
+// sprint still running, overdue or not, is a partial bucket measured at now:
+// reading it to end_at would report a week that has not happened, or drop the
+// one that did. Sprints with no start, or that nobody has started, have no
+// window and are skipped.
 func SprintBuckets(ctx context.Context, db *sql.DB, now time.Time, boardID int64) ([]Bucket, error) {
 	if boardID == 0 {
 		var boards []BoardRef
@@ -2167,7 +2096,7 @@ func SprintBuckets(ctx context.Context, db *sql.DB, now time.Time, boardID int64
 	}
 
 	rows, err := db.QueryContext(ctx, `
-		SELECT id, COALESCE(name,''), start_at, COALESCE(end_at,'')
+		SELECT id, COALESCE(name,''), COALESCE(state,''), start_at, COALESCE(end_at,''), COALESCE(complete_at,'')
 		FROM sprints
 		WHERE board_id = ? AND start_at IS NOT NULL AND start_at != ''
 		ORDER BY start_at, id`, boardID)
@@ -2177,20 +2106,24 @@ func SprintBuckets(ctx context.Context, db *sql.DB, now time.Time, boardID int64
 	var out []Bucket
 	for rows.Next() {
 		var id int64
-		var name, startAt, endAt string
-		if err := rows.Scan(&id, &name, &startAt, &endAt); err != nil {
+		var name, state, startAt, endAt, completeAt string
+		if err := rows.Scan(&id, &name, &state, &startAt, &endAt, &completeAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		start, ok := parseTime(startAt)
-		if !ok || !start.Before(now) {
+		if !ok || !start.Before(now) || state == "future" {
 			continue
 		}
-		end, ok := parseTime(endAt)
-		if !ok {
-			end = now
+		end, _ := parseTime(endAt)
+		if done, ok := parseTime(completeAt); ok && done.After(end) {
+			end = done
 		}
-		out = append(out, Bucket{From: start, To: end, Name: name, SprintID: id})
+		b := Bucket{From: start, To: end, Name: name, SprintID: id, Partial: state != "closed" && (state == "active" || end.After(now))}
+		if b.Partial || end.IsZero() || end.After(now) {
+			b.To = now
+		}
+		out = append(out, b)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -2198,12 +2131,6 @@ func SprintBuckets(ctx context.Context, db *sql.DB, now time.Time, boardID int64
 	}
 	if len(out) == 0 {
 		return nil, ErrNoSprints
-	}
-	// The running sprint ends in the future; measure it at now and say so.
-	last := &out[len(out)-1]
-	if last.To.After(now) {
-		last.To = now
-		last.Partial = true
 	}
 	return out, nil
 }

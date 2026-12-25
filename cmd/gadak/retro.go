@@ -211,6 +211,10 @@ func cmdRetro(args []string) error {
 	}
 	b := rep.Buckets[len(rep.Buckets)-1-*weekFlag]
 	keys := retroBucketKeys(b, *openFlag)
+	if why := rep.Unavailable(*openFlag); why != "" {
+		fmt.Fprintf(os.Stderr, "retro: %s is not available: %s\n", *openFlag, why)
+		return nil
+	}
 	if len(keys) == 0 {
 		fmt.Fprintf(os.Stderr, "retro: %s in week %s has no issues\n", *openFlag, b.Label())
 		return nil

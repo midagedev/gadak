@@ -374,6 +374,7 @@ func upsertRecord(tx *sql.Tx, b Batch, r IssueRecord) (upsertResult, error) {
 		Comments:        r.Comments,
 		Links:           r.Links,
 		UpdatedAt:       it.UpdatedAt,
+		CurrentSprintID: r.Issue.SprintID,
 		StartedAtHint:   r.StartedAtHint,
 		ResolvedAtHint:  r.ResolvedAtHint,
 	})

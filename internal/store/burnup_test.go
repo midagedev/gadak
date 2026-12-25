@@ -252,10 +252,85 @@ func TestSprintBurnupMembershipIsByElementNotSubstring(t *testing.T) {
 	}
 	want := []BurnupDay{{"2026-03-02", 0, 0, 0}}
 	for day := 3; day <= 13; day++ {
-		want = append(want, BurnupDay{fmt.Sprintf("2026-03-%02d", day), 1, 0, 0})
+		// Done with no status row is done since its creation (GDK-2184): the
+		// state of an issue that has left counts like that of one still there.
+		want = append(want, BurnupDay{fmt.Sprintf("2026-03-%02d", day), 1, 1, 1})
 	}
 	if len(doc.Days) != len(want) {
 		t.Fatalf("days = %d, want %d: %+v", len(doc.Days), len(want), doc.Days)
+	}
+	for i, d := range doc.Days {
+		if d != want[i] {
+			t.Errorf("day %d = %+v, want %+v", i, d, want[i])
+		}
+	}
+}
+
+// TestSprintBurnupCountsIssuesBornInTheSprint — an issue created with its
+// sprint already set writes no arrival row (GDK-2184). What proves it was
+// there is the from side of the first row that names the sprint, or, with no
+// such row, the sprint it still sits in; and it was there from the day it was
+// created, not from the sprint's first day.
+func TestSprintBurnupCountsIssuesBornInTheSprint(t *testing.T) {
+	db := openTemp(t)
+	ctx := context.Background()
+	if err := db.UpsertSource(ctx, Source{ID: "jira", Kind: "jira", BaseURL: "https://example.invalid"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ReplaceAgile(ctx, "jira", nil, []SprintRow{
+		{ID: 12, Name: "S12", State: "closed", StartAt: burnupStamp("01", "00:00:00"),
+			EndAt: burnupStamp("05", "00:00:00"), CompleteAt: burnupStamp("05", "12:00:00")},
+		{ID: 13, Name: "S13", State: "active", StartAt: burnupStamp("06", "00:00:00")}}); err != nil {
+		t.Fatal(err)
+	}
+	seed := func(n, created, category string, sprint int64, entries ...ChangeEntry) {
+		t.Helper()
+		ids := map[string]string{"new": "1", "inprogress": "3", "done": "5"}
+		rec := IssueRecord{
+			Item: Item{ID: "jira:" + n, SourceID: "jira", Kind: "issue", ExternalID: n, Key: "NMB-" + n,
+				Title: "born " + n, CreatedAt: created, UpdatedAt: burnupStamp("10", "09:00:00")},
+			Issue: Issue{ProjectKey: "NMB", IssueType: "Task", IssueTypeID: "10001",
+				Status: category, StatusID: ids[category], StatusCategory: category},
+			Changelog: entries,
+		}
+		if sprint != 0 {
+			rec.Issue.SprintID = &sprint
+		}
+		if _, err := db.UpsertIssues(ctx, Batch{Categories: fixtureCategories, Records: []IssueRecord{rec}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := "2026-02-20T09:00:00Z"
+	move := func(id, at, from, to string) ChangeEntry {
+		return ChangeEntry{ID: id, At: at, Field: "sprint", FromID: from, ToID: to}
+	}
+	carry := burnupStamp("05", "12:00:00")
+	seed("1", before, "new", 13, move("m1", carry, "12", "12, 13"))                   // carried
+	seed("2", before, "done", 0, move("m2", burnupStamp("03", "12:00:00"), "12", "")) // taken out, born done
+	seed("3", before, "new", 13, move("m3b", carry, "12", "12, 13"),                  // planned in, newest row first
+		move("m3a", "2026-02-25T12:00:00Z", "", "12"))
+	seed("4", before, "new", 12)                                                           // still there, no row
+	seed("5", burnupStamp("02", "09:00:00"), "new", 13, move("m5", carry, "12", "12, 13")) // created on day two
+	// Created on day four, already in progress, and finished the next day.
+	seed("6", burnupStamp("04", "09:00:00"), "done", 12,
+		ChangeEntry{ID: "h6", At: burnupStamp("05", "09:00:00"), Field: "status", FromID: "3", ToID: "5"})
+	// In, out and in again, stored newest first.
+	seed("7", before, "new", 12, move("m7c", burnupStamp("04", "09:00:00"), "", "12"),
+		move("m7b", burnupStamp("02", "09:00:00"), "12", ""))
+
+	doc, err := db.SprintBurnup(ctx, 12, burnupNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []BurnupDay{
+		{"2026-03-01", 5, 1, 1}, // 1 2 3 4 7
+		{"2026-03-02", 5, 1, 1}, // 1 2 3 4 5
+		{"2026-03-03", 4, 0, 0}, // 1 3 4 5
+		{"2026-03-04", 6, 1, 0}, // 1 3 4 5 6 7
+		{"2026-03-05", 6, 1, 1},
+	}
+	if len(doc.Days) != len(want) {
+		t.Fatalf("days = %+v, want %d of them", doc.Days, len(want))
 	}
 	for i, d := range doc.Days {
 		if d != want[i] {

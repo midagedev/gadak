@@ -474,6 +474,28 @@ func TestCredentialInPageRejected(t *testing.T) {
 	}
 }
 
+// The spread re-times the changelog, so a stamp carried from the source points
+// at a moment nobody was assigned (GDK-2188).
+func TestAssigneeChangedAtFollowsTheChangelog(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "snap.db")
+	if _, err := Build(Options{From: seedSource(t, seedOpts{spreadish: true}), Out: out, Scale: 3, Spread: 90 * 24 * time.Hour,
+		Seed: 1, Now: time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)}); err != nil {
+		t.Fatal(err)
+	}
+	db := openRO(t, out)
+	defer db.Close()
+	var assigned, drifted int
+	if err := db.QueryRow(`
+		SELECT COUNT(*), COALESCE(SUM(i.assignee_changed_at IS NOT c.at), 0)
+		FROM issues i JOIN (SELECT item_id, MAX(at) AS at FROM changelog WHERE field = 'assignee' GROUP BY item_id) c
+		  ON c.item_id = i.item_id`).Scan(&assigned, &drifted); err != nil {
+		t.Fatal(err)
+	}
+	if assigned == 0 || drifted != 0 {
+		t.Errorf("%d of %d issues carry an assignee_changed_at that is not their last assignment", drifted, assigned)
+	}
+}
+
 func TestSpreadInvariants(t *testing.T) {
 	src := seedSource(t, seedOpts{spreadish: true})
 	out := filepath.Join(t.TempDir(), "snap.db")

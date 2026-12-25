@@ -42,7 +42,7 @@
 
   function groupLabel(g: RetroClosedGroup): string {
     if (g.epic_key !== undefined) return g.title || g.epic_key || t('retro.closed.noEpic')
-    return g.issue_type || g.issue_type_id || ''
+    return g.issue_type || g.issue_type_id || t('retro.closed.noType')
   }
   /** The whole label, for the tooltip: the title the row truncates, and the
    *  epic key it belongs to when the two are different things. */

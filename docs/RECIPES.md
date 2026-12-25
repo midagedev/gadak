@@ -353,14 +353,16 @@ off). The line is a literal gadak wrote, not a display name a tenant
 localizes or renames, so filtering on `body_text` is not the display-name
 trap — never extend these fences to `status`/`priority` names, which are.
 Agent-authored comments in the last 7 days, grouped by the actor the
-trailer names:
+trailer names. The bound is written in the mirror's own stamp format: stamps
+compare as strings, and `datetime('now', '-7 days')` has a space where they
+have a `T`, so it lets in the whole of the first day:
 
 ```sql
 select substr(body_text, instr(body_text, '— via gadak · ') + 14) as actor,
        count(*) as comments
 from comments
 where body_text like '%— via gadak · %'
-  and created_at >= datetime('now', '-7 days')
+  and created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')
 group by actor
 order by comments desc
 ```
@@ -428,7 +430,7 @@ derives:
 ```sql
 with ages as (
   select key, summary, assignee,
-         julianday('now') - julianday(status_changed_at) as days,
+         julianday('now') - julianday(coalesce(status_changed_at, started_at, updated_at)) as days,
          julianday('now') - julianday(started_at) as underway_days
   from issues_full
   where status_category = 'inprogress'
@@ -446,8 +448,8 @@ from ranked
 order by days desc
 ```
 
-A row with an empty `underway_days` never logged a transition into progress —
-created straight into the state, its history starts at `created_at`.
+An issue created straight in progress has no status change to age from; its
+`started_at` is its creation, and both columns count from there.
 
 144 rows on the demo snapshot (all 144 with a `started_at`, underway
 anywhere from 3 to ~90 days), p85 ≈ 78 days as of its regeneration — it
@@ -610,6 +612,11 @@ where c.field = 'status'
   and prev.status_id is null
 ```
 
+Linear keeps no changelog, so on a Linear workspace this answers 0 and `gadak
+retro` counts by the finish date instead: issues with `status_category =
+'done'` and `resolved_at` inside the same two bounds. `in progress` and the wip
+age rows read the start date there, and the notes under the table say so.
+
 `in sprint · done` / `in sprint · in progress` — the sprint cut's membership
 rows. Every other row of that table answers an interval, so a
 column headed "Sprint 42" used to print the whole tracker's numbers under
@@ -625,8 +632,9 @@ where i.sprint_id = (select id from sprints where name = 'Sprint 42')
   and i.status_category = 'done'
 ```
 
-`wip age p85` — the 85th percentile of how long the issues now in progress
-have been in progress (the current-week column; a finished week needs the
+`wip age p85` — the 85th percentile of the days since the last status change of
+the issues now in progress; one that never changed counts from `started_at`,
+which is its creation (the current-week column; a finished week needs the
 changelog walk retro does — the last status row at or before week end,
 mapped through `status_catalog`). Nearest-rank with integer arithmetic,
 the same `(85n+99)/100` retro uses — float percentiles land a hair high on
@@ -634,7 +642,7 @@ round counts:
 
 ```sql
 with ages as (
-  select julianday('now') - julianday(status_changed_at) as days
+  select julianday('now') - julianday(coalesce(status_changed_at, started_at, updated_at)) as days
   from issues_full
   where status_category = 'inprogress'
 )
@@ -694,15 +702,15 @@ never a fact — read the issues behind it, do not report the count.
 three are the ones a hand query answers without a changelog walk.
 
 `aging` — everything in progress right now, oldest first, with the same
-fallback the report uses when the mirror never recorded a status change:
+fallbacks the report uses when the mirror never recorded a status change:
 
 ```sql
 select key, summary, issue_type_id,
        round(julianday('now')
-             - julianday(coalesce(nullif(status_changed_at, ''), updated_at)), 1) as days
+             - julianday(coalesce(status_changed_at, started_at, updated_at)), 1) as days
 from issues_full
 where status_category = 'inprogress'
-  and coalesce(nullif(status_changed_at, ''), updated_at) is not null
+  and coalesce(status_changed_at, started_at, updated_at) is not null
 order by days desc
 ```
 
@@ -810,13 +818,14 @@ group by c.value order by open_issues desc
 ```
 
 **Overdue and not done.** `duedate` is the origin's date-only string, so
-the string comparison against `date('now')` is exact — no `julianday`
-needed:
+the string comparison against today's date is exact — no `julianday`
+needed. `'localtime'` matters: `date('now')` alone is the UTC day, which in
+UTC+9 is still yesterday until nine in the morning:
 
 ```sql
 select key, summary, duedate
 from issues_full
-where duedate is not null and duedate < date('now')
+where duedate is not null and duedate < date('now', 'localtime')
   and status_category != 'done'
 order by duedate
 ```
@@ -843,7 +852,7 @@ from issues_full i, json_each(i.fix_version_ids) j
 join versions v on v.id = j.value
 where json_valid(i.fix_version_ids)
   and v.released = 1
-  and v.release_date >= date('now', '-7 day')
+  and v.release_date >= date('now', 'localtime', '-7 day')
 order by v.release_date desc, i.key
 ```
 

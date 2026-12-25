@@ -139,6 +139,10 @@ parts the table has no room for: the ordered event list per bucket, closures
 by epic, the unplanned subset, one row per cycle sample, and the issues you
 opened that nothing touched beside the ones that moved while you never looked.
 
+On a Linear workspace there is no change history: closed, in progress and wip
+age are read from the start and finish dates, and surprises, seen-not-moved and
+moved-not-seen are reported as not available. Do not report them as zero.
+
 A host without a shell reaches the same document as the `gadak_retro` MCP tool,
 with the flags as its arguments.
 Issues labelled `retro-action` come back under `actions`, and one whose
@@ -393,7 +397,7 @@ WHERE items_fts MATCH 'webhook AND retry' LIMIT 20;
 -- this window can be empty. Do not rewrite the predicate.
 SELECT c.at, c.author, c.field, c.from_value, c.to_value, i.key
 FROM changelog c JOIN issues i ON i.item_id = c.item_id
-WHERE c.at > datetime('now', '-7 days') ORDER BY c.at DESC LIMIT 50;
+WHERE c.at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days') ORDER BY c.at DESC LIMIT 50;
 
 -- Untriaged: nobody on it, no priority set
 SELECT key, created_at, summary FROM issues_full

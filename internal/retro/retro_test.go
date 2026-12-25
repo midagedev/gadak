@@ -955,13 +955,13 @@ func TestFormatDaysKeepsSubDayValues(t *testing.T) {
 func TestSprintBuckets(t *testing.T) {
 	now := time.Date(2026, 9, 9, 12, 0, 0, 0, time.UTC)
 	db := sprintFixture(t, []sprintFix{
-		{id: 41, board: 1, name: "Sprint 41", start: "2026-08-12T00:00:00Z", end: "2026-08-26T00:00:00Z"},
-		{id: 42, board: 1, name: "Sprint 42", start: "2026-08-26T00:00:00Z", end: "2026-09-16T00:00:00Z"},
+		{id: 41, board: 1, name: "Sprint 41", start: "2026-08-12T00:00:00Z", end: "2026-08-26T00:00:00Z", state: "closed"},
+		{id: 42, board: 1, name: "Sprint 42", start: "2026-08-26T00:00:00Z", end: "2026-09-16T00:00:00Z", state: "active"},
 		// Future: starts after now, so it is not a column — there is nothing
 		// to measure in it and an empty column reads as a bad sprint.
-		{id: 43, board: 1, name: "Sprint 43", start: "2026-09-16T00:00:00Z", end: "2026-09-30T00:00:00Z"},
+		{id: 43, board: 1, name: "Sprint 43", start: "2026-09-16T00:00:00Z", end: "2026-09-30T00:00:00Z", state: "future"},
 		// No start: a sprint nobody scheduled has no window.
-		{id: 44, board: 1, name: "Sprint 44", start: "", end: ""},
+		{id: 44, board: 1, name: "Sprint 44", start: "", end: "", state: "future"},
 	})
 	got, err := SprintBuckets(context.Background(), db, now, 0)
 	if err != nil {
@@ -987,6 +987,43 @@ func TestSprintBuckets(t *testing.T) {
 	}
 }
 
+// TestSprintBucketsEndWhenTheSprintReallyEnded — a sprint ends when it is
+// completed, not when it was planned to: until then an overdue one is still
+// running, and work finished before a late completion belongs to it (GDK-2188).
+func TestSprintBucketsEndWhenTheSprintReallyEnded(t *testing.T) {
+	now := time.Date(2026, 9, 9, 12, 0, 0, 0, time.UTC)
+	const start, planned = "2026-08-12T00:00:00Z", "2026-08-26T00:00:00Z"
+	for _, c := range []struct {
+		name    string
+		fix     sprintFix
+		to      string
+		partial bool
+	}{
+		{"completed late", sprintFix{state: "closed", end: planned, complete: "2026-08-27T17:00:00Z"}, "2026-08-27T17:00:00Z", false},
+		{"completed early", sprintFix{state: "closed", end: planned, complete: "2026-08-24T17:00:00Z"}, planned, false},
+		{"completed before a planned end still ahead", sprintFix{state: "closed", end: "2026-09-16T00:00:00Z", complete: "2026-09-08T00:00:00Z"}, "2026-09-09T12:00:00Z", false},
+		{"no planned end", sprintFix{state: "closed", complete: "2026-08-27T17:00:00Z"}, "2026-08-27T17:00:00Z", false},
+		{"overdue and still running", sprintFix{state: "active", end: planned}, "2026-09-09T12:00:00Z", true},
+		{"running", sprintFix{state: "active", end: "2026-09-16T00:00:00Z"}, "2026-09-09T12:00:00Z", true},
+	} {
+		c.fix.id, c.fix.board, c.fix.name, c.fix.start = 41, 1, "Sprint 41", start
+		// A newer sprint beside it, so nothing here depends on being the last.
+		next := sprintFix{id: 42, board: 1, name: "Sprint 42", start: "2026-09-08T00:00:00Z", end: "2026-09-22T00:00:00Z", state: "active"}
+		got, err := SprintBuckets(context.Background(), sprintFixture(t, []sprintFix{c.fix, next}), now, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		to, _ := time.Parse(time.RFC3339, c.to)
+		if !got[0].To.Equal(to) || got[0].Partial != c.partial {
+			t.Errorf("%s: ends %v partial=%v, want %v partial=%v", c.name, got[0].To, got[0].Partial, to, c.partial)
+		}
+	}
+	unstarted := sprintFixture(t, []sprintFix{{id: 43, board: 1, name: "Sprint 43", start: start, end: planned, state: "future"}})
+	if got, err := SprintBuckets(context.Background(), unstarted, now, 0); !errors.Is(err, ErrNoSprints) {
+		t.Errorf("a sprint nobody started is a column: %v %v", got, err)
+	}
+}
+
 // TestSprintBucketsRefusals — no sprints and several boards are the reader's
 // questions to answer, not an empty table (GDK-1693).
 func TestSprintBucketsRefusals(t *testing.T) {
@@ -998,8 +1035,8 @@ func TestSprintBucketsRefusals(t *testing.T) {
 	}
 
 	two := sprintFixture(t, []sprintFix{
-		{id: 1, board: 1, name: "A1", start: "2026-08-12T00:00:00Z", end: "2026-08-26T00:00:00Z"},
-		{id: 2, board: 2, name: "B1", start: "2026-08-19T00:00:00Z", end: "2026-09-02T00:00:00Z"},
+		{id: 1, board: 1, name: "A1", start: "2026-08-12T00:00:00Z", end: "2026-08-26T00:00:00Z", state: "closed"},
+		{id: 2, board: 2, name: "B1", start: "2026-08-19T00:00:00Z", end: "2026-09-02T00:00:00Z", state: "closed"},
 	})
 	var amb *ErrAmbiguousBoard
 	if _, err := SprintBuckets(context.Background(), two, now, 0); !errors.As(err, &amb) {
@@ -1049,6 +1086,8 @@ type sprintFix struct {
 	id, board  int64
 	name       string
 	start, end string
+	state      string
+	complete   string
 }
 
 // sprintFixture is a bare mirror carrying only what SprintBuckets reads.
@@ -1061,7 +1100,7 @@ func sprintFixture(t *testing.T, rows []sprintFix) *sql.DB {
 	t.Cleanup(func() { db.Close() })
 	if _, err := db.Exec(`
 		CREATE TABLE boards (source_id TEXT, id INTEGER, name TEXT, type TEXT, project_key TEXT);
-		CREATE TABLE sprints (source_id TEXT, id INTEGER, board_id INTEGER, name TEXT, state TEXT, start_at TEXT, end_at TEXT)`); err != nil {
+		CREATE TABLE sprints (source_id TEXT, id INTEGER, board_id INTEGER, name TEXT, state TEXT, start_at TEXT, end_at TEXT, complete_at TEXT)`); err != nil {
 		t.Fatal(err)
 	}
 	seen := map[int64]bool{}
@@ -1072,15 +1111,18 @@ func sprintFixture(t *testing.T, rows []sprintFix) *sql.DB {
 				t.Fatal(err)
 			}
 		}
-		var start, end any
+		var start, end, complete any
 		if r.start != "" {
 			start = r.start
 		}
 		if r.end != "" {
 			end = r.end
 		}
-		if _, err := db.Exec(`INSERT INTO sprints VALUES ('jira',?,?,?,'active',?,?)`,
-			r.id, r.board, r.name, start, end); err != nil {
+		if r.complete != "" {
+			complete = r.complete
+		}
+		if _, err := db.Exec(`INSERT INTO sprints VALUES ('jira',?,?,?,?,?,?,?)`,
+			r.id, r.board, r.name, r.state, start, end, complete); err != nil {
 			t.Fatal(err)
 		}
 	}

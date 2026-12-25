@@ -486,15 +486,18 @@ func backfillDerived(tx *sql.Tx, spec derivedSpec, absenceIsAnswer bool) error {
 			return fmt.Errorf("normalize %s changelog: %w", spec.field, err)
 		}
 	}
-	type row struct{ itemID, kind string }
+	type row struct {
+		itemID, kind, created string
+		sprintID              *int64
+	}
 	var issues []row
 	if err := txEach(tx, `
-		SELECT ir.item_id, COALESCE(s.kind,'')
+		SELECT ir.item_id, COALESCE(s.kind,''), COALESCE(it.created_at,''), ir.sprint_id
 		FROM issues_raw ir JOIN items it ON it.id = ir.item_id
 		LEFT JOIN sources s ON s.id = it.source_id`,
 		func(rows *sql.Rows) error {
 			var r row
-			if err := rows.Scan(&r.itemID, &r.kind); err != nil {
+			if err := rows.Scan(&r.itemID, &r.kind, &r.created, &r.sprintID); err != nil {
 				return err
 			}
 			issues = append(issues, r)
@@ -505,11 +508,11 @@ func backfillDerived(tx *sql.Tx, spec derivedSpec, absenceIsAnswer bool) error {
 	for _, r := range issues {
 		entries := []ChangeEntry{}
 		if err := txEach(tx, `
-			SELECT COALESCE(field,''), COALESCE(at,''), COALESCE(to_value,''), COALESCE(to_id,'')
+			SELECT COALESCE(field,''), COALESCE(at,''), COALESCE(from_id,''), COALESCE(to_value,''), COALESCE(to_id,'')
 			FROM changelog WHERE item_id = ? AND field = ?`,
 			func(rows *sql.Rows) error {
 				var e ChangeEntry
-				if err := rows.Scan(&e.Field, &e.At, &e.ToValue, &e.ToID); err != nil {
+				if err := rows.Scan(&e.Field, &e.At, &e.FromID, &e.ToValue, &e.ToID); err != nil {
 					return err
 				}
 				entries = append(entries, e)
@@ -520,7 +523,8 @@ func backfillDerived(tx *sql.Tx, spec derivedSpec, absenceIsAnswer bool) error {
 		if len(entries) == 0 && !absenceIsAnswer {
 			continue
 		}
-		d := Derive(DeriveInput{Changelog: entries, NoHistory: r.kind == "linear"})
+		d := Derive(DeriveInput{Changelog: entries, NoHistory: r.kind == "linear",
+			CreatedAt: r.created, CurrentSprintID: r.sprintID})
 		if _, err := tx.Exec(spec.update, append(spec.args(d), r.itemID)...); err != nil {
 			return fmt.Errorf("backfill %s %s: %w", spec.what, r.itemID, err)
 		}

@@ -334,7 +334,7 @@ where c.field = 'status'
 	// RECIPES.md says julianday('now'); the test binds the pinned instant in
 	// its place, which is the only difference from the doc's text.
 	const handWipSQL = `with ages as (
-  select julianday(?) - julianday(status_changed_at) as days
+  select julianday(?) - julianday(coalesce(status_changed_at, started_at, updated_at)) as days
   from issues_full
   where status_category = 'inprogress'
 )

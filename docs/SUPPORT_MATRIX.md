@@ -832,9 +832,9 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 
 [^146]: The bucket source is the only thing that changes: every metric is
     computed from a `[From, To)` span and none assumes seven days, so
-    `SprintBuckets` (`internal/retro/retro.go`) reads each sprint's own
-    `start_at`/`end_at` from the `sprints` table and the rest of `Compute` is
-    untouched. That table is filled on every origin that has sprints, so this
+    `SprintBuckets` (`internal/retro/retro.go`) reads each sprint's own start,
+    planned end and completion from the `sprints` table and the rest of
+    `Compute` is untouched. That table is filled on every origin that has sprints, so this
     works wherever the row above it does — Linear included, where the buckets
     are cycles.
 

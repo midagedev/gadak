@@ -56,7 +56,7 @@ func loadSprintIssues(ctx context.Context, db *sql.DB) (map[int64][]string, erro
 // addressable. Week buckets (SprintID 0) are left untouched, which is what
 // keeps the two rows out of the week cut entirely: no dash row, no field, no
 // definition — a week has no members.
-func fillSprintMembership(buckets []Bucket, itemByID map[string]item, issCategory map[string]string, sprintItems map[int64][]string) {
+func fillSprintMembership(buckets []Bucket, itemByID map[string]item, meta map[string]issueMeta, sprintItems map[int64][]string) {
 	for i := range buckets {
 		b := &buckets[i]
 		if b.SprintID == 0 {
@@ -68,7 +68,7 @@ func fillSprintMembership(buckets []Bucket, itemByID map[string]item, issCategor
 			if !ok {
 				continue
 			}
-			switch issCategory[id] {
+			switch meta[id].category {
 			case store.CategoryDone:
 				doneKeys = append(doneKeys, it.key)
 			case store.CategoryInProgress:

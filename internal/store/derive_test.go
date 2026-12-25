@@ -662,6 +662,92 @@ func TestDeriveCarryover(t *testing.T) {
 	}
 }
 
+// bornInSprintIssues are the ways an issue can have been created with its
+// sprint already set, on an origin that writes no row for that (GDK-2184):
+// the first sprint row leaves it, or there is no sprint row at all and it is
+// still there.
+var bornInSprintIssues = []struct {
+	n         string
+	sprint    int64
+	from, to  string // the one sprint row, "" "" for none
+	carryover int64
+	first     int64 // 0 is NULL
+}{
+	{n: "1", sprint: 13, from: "12", to: "12, 13", carryover: 1, first: 12}, // Jira's growing list
+	{n: "2", sprint: 13, from: "12", to: "13", carryover: 1, first: 12},
+	{n: "3", from: "12", to: "", carryover: 0, first: 12},
+	{n: "4", sprint: 12, carryover: 0, first: 12},
+	{n: "5", carryover: 0},
+}
+
+func seedBornInSprint(t *testing.T, db *DB) {
+	t.Helper()
+	ctx := context.Background()
+	if err := db.UpsertSource(ctx, Source{ID: "jira", Kind: "jira", BaseURL: "https://example.invalid"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range bornInSprintIssues {
+		rec := newBundle("NMB-"+c.n, "born "+c.n, "Task", "")
+		rec.Item.CreatedAt = "2026-03-02T00:00:00.000Z"
+		if c.sprint != 0 {
+			id := c.sprint
+			rec.Issue.SprintID = &id
+		}
+		if c.from != "" || c.to != "" {
+			rec.Changelog = []ChangeEntry{{ID: "s" + c.n, At: "2026-03-15T00:00:00.000Z",
+				Field: "sprint", FromID: c.from, ToID: c.to}}
+		}
+		if _, err := db.UpsertIssues(ctx, Batch{Categories: fixtureCategories, Records: []IssueRecord{rec}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func checkBornInSprint(t *testing.T, db *DB) {
+	t.Helper()
+	for _, c := range bornInSprintIssues {
+		var carry, first sql.NullInt64
+		var at sql.NullString
+		if err := db.sql.QueryRow(`SELECT carryover_count, first_sprint_id, first_sprint_at FROM issues WHERE key = ?`,
+			"NMB-"+c.n).Scan(&carry, &first, &at); err != nil {
+			t.Fatal(err)
+		}
+		if !carry.Valid || carry.Int64 != c.carryover {
+			t.Errorf("NMB-%s (%q to %q) carryover_count = %v, want %d", c.n, c.from, c.to, carry, c.carryover)
+		}
+		wantAt := ""
+		if c.first != 0 {
+			wantAt = "2026-03-02T00:00:00.000Z"
+		}
+		if first.Int64 != c.first || first.Valid != (c.first != 0) || at.String != wantAt {
+			t.Errorf("NMB-%s (%q to %q) first sprint = %v at %q, want %d at %q",
+				c.n, c.from, c.to, first, at.String, c.first, wantAt)
+		}
+	}
+}
+
+func TestUpsertDerivesTheSprintAnIssueWasBornIn(t *testing.T) {
+	db := openTemp(t)
+	seedBornInSprint(t, db)
+	checkBornInSprint(t, db)
+}
+
+// TestBackfillCarryoverSeesTheBirthSprint runs the backfill over rows the
+// older rule wrote: the columns a sync would write, without a fetch.
+func TestBackfillCarryoverSeesTheBirthSprint(t *testing.T) {
+	db := openTemp(t)
+	seedBornInSprint(t, db)
+	if err := db.write(context.Background(), func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE issues_raw SET carryover_count = 0, first_sprint_id = NULL, first_sprint_at = NULL`); err != nil {
+			return err
+		}
+		return backfillCarryover(tx)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	checkBornInSprint(t, db)
+}
+
 func eqIntPtr(a, b *int) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }

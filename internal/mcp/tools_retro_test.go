@@ -9,6 +9,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -184,6 +185,25 @@ func TestRetroOpenAnswersKeys(t *testing.T) {
 	}
 	if _, err := callRetro(t, s, map[string]any{"open": "nonsense"}); err == nil {
 		t.Error("gadak_retro accepted a metric the report does not answer")
+	}
+}
+
+// Without a change history an empty key list is not an answer: it comes with
+// the reason, and a cell the dates do answer comes without one.
+func TestRetroOpenSaysWhatLinearCannotAnswer(t *testing.T) {
+	s := retroServer(t)
+	if err := os.WriteFile(filepath.Join(os.Getenv("GADAK_HOME"), "config.json"),
+		[]byte(`{"linear":{"apiKey":"lin_api_test"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for metric, want := range map[string]bool{"surprises": true, "closed": false} {
+		out, err := callRetro(t, s, map[string]any{"open": metric})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, got := out["not_available"]; got != want {
+			t.Errorf("open=%s says not_available: %v, want %v (%v)", metric, got, want, out)
+		}
 	}
 }
 

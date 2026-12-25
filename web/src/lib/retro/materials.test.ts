@@ -11,6 +11,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   agingChart,
+  currentBucketIndex,
   cycleScatter,
   densityHasEvents,
   densityStrip,
@@ -286,20 +287,16 @@ describe('retro sentence without the reopen clause (GDK-1690)', () => {
   const LOCALES = ['en', 'ko', 'ja'] as const
   const SLOTS = ['closed', 'unplanned', 'reopened', 'age', 'added']
 
-  it.each(LOCALES)('%s has both no-reopen forms and neither counts reopens', (loc) => {
-    for (const key of ['retro.sentenceNoReopen', 'retro.sentenceSprintNoReopen']) {
-      const entry = messages[key as keyof typeof messages] as Record<string, string> | undefined
-      expect(entry, `${key} is missing for ${loc}`).toBeTruthy()
-      const text = entry![loc]
-      expect(text, `${key} is missing for ${loc}`).toBeTruthy()
-      expect(text, `${key} [${loc}] still has a reopened slot`).not.toContain('{reopened}')
-      // The rest of the sentence survives the cut.
-      expect(text).toContain('{closed}')
-      expect(text).toContain('{age}')
-    }
-    // The sprint form keeps its fourth clause.
-    const sprint = (messages['retro.sentenceSprintNoReopen'] as Record<string, string>)[loc]
-    expect(sprint).toContain('{added}')
+  // One form for both cuts: what joined a sprint after its start is
+  // read from the same history as the reopens, so it goes with them.
+  it.each(LOCALES)('%s has a no-reopen form that counts neither reopens nor arrivals', (loc) => {
+    const text = (messages['retro.sentenceNoReopen'] as Record<string, string>)[loc]
+    expect(text, `missing for ${loc}`).toBeTruthy()
+    expect(text).not.toContain('{reopened}')
+    expect(text).not.toContain('{added}')
+    // The rest of the sentence survives the cut.
+    expect(text).toContain('{closed}')
+    expect(text).toContain('{age}')
   })
 
   it.each(LOCALES)('%s no-reopen form is the full form minus that clause', (loc) => {
@@ -307,5 +304,16 @@ describe('retro sentence without the reopen clause (GDK-1690)', () => {
     const cut = (messages['retro.sentenceNoReopen'] as Record<string, string>)[loc]
     const slotsOf = (s: string) => splitTemplate(s, SLOTS).flatMap((p) => ('slot' in p ? [p.slot] : []))
     expect(slotsOf(full).filter((s) => s !== 'reopened')).toEqual(slotsOf(cut))
+  })
+})
+
+describe('currentBucketIndex', () => {
+  const at = (...partial: boolean[]) => currentBucketIndex(partial.map((p) => ({ partial: p })))
+  it('takes the newest running bucket, an overdue sprint beside it or not', () => {
+    expect(at(false, true)).toBe(1)
+    expect(at(true, true)).toBe(1)
+    expect(at(true, false)).toBe(0)
+    expect(at(false, false)).toBe(1)
+    expect(at()).toBe(-1)
   })
 })

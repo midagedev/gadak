@@ -27,17 +27,16 @@
     values: Record<string, { text: string; keys: string[]; onOpen: () => void }>
     /** A sprint cut has a fourth clause: what joined after it started. */
     sprint?: boolean
-    /** This origin supplies no changelog, so the reopen clause is dropped
-     *  rather than printed as 0 (GDK-1690): the count is unknown, and a zero
-     *  here reads as "this team has no regressions". */
+    /** This origin supplies no changelog, so the reopen and joined clauses are
+     *  dropped rather than printed as 0 (GDK-1690): the counts are unknown,
+     *  and a zero here reads as "this team has no regressions". */
     noReopen?: boolean
   } = $props()
 
   const SLOTS = ['closed', 'unplanned', 'reopened', 'age', 'added'] as const
-  const template = $derived.by(() => {
-    if (sprint) return noReopen ? 'retro.sentenceSprintNoReopen' : 'retro.sentenceSprint'
-    return noReopen ? 'retro.sentenceNoReopen' : 'retro.sentence'
-  })
+  const template = $derived(
+    noReopen ? 'retro.sentenceNoReopen' : sprint ? 'retro.sentenceSprint' : 'retro.sentence',
+  )
   const pieces = $derived(splitTemplate(t(template), SLOTS))
 </script>
 

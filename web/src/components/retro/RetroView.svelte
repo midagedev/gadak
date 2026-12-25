@@ -64,7 +64,7 @@
   import { createResource } from '../../lib/resource.svelte'
   import { sprints } from '../../stores/sprints.svelte'
   import { METRIC_SPECS, TONE_CLASS, deltaOf, formatDays, formatValue, type MetricSpec } from '../../lib/retro/metrics'
-  import { hasMaterials, setCount } from '../../lib/retro/materials'
+  import { currentBucketIndex, hasMaterials, setCount } from '../../lib/retro/materials'
 
   // Three windows, plus the sprint cut when this workspace has sprints
   // (GDK-1693). Sprint is not a fourth window — it is a different bucket
@@ -194,8 +194,10 @@
    * Labels and definitions. Written here, not read out of `doc.definitions` —
    * that object is `internal/retro`'s CLI footer and is English on every
    * locale, so the row labels translated and their definitions did not
-   * (GDK-1692).
+   * (GDK-1692). An origin with no changelog has the same rows read from its
+   * start and finish dates, and the sentences say so.
    */
+  const dates = $derived(doc?.reopen_unavailable === true)
   const LABEL: Record<string, string> = $derived({
     sessions: t('retro.sessions'),
     'resume (median)': t('retro.resume'),
@@ -211,13 +213,13 @@
   const DEF: Record<string, string> = $derived({
     sessions: t('retro.def.sessions', { gap, bucket }),
     'resume (median)': t('retro.def.resume', { bucket }),
-    closed: t('retro.def.closed', { bucket }),
+    closed: t(dates ? 'retro.def.closedDates' : 'retro.def.closed', { bucket }),
     sprint_done: t('retro.def.sprintDone'),
-    'cycle p50': t('retro.def.cycleP50', { bucket }),
-    'cycle p85': t('retro.def.cycleP85', { bucket }),
-    'in progress': t('retro.def.inProgress', { bucket }),
+    'cycle p50': t(dates ? 'retro.def.cycleP50Dates' : 'retro.def.cycleP50', { bucket }),
+    'cycle p85': t(dates ? 'retro.def.cycleP85Dates' : 'retro.def.cycleP85', { bucket }),
+    'in progress': t(dates ? 'retro.def.inProgressDates' : 'retro.def.inProgress', { bucket }),
     sprint_in_progress: t('retro.def.sprintInProgress'),
-    'wip age max': t('retro.def.wipAge', { bucket }),
+    'wip age max': t(dates ? 'retro.def.wipAgeDates' : 'retro.def.wipAge', { bucket }),
     mismatch: t('retro.def.mismatch', { bucket }),
   })
   const METRICS: Metric[] = $derived(
@@ -238,10 +240,7 @@
 
   // The bucket the summary speaks for: the one still filling, or the newest
   // finished one when nothing is running.
-  const currentIndex = $derived.by(() => {
-    const p = buckets.findIndex((b) => b.partial)
-    return p >= 0 ? p : buckets.length - 1
-  })
+  const currentIndex = $derived(currentBucketIndex(buckets))
 
   /*
    * The bucket every section below speaks for — the same one the summary
@@ -257,7 +256,7 @@
   const actions = $derived(doc?.actions ?? [])
   const sprintCut = $derived(doc?.bucket_noun === 'sprint')
   /*
-   * Whether reopens can be counted here at all (GDK-1690). `reopen_count` is
+   * `dates`: whether reopens can be counted here at all (GDK-1690). `reopen_count` is
    * derived from the changelog, so an origin that supplies none leaves it 0
    * forever — and the screen said "reopened 0", which on a Linear workspace
    * reads as "this team has no regressions" when the honest answer is that
@@ -267,7 +266,6 @@
    * `notes` under "reopened", where the rest of the empty-cell reasons live.
    * Absent on an older server, which reads as false — the previous behaviour.
    */
-  const reopenUnavailable = $derived(doc?.reopen_unavailable === true)
 
   function surpriseKeys(kind: string): string[] {
     return (cur?.surprises ?? []).filter((x) => x.kind === kind).map((x) => x.key)
@@ -319,7 +317,7 @@
       how: t('retro.explain.actions.how'),
     },
     aging: {
-      what: t('retro.explain.aging.what'),
+      what: t(dates ? 'retro.explain.aging.whatDates' : 'retro.explain.aging.what'),
       why: t('retro.explain.aging.why'),
       how: t('retro.explain.aging.how'),
     },
@@ -502,7 +500,7 @@
       {/if}
 
       {#if cur && materials}
-        <RetroSentence values={sentenceValues} sprint={sprintCut} noReopen={reopenUnavailable} />
+        <RetroSentence values={sentenceValues} sprint={sprintCut} noReopen={dates} />
       {/if}
 
       <!--
@@ -569,7 +567,7 @@
           </RetroSection>
         {/if}
 
-        {#if cur && (cur.seen_not_moved || cur.moved_not_seen)}
+        {#if cur && !dates && (cur.seen_not_moved || cur.moved_not_seen)}
           <RetroSection
             id="seen"
             title={t('retro.seen.title')}

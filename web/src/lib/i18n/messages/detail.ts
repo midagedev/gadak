@@ -1041,13 +1041,40 @@ export const detail = {
   },
   'retro.def.inProgress': {
     en: 'issues in progress at {bucket} end',
-    ko: '그 {bucket}이 끝나는 시점에 진행 중이던 이슈',
+    ko: '그 {bucket} 끝에 진행 중이던 이슈',
     ja: '{bucket}終了時点で進行中だった課題',
   },
   'retro.def.wipAge': {
-    en: 'the oldest in-progress issue at {bucket} end, in days',
-    ko: '그 {bucket}이 끝나는 시점에 가장 오래 진행 중이던 이슈의 경과일',
-    ja: '{bucket}終了時点で最も長く進行中だった課題の経過日数',
+    en: 'the most days since the last status change of any issue in progress at {bucket} end',
+    ko: '그 {bucket} 끝에 진행 중이던 이슈 가운데 마지막 상태 변경이 가장 오래된 것의 경과일',
+    ja: '{bucket}終了時点で進行中だった課題のうち、最後のステータス変更から最も長く経ったものの経過日数',
+  },
+  // The same rows on an origin that keeps no changelog: the report
+  // reads the start and finish dates there, and says so.
+  'retro.def.closedDates': {
+    en: 'issues done now whose finish date is in the {bucket}',
+    ko: '지금 완료 상태이고 완료일이 그 {bucket}에 있는 이슈',
+    ja: '現在完了状態で、完了日がその{bucket}にある課題',
+  },
+  'retro.def.cycleP50Dates': {
+    en: 'median of cycle_hours — start date to finish date — in days, over issues resolved during the {bucket} that are done now (whether one was reopened is not known)',
+    ko: 'cycle_hours — 시작일부터 완료일까지 — 의 중앙값, 일 단위. 그 {bucket}에 해결됐고 지금도 완료인 이슈(다시 열린 적이 있는지는 알 수 없음)',
+    ja: 'cycle_hours —開始日から完了日まで—の中央値(日)。その{bucket}に解決され、現在も完了の課題(再オープンされたかどうかは分からない)',
+  },
+  'retro.def.cycleP85Dates': {
+    en: 'nearest-rank 85th percentile of cycle_hours — start date to finish date — in days, over issues resolved during the {bucket} that are done now (whether one was reopened is not known)',
+    ko: 'cycle_hours — 시작일부터 완료일까지 — 의 85 백분위(최근접 순위), 일 단위. 그 {bucket}에 해결됐고 지금도 완료인 이슈(다시 열린 적이 있는지는 알 수 없음)',
+    ja: 'cycle_hours —開始日から完了日まで—の85パーセンタイル(最近接順位、日)。その{bucket}に解決され、現在も完了の課題(再オープンされたかどうかは分からない)',
+  },
+  'retro.def.inProgressDates': {
+    en: 'issues in progress now, and at the end of an earlier {bucket} those whose start date had come and whose finish date had not; one that was moved back since is not counted there',
+    ko: '지금 진행 중인 이슈. 지난 {bucket}에는 그 끝에 시작일은 지났고 완료일은 아직이던 이슈를 세고, 그 뒤 진행 전으로 되돌린 이슈는 빠진다',
+    ja: '現在進行中の課題。過去の{bucket}では、その終了時点で開始日を過ぎ、完了日がまだだった課題を数える。その後、開始前に戻された課題は含まない',
+  },
+  'retro.def.wipAgeDates': {
+    en: 'the most days since the start date of any issue in progress at {bucket} end',
+    ko: '그 {bucket} 끝에 진행 중이던 이슈 가운데 시작일이 가장 오래된 것의 경과일',
+    ja: '{bucket}終了時点で進行中だった課題のうち、開始日が最も古いものの経過日数',
   },
   // The membership pair's definitions: what the sprint column
   // holds now, against the interval rows above it that count the window.
@@ -1121,7 +1148,8 @@ export const detail = {
     ja: '完了{closed}（計画外{unplanned}）、戻ってきたもの{reopened}、最も古い進行中{age}、スプリント開始後に入ったもの{added}。',
   },
   /*
-   * The same sentence without the reopen clause (GDK-1690). An origin that
+   * The same sentence without the reopen clause (GDK-1690), for a week and a
+   * sprint alike: what joined after the start is read from the same history. An origin that
    * supplies no changelog cannot count reopens — the number is 0 forever —
    * and "reopened 0" reads as "this team has no regressions" when nobody can
    * tell. Written out per locale rather than assembled from fragments,
@@ -1132,11 +1160,6 @@ export const detail = {
     en: 'Closed {closed} ({unplanned} unplanned), oldest in progress {age}.',
     ko: '완료 {closed}(계획 외 {unplanned}), 가장 오래된 진행 중 {age}.',
     ja: '完了{closed}（計画外{unplanned}）、最も古い進行中{age}。',
-  },
-  'retro.sentenceSprintNoReopen': {
-    en: 'Closed {closed} ({unplanned} unplanned), oldest in progress {age}, added after sprint start {added}.',
-    ko: '완료 {closed}(계획 외 {unplanned}), 가장 오래된 진행 중 {age}, 스프린트 시작 후 들어온 것 {added}.',
-    ja: '完了{closed}（計画外{unplanned}）、最も古い進行中{age}、スプリント開始後に入ったもの{added}。',
   },
   'retro.actions.title': { en: 'Decided last time', ko: '지난번에 정한 것', ja: '前回決めたこと' },
   'retro.actions.hint': {
@@ -1160,6 +1183,7 @@ export const detail = {
   'retro.closed.byType': { en: 'By type', ko: '유형별', ja: '種類別' },
   'retro.closed.byEpic': { en: 'By epic', ko: '에픽별', ja: 'エピック別' },
   'retro.closed.noEpic': { en: '(no epic)', ko: '(에픽 없음)', ja: '(エピックなし)' },
+  'retro.closed.noType': { en: '(no type)', ko: '(유형 없음)', ja: '(種類なし)' },
   'retro.closed.unplanned': { en: 'Unplanned {n}', ko: '계획 외 {n}', ja: '計画外 {n}' },
   'retro.closed.cycle': { en: 'Cycle time of each', ko: '하나하나의 사이클 타임', ja: '一件ごとのサイクルタイム' },
   'retro.closed.clipped': { en: '{n} above the top', ko: '위쪽 밖 {n}개', ja: '上端の外に {n}件' },
@@ -1184,6 +1208,11 @@ export const detail = {
     en: 'How many days each in-progress issue has stood where it is. One bar is one issue.',
     ko: '진행 중인 이슈가 지금 상태에 머문 날수입니다. 막대 하나가 이슈 하나입니다.',
     ja: '進行中の課題が今の状態にとどまっている日数です。棒ひとつが課題ひとつです。',
+  },
+  'retro.explain.aging.whatDates': {
+    en: 'How many days ago each in-progress issue was started. One bar is one issue.',
+    ko: '진행 중인 이슈를 시작한 지 며칠이 지났는지입니다. 막대 하나가 이슈 하나입니다.',
+    ja: '進行中の課題が開始されてからの日数です。棒ひとつが課題ひとつです。',
   },
   'retro.explain.aging.why': {
     en: 'Cycle time is what finished work already cost. Age is the one figure you can still change.',

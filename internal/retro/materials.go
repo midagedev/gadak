@@ -24,6 +24,7 @@ import (
 	"context"
 	"database/sql"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -165,8 +166,8 @@ type CyclePoint struct {
 
 /* ── loaded rows ── */
 
-// issueMeta is the per-issue columns the materials need and the table never
-// did. One read of the issues view fills it for every issue.
+// issueMeta is the per-issue columns the report reads. One read of the issues
+// view fills it for every issue.
 type issueMeta struct {
 	key          string
 	summary      string
@@ -177,14 +178,17 @@ type issueMeta struct {
 	updated      string
 	category     string
 	changedAt    string
+	started      string
 	resolvedAt   string
 	reopenReason string
 	carryover    int
 	sprintID     int64
+	firstSprint  int64
+	firstSprintA string
 }
 
-// sprintRow is one sprint changelog entry: which sprint an issue left and
-// which it joined, at one instant.
+// sprintRow is one sprint changelog entry: the sprints before and after, at one
+// instant. store.SprintMove says which of them the issue left and joined.
 type sprintRow struct {
 	at     time.Time
 	item   string
@@ -206,15 +210,15 @@ type actionRow struct {
 	body       string
 }
 
-// loadIssueMeta reads the per-issue columns the materials need. It is one
+// loadIssueMeta reads the per-issue columns the report needs. It is one
 // pass over the issues view, the same posture as Compute's loaders: one
 // defer rows.Close(), one rows.Err().
 func loadIssueMeta(ctx context.Context, db *sql.DB) (map[string]issueMeta, error) {
 	rows, err := db.QueryContext(ctx, `SELECT item_id, COALESCE(key,''), COALESCE(summary,''),
 		COALESCE(issue_type,''), COALESCE(issue_type_id,''), COALESCE(epic_key,''),
 		COALESCE(created_at,''), COALESCE(updated_at,''), COALESCE(status_category,''),
-		COALESCE(status_changed_at,''), COALESCE(resolved_at,''), COALESCE(reopen_reason,''),
-		COALESCE(carryover_count,0), COALESCE(sprint_id,0)
+		COALESCE(status_changed_at,''), COALESCE(started_at,''), COALESCE(resolved_at,''), COALESCE(reopen_reason,''),
+		COALESCE(carryover_count,0), COALESCE(sprint_id,0), COALESCE(first_sprint_id,0), COALESCE(first_sprint_at,'')
 		FROM issues`)
 	if err != nil {
 		return nil, err
@@ -225,8 +229,8 @@ func loadIssueMeta(ctx context.Context, db *sql.DB) (map[string]issueMeta, error
 		var id string
 		var m issueMeta
 		if err := rows.Scan(&id, &m.key, &m.summary, &m.issueType, &m.issueTypeID, &m.epicKey,
-			&m.created, &m.updated, &m.category, &m.changedAt, &m.resolvedAt, &m.reopenReason,
-			&m.carryover, &m.sprintID); err != nil {
+			&m.created, &m.updated, &m.category, &m.changedAt, &m.started, &m.resolvedAt, &m.reopenReason,
+			&m.carryover, &m.sprintID, &m.firstSprint, &m.firstSprintA); err != nil {
 			return nil, err
 		}
 		out[id] = m
@@ -235,8 +239,7 @@ func loadIssueMeta(ctx context.Context, db *sql.DB) (map[string]issueMeta, error
 }
 
 // loadSprintLog reads the sprint changelog for the window. from_id/to_id are
-// sprint ids and from_value/to_value their names: a row with both is a move,
-// one with an empty from is an arrival, one with an empty to a departure.
+// sprint ids and from_value/to_value their names.
 func loadSprintLog(ctx context.Context, db *sql.DB, first, now time.Time) ([]sprintRow, error) {
 	rows, err := db.QueryContext(ctx, `SELECT item_id, COALESCE(at,''), COALESCE(from_id,''),
 		COALESCE(to_id,''), COALESCE(from_value,''), COALESCE(to_value,'')
@@ -297,14 +300,12 @@ func loadActions(ctx context.Context, db *sql.DB) ([]actionRow, error) {
 // the table already answered — the decompositions must partition exactly the
 // samples the rows above them counted.
 type materialsInput struct {
-	itemByID     map[string]item
-	issCycle     map[string]cycleRow
-	cat          map[string]string
-	statusByItem map[string][]statusRow
-	comments     []comment
-	writes       []write
-	visits       []visit
-	now          time.Time
+	issueStates
+	issCycle map[string]cycleRow
+	comments []comment
+	writes   []write
+	visits   []visit
+	now      time.Time
 }
 
 // computeMaterials fills the material fields of every bucket and the
@@ -312,12 +313,13 @@ type materialsInput struct {
 // optional table is an error from the loader (the caller propagates), but an
 // absent value inside a row is an omission, exactly as the table treats one.
 func computeMaterials(ctx context.Context, db *sql.DB, rep *Report, in materialsInput) error {
-	meta, err := loadIssueMeta(ctx, db)
+	meta := in.meta
+	first := rep.Buckets[0].From
+	sprintLog, err := loadSprintLog(ctx, db, first, in.now)
 	if err != nil {
 		return err
 	}
-	first := rep.Buckets[0].From
-	sprintLog, err := loadSprintLog(ctx, db, first, in.now)
+	names, err := loadSprintNames(ctx, db)
 	if err != nil {
 		return err
 	}
@@ -351,12 +353,12 @@ func computeMaterials(ctx context.Context, db *sql.DB, rep *Report, in materials
 
 	for bi := range rep.Buckets {
 		b := &rep.Buckets[bi]
-		b.Events, b.EventsTruncated = bucketEvents(b, meta, in, sprintLog)
-		b.Surprises = bucketSurprises(b, meta, in, sprintLog, rep.BySprint)
+		b.Events, b.EventsTruncated = bucketEvents(b, in, sprintLog, names)
+		b.Surprises = bucketSurprises(b, in, sprintLog, rep.BySprint)
 		b.ClosedByType, b.ClosedByEpic = closedBreakdowns(b, meta, titleByKey)
 		b.Unplanned = bucketUnplanned(b, meta)
 		b.CyclePoints = bucketCyclePoints(b, meta, in.issCycle)
-		b.SeenNotMoved, b.MovedNotSeen = seenMoved(b, meta, issueVisits, in, rep.VisitsEmpty)
+		b.SeenNotMoved, b.MovedNotSeen = seenMoved(b, issueVisits, in, rep.VisitsEmpty)
 	}
 
 	rep.Actions = resolveActions(actions, rep.Buckets)
@@ -364,9 +366,9 @@ func computeMaterials(ctx context.Context, db *sql.DB, rep *Report, in materials
 }
 
 // computeAging is the in-progress tail measured at now: every issue whose
-// live category is in progress, aged from its last status change (an issue
-// whose mirror never recorded one falls back to updated_at, and one with
-// neither cannot be aged and is left out rather than shown as zero days).
+// live category is in progress, aged as the current column's wip age rows are
+// (statusSince). One with no usable stamp cannot be aged and is left out rather
+// than shown as zero days.
 func computeAging(meta map[string]issueMeta, now time.Time) Aging {
 	var items []AgingItem
 	var days []float64
@@ -374,11 +376,7 @@ func computeAging(meta map[string]issueMeta, now time.Time) Aging {
 		if m.category != store.CategoryInProgress {
 			continue
 		}
-		stamp := m.changedAt
-		if stamp == "" {
-			stamp = m.updated
-		}
-		t, ok := parseTime(stamp)
+		t, ok := m.statusSince()
 		if !ok || t.After(now) {
 			continue
 		}
@@ -417,7 +415,7 @@ func inBucket(b *Bucket, t time.Time) bool {
 // creations, the status moves that mean something (entering progress,
 // entering done, leaving done), sprint arrivals and departures, and
 // comments. Ties break on key then kind, so the list is stable across runs.
-func bucketEvents(b *Bucket, meta map[string]issueMeta, in materialsInput, sprintLog []sprintRow) ([]Event, bool) {
+func bucketEvents(b *Bucket, in materialsInput, sprintLog []sprintRow, names sprintNames) ([]Event, bool) {
 	var out []Event
 	add := func(at time.Time, key, kind, detail string) {
 		if key == "" {
@@ -425,9 +423,18 @@ func bucketEvents(b *Bucket, meta map[string]issueMeta, in materialsInput, sprin
 		}
 		out = append(out, Event{At: at.Format(time.RFC3339), Key: key, Kind: kind, Detail: detail})
 	}
-	for _, m := range meta {
+	for _, m := range in.meta {
 		if t, ok := parseTime(m.created); ok && inBucket(b, t) {
 			add(t, m.key, eventCreated, "")
+		}
+		if in.history {
+			continue
+		}
+		if t, ok := parseTime(m.started); ok && inBucket(b, t) {
+			add(t, m.key, eventStarted, "")
+		}
+		if t, ok := parseTime(m.resolvedAt); ok && m.category == store.CategoryDone && inBucket(b, t) {
+			add(t, m.key, eventResolved, "")
 		}
 	}
 	for itemID, rows := range in.statusByItem {
@@ -439,8 +446,7 @@ func bucketEvents(b *Bucket, meta map[string]issueMeta, in materialsInput, sprin
 			if !inBucket(b, r.at) {
 				continue
 			}
-			to := in.cat[it.sourceID+"\x00"+r.toID]
-			from := in.cat[it.sourceID+"\x00"+r.fromID]
+			to, from := in.category(it, r.toID), in.category(it, r.fromID)
 			switch {
 			case to == store.CategoryDone && from != store.CategoryDone:
 				add(r.at, it.key, eventResolved, "")
@@ -459,11 +465,12 @@ func bucketEvents(b *Bucket, meta map[string]issueMeta, in materialsInput, sprin
 		if !ok {
 			continue
 		}
-		if s.fromID != "" {
-			add(s.at, it.key, eventSprintOut, s.from)
+		left, joined := store.SprintMove(s.fromID, s.toID)
+		for _, id := range left {
+			add(s.at, it.key, eventSprintOut, names.of(it, id, s.fromID, s.from))
 		}
-		if s.toID != "" {
-			add(s.at, it.key, eventSprintIn, s.to)
+		for _, id := range joined {
+			add(s.at, it.key, eventSprintIn, names.of(it, id, s.toID, s.to))
 		}
 	}
 	for _, c := range in.comments {
@@ -497,7 +504,8 @@ func bucketEvents(b *Bucket, meta map[string]issueMeta, in materialsInput, sprin
 // bucketSurprises is the subset of the bucket nobody planned. Sprint-only
 // kinds stay empty under week columns: "added after the sprint started" has
 // no meaning when the column is a Monday.
-func bucketSurprises(b *Bucket, meta map[string]issueMeta, in materialsInput, sprintLog []sprintRow, bySprint bool) []Surprise {
+func bucketSurprises(b *Bucket, in materialsInput, sprintLog []sprintRow, bySprint bool) []Surprise {
+	meta := in.meta
 	var out []Surprise
 	// The one place a Surprise is built. Every kind goes through it, so the
 	// title travels with the key by construction rather than by four
@@ -517,7 +525,7 @@ func bucketSurprises(b *Bucket, meta map[string]issueMeta, in materialsInput, sp
 				continue
 			}
 			moves++
-			if store.ReopenTransition(in.cat[it.sourceID+"\x00"+r.fromID], in.cat[it.sourceID+"\x00"+r.toID]) {
+			if store.ReopenTransition(in.category(it, r.fromID), in.category(it, r.toID)) {
 				reopened = true
 			}
 		}
@@ -529,12 +537,23 @@ func bucketSurprises(b *Bucket, meta map[string]issueMeta, in materialsInput, sp
 		}
 	}
 	if bySprint && b.SprintID != 0 {
+		listed := map[string]bool{}
 		for _, s := range sprintLog {
-			if !inBucket(b, s.at) || s.toID != strconv.FormatInt(b.SprintID, 10) {
+			if !inBucket(b, s.at) {
+				continue
+			}
+			if _, joined := store.SprintMove(s.fromID, s.toID); !slices.Contains(joined, b.SprintID) {
 				continue
 			}
 			if it, ok := in.itemByID[s.item]; ok {
+				listed[s.item] = true
 				add(SurpriseAddedAfterStart, s.item, it.key, s.at.Format(time.RFC3339))
+			}
+		}
+		// An issue created in the running sprint arrived with no sprint row.
+		for id, m := range meta {
+			if t, ok := parseTime(m.firstSprintA); ok && m.firstSprint == b.SprintID && inBucket(b, t) && !listed[id] {
+				add(SurpriseAddedAfterStart, id, m.key, t.Format(time.RFC3339))
 			}
 		}
 		for _, m := range meta {
@@ -657,11 +676,12 @@ func bucketCyclePoints(b *Bucket, meta map[string]issueMeta, issCycle map[string
 // changelog moved that the person never opened. With no recorded issue
 // visits neither question can be answered, so both come back empty and the
 // report carries a note saying why — an empty "seen" would otherwise make
-// every moved issue look unseen.
-func seenMoved(b *Bucket, meta map[string]issueMeta, issueVisits []visit, in materialsInput, visitsEmpty bool) (KeySet, KeySet) {
+// every moved issue look unseen. An origin with no changelog leaves both empty
+// the same way: what moved is not known.
+func seenMoved(b *Bucket, issueVisits []visit, in materialsInput, visitsEmpty bool) (KeySet, KeySet) {
 	seen := KeySet{Keys: []string{}}
 	moved := KeySet{Keys: []string{}}
-	if visitsEmpty {
+	if visitsEmpty || !in.history {
 		return seen, moved
 	}
 	visitedKeys := map[string]bool{}
@@ -675,7 +695,7 @@ func seenMoved(b *Bucket, meta map[string]issueMeta, issueVisits []visit, in mat
 		if !inBucket(b, w.at) {
 			continue
 		}
-		if m, ok := meta[w.item]; ok && m.key != "" {
+		if m, ok := in.meta[w.item]; ok && m.key != "" {
 			movedKeys[m.key] = true
 		}
 	}
@@ -819,7 +839,7 @@ func (r Report) materialDefinitions() [][2]string {
 		surprises += ", plus added_after_start (joined this sprint after it began) and carried (arrived carrying a carryover count)"
 	}
 	return [][2]string{
-		{"aging", "every issue in progress now, oldest first, aged from its last status change (updated_at where the mirror recorded none); p85_days is the nearest-rank 85th percentile of the same ages"},
+		{"aging", "every issue in progress now, oldest first, aged from its last status change (started_at where the mirror recorded none, then updated_at); p85_days is the nearest-rank 85th percentile of the same ages"},
 		{"events", "what happened inside the " + b + ", oldest first: created, started (entered a progress status), resolved (entered a done status), reopened (left one), sprint_in, sprint_out, and comment (detail is the author)"},
 		{"surprises", surprises},
 		{"closed_by_type", "the " + b + "'s closures grouped by issue type id, largest group first; the counts sum to closed"},

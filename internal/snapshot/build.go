@@ -195,6 +195,14 @@ func buildInto(tmp string, opts Options) (rotationStats, error) {
 	if err := store.BackfillBlockedTx(tx); err != nil {
 		return rot, fmt.Errorf("derive blocked: %w", err)
 	}
+	// BackfillFlow leaves this one alone, and the spread has moved the rows it
+	// is read from. An issue with no assignee row keeps its mapped stamp.
+	if _, err := tx.Exec(`
+		UPDATE issues_raw SET assignee_changed_at = c.at
+		FROM (SELECT item_id, MAX(at) AS at FROM changelog WHERE field = 'assignee' GROUP BY item_id) c
+		WHERE c.item_id = issues_raw.item_id`); err != nil {
+		return rot, fmt.Errorf("derive assignee_changed_at: %w", err)
+	}
 
 	// status_catalog is a sync artifact no snapshot ever carried, and retro
 	// resolves the changelog through it — see deriveStatusCatalog (GDK-1680).

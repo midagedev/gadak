@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -59,7 +60,8 @@ type BurnupDoc struct {
 // The walk is a state replay, not a tally: per issue it replays sprint
 // membership (field='sprint' changelog rows — arrival is the id appearing
 // in to_id, departure its disappearance, which reads both origin shapes the
-// carry-over rule reads) and status (field='status' rows mapped through the
+// carry-over rule reads; an issue created in the sprint has no arrival row
+// and is in from its creation) and status (field='status' rows mapped through the
 // status id → category catalog, never a display name), then evaluates both
 // at each day boundary. That is why scope can dip and completed can hold
 // while scope does: both are "what was true that day", not running totals.
@@ -95,150 +97,12 @@ func (db *DB) SprintBurnup(ctx context.Context, sprintID int64, now time.Time) (
 		return BurnupDoc{}, err
 	}
 
-	// Membership events: every sprint-field row, filtered in Go to this
-	// sprint's arrivals and departures. sprintIDs reads both origin shapes
-	// (the whole-membership list and the single moved-to id), the same
-	// helper the carry-over rule uses — one owner for "was this id in the
-	// value". The WHERE terms are a prefilter, not that authority: a row
-	// this sprint could possibly keep must mention the id's digits somewhere
-	// in from_id or to_id (an element of any grammar is a substring), so SQL
-	// narrows the years-deep changelog to candidates and idInSprintValue
-	// below still decides. That keeps the row set — and the replay's event
-	// order, which inSprintOn consumes — byte-identical to the unfiltered
-	// scan while a one-sprint walk stops hauling every sprint's rows across
-	// the SQLite boundary.
-	var members []memberEvent
-	sid := strconv.FormatInt(sprintID, 10)
-	sprintRows, err := db.sql.QueryContext(ctx, `
-		SELECT item_id, COALESCE(at,''), COALESCE(from_id,''), COALESCE(to_id,'')
-		FROM changelog
-		WHERE field = 'sprint' AND COALESCE(at,'') != ''
-		  AND (instr(COALESCE(from_id,''), ?) > 0 OR instr(COALESCE(to_id,''), ?) > 0)`,
-		sid, sid)
+	involved, moves, err := db.burnupMembers(ctx, sprintID)
 	if err != nil {
 		return BurnupDoc{}, err
 	}
-	for sprintRows.Next() {
-		var item, at, from, to string
-		if err := sprintRows.Scan(&item, &at, &from, &to); err != nil {
-			sprintRows.Close()
-			return BurnupDoc{}, err
-		}
-		if at == "" {
-			continue
-		}
-		fromHas, toHas := idInSprintValue(from, sprintID), idInSprintValue(to, sprintID)
-		if fromHas == toHas {
-			continue // renamed, or a move between other sprints
-		}
-		members = append(members, memberEvent{at: at, in: toHas, item: item})
-	}
-	if err := sprintRows.Err(); err != nil {
-		sprintRows.Close()
+	if err := db.burnupProgress(ctx, sprintID, cats, involved); err != nil {
 		return BurnupDoc{}, err
-	}
-	sprintRows.Close()
-
-	// The issues whose status history matters: everyone who ever touched the
-	// sprint, plus everyone sitting in it now (a trimmed history still owes
-	// its current row). created_at and the current category seed the replay
-	// of an issue whose changelog starts mid-flight.
-	type issueState struct {
-		item       string
-		currentCat string
-		created    string
-		statuses   []stampCat // category after each status event, oldest first
-		memberAt   []memberEvent
-		seated     bool // in the sprint by the current row alone
-		initialCat string
-		startedAt  string
-	}
-	involved := map[string]*issueState{}
-	get := func(item string) *issueState {
-		st := involved[item]
-		if st == nil {
-			st = &issueState{item: item}
-			involved[item] = st
-		}
-		return st
-	}
-	currentRows, err := db.sql.QueryContext(ctx, `
-		SELECT item_id, COALESCE(status_category,''), COALESCE(created_at,'')
-		FROM issues_raw WHERE sprint_id = ?`, sprintID)
-	if err != nil {
-		return BurnupDoc{}, err
-	}
-	for currentRows.Next() {
-		var st issueState
-		if err := currentRows.Scan(&st.item, &st.currentCat, &st.created); err != nil {
-			currentRows.Close()
-			return BurnupDoc{}, err
-		}
-		st.seated = true
-		involved[st.item] = &st
-	}
-	if err := currentRows.Err(); err != nil {
-		currentRows.Close()
-		return BurnupDoc{}, err
-	}
-	currentRows.Close()
-	for _, m := range members {
-		st := get(m.item)
-		st.memberAt = append(st.memberAt, memberEvent{at: m.at, in: m.in})
-	}
-
-	statusRows, err := db.sql.QueryContext(ctx, `
-		SELECT c.item_id, c.at, COALESCE(c.from_id,''), COALESCE(c.to_id,'')
-		FROM changelog c
-		WHERE c.field = 'status' AND c.at != ''
-		  AND c.item_id IN (
-		      SELECT item_id FROM issues_raw WHERE sprint_id = ?
-		      UNION
-		      SELECT item_id FROM changelog WHERE field = 'sprint')
-		ORDER BY c.at`, sprintID)
-	if err != nil {
-		return BurnupDoc{}, err
-	}
-	for statusRows.Next() {
-		var item, at, from, to string
-		if err := statusRows.Scan(&item, &at, &from, &to); err != nil {
-			statusRows.Close()
-			return BurnupDoc{}, err
-		}
-		st, ok := involved[item]
-		if !ok {
-			continue // status history of an issue this sprint never touched
-		}
-		if len(st.statuses) == 0 {
-			// The from-side of the oldest entry is the state before history
-			// began — the same seed Derive's born-in-progress rule reads.
-			st.initialCat = cats[from]
-		}
-		st.statuses = append(st.statuses, stampCat{at: at, cat: cats[to]})
-	}
-	if err := statusRows.Err(); err != nil {
-		statusRows.Close()
-		return BurnupDoc{}, err
-	}
-	statusRows.Close()
-
-	// Per-issue "when did work begin": the first transition into in-progress
-	// or done, else the creation stamp when the issue was already underway
-	// (or finished) before its history starts. Empty means it never did.
-	for _, st := range involved {
-		base := st.initialCat
-		if len(st.statuses) == 0 {
-			base = st.currentCat
-		}
-		for _, sc := range st.statuses {
-			if sc.cat == CategoryInProgress || sc.cat == CategoryDone {
-				st.startedAt = sc.at
-				break
-			}
-		}
-		if st.startedAt == "" && (base == CategoryInProgress || base == CategoryDone) {
-			st.startedAt = st.created
-		}
 	}
 
 	// The window. Start: the sprint's own start, else the earliest event —
@@ -249,8 +113,8 @@ func (db *DB) SprintBurnup(ctx context.Context, sprintID int64, now time.Time) (
 	// retro wants to see — capped at burnupMaxDays from the start.
 	startDay := dayOf(doc.StartAt)
 	if startDay == "" {
-		for _, m := range members {
-			if d := dayOf(m.at); d != "" && (startDay == "" || d < startDay) {
+		for _, at := range moves {
+			if d := dayOf(at); d != "" && (startDay == "" || d < startDay) {
 				startDay = d
 			}
 		}
@@ -266,8 +130,8 @@ func (db *DB) SprintBurnup(ctx context.Context, sprintID int64, now time.Time) (
 	if endDay == "" || endDay > today {
 		endDay = today
 	}
-	for _, m := range members {
-		if d := dayOf(m.at); d > endDay {
+	for _, at := range moves {
+		if d := dayOf(at); d > endDay {
 			endDay = d
 		}
 	}
@@ -283,23 +147,11 @@ func (db *DB) SprintBurnup(ctx context.Context, sprintID int64, now time.Time) (
 	for day := startDay; ; day = addDays(day, 1) {
 		var scope, started, completed int
 		for _, st := range involved {
-			// Events govern when history exists — they are how scope dips.
-			// An issue with no event at all was never in by this replay's
-			// evidence, except the one the current row seats: trimmed
-			// history still owes today's row, so it counts for the whole
-			// window. (Real rows agree: an issue the last event removes
-			// no longer holds this sprint_id.)
-			var in bool
-			if len(st.memberAt) > 0 {
-				in = inSprintOn(st.memberAt, day)
-			} else {
-				in = st.seated
-			}
-			if !in {
+			if !inSprintOn(st.memberAt, day) {
 				continue
 			}
 			scope++
-			done := categoryOn(st.statuses, st.initialCat, st.currentCat, day) == CategoryDone
+			done := categoryOn(st.statuses, st.initialCat, day) == CategoryDone
 			if st.startedAt != "" && dayOf(st.startedAt) <= day {
 				started++
 			} else if done {
@@ -320,29 +172,156 @@ func (db *DB) SprintBurnup(ctx context.Context, sprintID int64, now time.Time) (
 	return doc, nil
 }
 
+// burnupIssue is one issue's replay: when it was in the sprint and what state
+// it was in.
+type burnupIssue struct {
+	currentCat string
+	created    string
+	statuses   []stampCat // category after each status event, oldest first
+	memberAt   []memberEvent
+	initialCat string
+	startedAt  string
+}
+
+// burnupMembers reads who was ever in the sprint and when. moves holds the
+// stamps of the recorded arrivals and departures: they can move the window,
+// a creation cannot.
+//
+// The WHERE terms are a prefilter, not the authority: a row this sprint could
+// possibly keep must mention the id's digits somewhere in from_id or to_id,
+// so SQL narrows the years-deep changelog to candidates and SprintIDs still
+// decides.
+func (db *DB) burnupMembers(ctx context.Context, sprintID int64) (map[string]*burnupIssue, []string, error) {
+	type sprintRow struct{ item, at, from, to string }
+	var log []sprintRow
+	sid := strconv.FormatInt(sprintID, 10)
+	if err := each(ctx, db.sql, `
+		SELECT item_id, at, COALESCE(from_id,''), COALESCE(to_id,'')
+		FROM changelog
+		WHERE field = 'sprint' AND COALESCE(at,'') != ''
+		  AND (instr(COALESCE(from_id,''), ?) > 0 OR instr(COALESCE(to_id,''), ?) > 0)
+		ORDER BY at, id`,
+		func(rows *sql.Rows) error {
+			var r sprintRow
+			if err := rows.Scan(&r.item, &r.at, &r.from, &r.to); err != nil {
+				return err
+			}
+			if slices.Contains(SprintIDs(r.from), sprintID) || slices.Contains(SprintIDs(r.to), sprintID) {
+				log = append(log, r)
+			}
+			return nil
+		}, sid, sid); err != nil {
+		return nil, nil, err
+	}
+
+	involved := map[string]*burnupIssue{}
+	for _, r := range log {
+		involved[r.item] = &burnupIssue{}
+	}
+	if err := each(ctx, db.sql, `
+		SELECT item_id, COALESCE(status_category,''), COALESCE(created_at,''), COALESCE(sprint_id, 0) = ?
+		FROM issues_raw
+		WHERE sprint_id = ? OR item_id IN (SELECT item_id FROM changelog WHERE field = 'sprint')`,
+		func(rows *sql.Rows) error {
+			var item string
+			var st burnupIssue
+			var seated bool
+			if err := rows.Scan(&item, &st.currentCat, &st.created, &seated); err != nil {
+				return err
+			}
+			if involved[item] == nil {
+				if !seated {
+					return nil
+				}
+				// In the sprint with no row that says so: created there.
+				st.memberAt = []memberEvent{{at: st.created, in: true}}
+			}
+			involved[item] = &st
+			return nil
+		}, sprintID, sprintID); err != nil {
+		return nil, nil, err
+	}
+
+	var moves []string
+	for _, r := range log {
+		st := involved[r.item]
+		left, joined := SprintMove(r.from, r.to)
+		out, in := slices.Contains(left, sprintID), slices.Contains(joined, sprintID)
+		if len(st.memberAt) == 0 && !in {
+			// The oldest row that names the sprint already has it on the from
+			// side, so the issue was created in it.
+			st.memberAt = append(st.memberAt, memberEvent{at: st.created, in: true})
+		}
+		if in || out {
+			st.memberAt = append(st.memberAt, memberEvent{at: r.at, in: in})
+			moves = append(moves, r.at)
+		}
+	}
+	return involved, moves, nil
+}
+
+// burnupProgress fills in each issue's status history and when work on it
+// began. The from-side of the oldest entry is the state before history began,
+// the same seed Derive's born-in-progress rule reads.
+func (db *DB) burnupProgress(ctx context.Context, sprintID int64, cats map[string]string, involved map[string]*burnupIssue) error {
+	if err := each(ctx, db.sql, `
+		SELECT c.item_id, c.at, COALESCE(c.from_id,''), COALESCE(c.to_id,'')
+		FROM changelog c
+		WHERE c.field = 'status' AND c.at != ''
+		  AND c.item_id IN (
+		      SELECT item_id FROM issues_raw WHERE sprint_id = ?
+		      UNION
+		      SELECT item_id FROM changelog WHERE field = 'sprint')
+		ORDER BY c.at, c.id`,
+		func(rows *sql.Rows) error {
+			var item, at, from, to string
+			if err := rows.Scan(&item, &at, &from, &to); err != nil {
+				return err
+			}
+			st, ok := involved[item]
+			if !ok {
+				return nil // status history of an issue this sprint never touched
+			}
+			if len(st.statuses) == 0 {
+				st.initialCat = cats[from]
+			}
+			st.statuses = append(st.statuses, stampCat{at: at, cat: cats[to]})
+			return nil
+		}, sprintID); err != nil {
+		return err
+	}
+
+	// When work began: the creation, for an issue already underway (or
+	// finished) before its history starts, else the first transition into
+	// in-progress or done. Empty means it never did.
+	for _, st := range involved {
+		if len(st.statuses) == 0 {
+			st.initialCat = st.currentCat
+		}
+		if begun(st.initialCat) {
+			st.startedAt = st.created
+			continue
+		}
+		if i := slices.IndexFunc(st.statuses, func(sc stampCat) bool { return begun(sc.cat) }); i >= 0 {
+			st.startedAt = st.statuses[i].at
+		}
+	}
+	return nil
+}
+
+func begun(cat string) bool { return cat == CategoryInProgress || cat == CategoryDone }
+
 // stampCat is one status transition: the category in force from `at` on.
 type stampCat struct {
 	at, cat string
 }
 
 // memberEvent is one sprint-membership change: in the sprint from `at` on
-// (arrival) or out of it from `at` on (departure). Item names the issue the
-// walk's first pass groups by; the per-issue replay slices drop it.
+// (arrival) or out of it from `at` on (departure). An empty `at` is a creation
+// the origin gave no date for, which holds for every day.
 type memberEvent struct {
-	at   string
-	in   bool
-	item string
-}
-
-// idInSprintValue says whether the sprint id appears in a changelog sprint
-// value — sprintIDs with the question narrowed to membership.
-func idInSprintValue(v string, id int64) bool {
-	for _, got := range sprintIDs(v) {
-		if got == id {
-			return true
-		}
-	}
-	return false
+	at string
+	in bool
 }
 
 // dayOf reads the UTC calendar day of a mirror stamp, "" when it is empty
@@ -381,10 +360,9 @@ func inSprintOn(events []memberEvent, day string) bool {
 }
 
 // categoryOn replays the status history to a day: the category of the
-// newest transition stamped on or before it, else the seed category (the
-// from-side of the oldest entry, falling back to the current row for an
-// issue with no history at all).
-func categoryOn(statuses []stampCat, initial, current string, day string) string {
+// newest transition stamped on or before it, else the category the issue had
+// before its history.
+func categoryOn(statuses []stampCat, initial, day string) string {
 	cat := ""
 	for _, sc := range statuses {
 		if dayOf(sc.at) <= day {
@@ -394,8 +372,5 @@ func categoryOn(statuses []stampCat, initial, current string, day string) string
 	if cat != "" {
 		return cat
 	}
-	if len(statuses) > 0 {
-		return initial
-	}
-	return current
+	return initial
 }

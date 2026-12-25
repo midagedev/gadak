@@ -725,6 +725,8 @@ export interface RetroDoc {
    * such an origin it is 0 forever — and "0 reopens" and "reopens cannot be
    * read here" are the same number but opposite sentences. The view drops the
    * reopen clause instead of printing a zero that reads as "no regressions".
+   * The state rows are read from start and finish dates there, and
+   * surprises, seen and moved have no answer.
    * Absent on an older server, where it reads as false.
    */
   reopen_unavailable?: boolean
