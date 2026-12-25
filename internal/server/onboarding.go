@@ -442,13 +442,25 @@ func (s *server) startSyncJob(cfg *config.Config, full bool) bool {
 	return true
 }
 
+// wantFull is full, except for a source whose first fill was cut off: the
+// onboarding's retry button asks for a full sync, and reading everything again
+// would throw away what the first try already stored (GDK-2140).
+func (s *server) wantFull(ctx context.Context, sourceID string, full bool) bool {
+	st, err := s.db.SyncState(ctx, sourceID)
+	if err != nil || st.LastFullSyncAt != nil {
+		return full
+	}
+	begun, err := s.db.FillResume(ctx, sourceID)
+	return full && (err != nil || begun == "")
+}
+
 func (s *server) runSyncJob(ctx context.Context, cfg *config.Config, full bool) {
 	// Always close activity when the job finishes (success, Jira fail, panic).
 	defer s.reportActivityPhase(sync.PhaseIdle)
 
 	s.reportActivityPhase(sync.PhaseIssues)
 	res, err := sync.Run(ctx, cfg, s.db, sync.Options{
-		Full: full,
+		Full: s.wantFull(ctx, sync.SourceID, full),
 		Progress: func(fetched, changed int) {
 			s.syncMu.Lock()
 			s.syncJob.Fetched, s.syncJob.Changed = fetched, changed
@@ -466,7 +478,7 @@ func (s *server) runSyncJob(ctx context.Context, cfg *config.Config, full bool) 
 	if jiraOK && cfg != nil && cfg.Linear != nil {
 		jiraFetched, jiraChanged := fetched, changed
 		lres, lerr := sync.RunLinear(ctx, cfg, s.db, sync.Options{
-			Full:         full,
+			Full:         s.wantFull(ctx, sync.LinearSourceID, full),
 			LinearClient: s.syncLinear,
 			Progress: func(f, c int) {
 				s.syncMu.Lock()
@@ -494,7 +506,7 @@ func (s *server) runSyncJob(ctx context.Context, cfg *config.Config, full bool) 
 		jiraFetched, jiraChanged := fetched, changed
 		s.reportActivityPhase(sync.PhaseDocuments)
 		cres, cerr := sync.RunConfluence(ctx, cfg, s.db, sync.Options{
-			Full: full,
+			Full: s.wantFull(ctx, sync.ConfluenceSourceID, full),
 			Progress: func(f, c int) {
 				s.syncMu.Lock()
 				s.syncJob.Fetched = jiraFetched + f

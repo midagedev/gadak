@@ -62,8 +62,9 @@ func (s *server) handlePageArtifact(w http.ResponseWriter, r *http.Request) {
 
 // serveAttachment serves attachment bytes from the on-disk cache, falling back
 // to the origin on a miss and caching what it fetches. key is the issue key,
-// or the page key when page is set. Bytes for an attachment id are immutable
-// upstream, so a hit is served with a long-lived validator and a cached
+// or the page key when page is set. An issue attachment's bytes are immutable
+// upstream, so a hit is served with a long-lived validator; a wiki file's are
+// not, so its hit is keyed by version and revalidated. Either way a cached
 // attachment keeps working with no credential at all — which is how the bundled
 // demo snapshot shows real images offline.
 //
@@ -90,9 +91,13 @@ func (s *server) serveAttachment(w http.ResponseWriter, r *http.Request, key, id
 	if page {
 		owner = pageOwner(key)
 	}
-	ck := s.attachmentCacheKey(owner, id)
+	ck, err := s.attachmentKeyOf(r.Context(), key, id, page)
+	if err != nil {
+		fail(w, http.StatusNotFound, "not_found")
+		return
+	}
 	if s.cache != nil {
-		if served := s.serveCached(w, r, ck, artifact); served {
+		if served := s.serveCached(w, r, ck, page, artifact); served {
 			return
 		}
 	}
@@ -171,7 +176,7 @@ func (s *server) serveAttachment(w http.ResponseWriter, r *http.Request, key, id
 			// On disk now: every later view is local, and a Range — this
 			// request's included — is answered by http.ServeContent off the
 			// file rather than by the origin.
-			if s.serveCached(w, r, ck, artifact) {
+			if s.serveCached(w, r, ck, page, artifact) {
 				return
 			}
 			// The bytes were written and then could not be read back. This
@@ -332,7 +337,7 @@ func rangeHeaders(r *http.Request) http.Header {
 // artifact mode the response policy is setArtifactGuards's, and the long-lived
 // validator has no place there: the route is no-store by contract, so an ETag
 // would be an instruction the same headers forbid following.
-func (s *server) serveCached(w http.ResponseWriter, r *http.Request, cacheKey string, artifact bool) bool {
+func (s *server) serveCached(w http.ResponseWriter, r *http.Request, cacheKey string, page, artifact bool) bool {
 	f, meta, err := s.cache.Get(cacheKey)
 	if err != nil {
 		return false
@@ -346,9 +351,15 @@ func (s *server) serveCached(w http.ResponseWriter, r *http.Request, cacheKey st
 		return true
 	}
 	w.Header().Set("Content-Type", meta.ContentType)
-	// The bytes behind an attachment id never change, so the browser may keep
-	// them for as long as it likes. This is what makes a second view instant.
-	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	// The bytes behind an issue attachment's id never change, so the browser may
+	// keep them for as long as it likes. This is what makes a second view
+	// instant. A wiki file can be replaced under the same URL (GDK-2150): the
+	// browser asks each time and a 304 answers it.
+	policy := "private, max-age=31536000, immutable"
+	if page {
+		policy = "private, no-cache"
+	}
+	w.Header().Set("Cache-Control", policy)
 	// The cache key, not the tag, used to be the ETag — so every response
 	// carried the site hostname and the workspace name (GDK-1621). An
 	// ETag is an opaque identity; it does not need to say what it is made
@@ -361,20 +372,32 @@ func (s *server) serveCached(w http.ResponseWriter, r *http.Request, cacheKey st
 
 // cacheStatus is what the client shows next to an attachment: "ready" once the
 // bytes are local, "pending" while they still have to come from the origin.
-// owner is the cache owner an issue or page detail hands in — the same string
-// attachmentCacheKey keys on.
-func (s *server) cacheStatus(owner, id string) string {
-	if s.cache == nil || !s.cache.Has(s.attachmentCacheKey(owner, id)) {
+func (s *server) cacheStatus(cacheKey string) string {
+	if s.cache == nil || !s.cache.Has(cacheKey) {
 		return "pending"
 	}
 	return "ready"
 }
 
 // attachmentCacheKey is the on-disk identity: site + profile + owner + id.
-// The owner is an issue key or "pages/"+page key (pageOwner) — one namespace
-// per item kind, so an issue and a page can never collide on the same id.
-func (s *server) attachmentCacheKey(owner, id string) string {
+// The owner is an issue key or attachcache.PageOwner — one namespace per item
+// kind, so an issue and a page can never collide on the same id. stamp and size
+// are the mirror row's, and count for a wiki file only.
+func (s *server) attachmentCacheKey(key string, page bool, id, stamp string, size int64) string {
+	owner := key
+	if page {
+		owner = attachcache.PageOwner(key, stamp, size)
+	}
 	return attachcache.Key(s.config().Site, s.profile, owner, id)
+}
+
+// attachmentKeyOf is attachmentCacheKey for a route that holds only the ids.
+func (s *server) attachmentKeyOf(ctx context.Context, key, id string, page bool) (string, error) {
+	if !page {
+		return s.attachmentCacheKey(key, false, id, "", 0), nil
+	}
+	stamp, size, err := s.db.PageAttachmentVersion(ctx, key, id)
+	return s.attachmentCacheKey(key, true, id, stamp, size), err
 }
 
 // attachmentBelongsTo reports whether the mirror lists id on key — an issue
@@ -423,8 +446,8 @@ func (s *server) attachmentIsHTML(ctx context.Context, key, id string, page bool
 
 // warmAttachments pre-downloads the inline-renderable attachments of an item the
 // user just opened, so the images are local before the browser asks for them.
-// key is the issue key, or the page key when page is set, as in
-// serveAttachment. Bounded and fire-and-forget: a failure only means the proxy
+// key is the issue's or the page's; page says which fetch path a miss takes.
+// Bounded and fire-and-forget: a failure only means the proxy
 // path handles it.
 func (s *server) warmAttachments(cfg *config.Config, key string, atts []detailAttachment, page bool) {
 	if s.cache == nil || !cfg.HasCredential() {
@@ -436,13 +459,9 @@ func (s *server) warmAttachments(cfg *config.Config, key string, atts []detailAt
 	if s.jobsCtx != nil && s.jobsCtx.Err() != nil {
 		return
 	}
-	owner := key
-	if page {
-		owner = pageOwner(key)
-	}
 	var pending []detailAttachment
 	for _, a := range atts {
-		if (a.IsImage || a.IsVideo) && !s.cache.Has(s.attachmentCacheKey(owner, a.ID)) {
+		if (a.IsImage || a.IsVideo) && !s.cache.Has(a.cacheKey) {
 			pending = append(pending, a)
 		}
 	}
@@ -480,9 +499,8 @@ func (s *server) warmAttachments(cfg *config.Config, key string, atts []detailAt
 				}
 				// Detached from the request: the browser may have moved on already.
 				id := a.ID
-				ck := s.attachmentCacheKey(owner, id)
-				log.Printf("server: attachment warm miss id=%s item=%s: %s", id, owner, s.cache.MissReason(ck, id))
-				if err := s.cache.Fill(ck, func() (io.ReadCloser, attachcache.Meta, error) {
+				log.Printf("server: attachment warm miss id=%s item=%s: %s", id, key, s.cache.MissReason(a.cacheKey, id))
+				if err := s.cache.Fill(a.cacheKey, func() (io.ReadCloser, attachcache.Meta, error) {
 					res, err := s.fetchAttachmentFor(ctx, cfg, key, id, nil, page)
 					if err != nil {
 						return nil, attachcache.Meta{}, err

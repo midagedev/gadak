@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/midagedev/gadak/internal/attachcache"
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/store"
 )
@@ -529,5 +533,65 @@ func TestDetailAttachmentsEmptyIsArray(t *testing.T) {
 		if string(raw) == "null" || string(raw) == "" {
 			t.Errorf("%s: attachments = %s, want [] — null kills DetailPanel's unguarded attachments.length", tc.name, raw)
 		}
+	}
+}
+
+// A wiki file replaced by a new version keeps its id and its URL (GDK-2150).
+// The bytes served must follow the mirror's row, the browser must ask again,
+// and a detail that warms its files must reach them.
+func TestReplacedWikiFileIsServedAnew(t *testing.T) {
+	db, cfg := fixturePages(t)
+	var body atomic.Value
+	body.Store("first")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/content/100/child/attachment/att9/download") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte(body.Load().(string)))
+	}))
+	t.Cleanup(srv.Close)
+	cfg.Site, cfg.Email, cfg.Token = srv.URL, "dana@example.com", "token"
+	put := func(version int, at string, size int64) {
+		t.Helper()
+		if _, err := db.UpsertPages(context.Background(), []store.PageRecord{{
+			Item:        store.Item{ID: "confluence:100", SourceID: "confluence", Kind: "page", ExternalID: "100", Key: "100", Title: "t", UpdatedAt: at},
+			Page:        store.Page{SpaceKey: "PROD", Version: version, Status: "current"},
+			Attachments: []store.Attachment{{ID: "confluence:att9", ExternalID: "att9", Filename: "plan.png", MimeType: "image/png", Size: size, CreatedAt: at}},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cache, err := attachcache.New(t.TempDir(), 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewWithCache(db, cfg, cache)
+	const path = apiBase + "pages/100/attachments/att9/content/"
+
+	put(3, "2026-08-02T00:00:00.000Z", 5)
+	first := get(t, h, path, nil)
+	if first.Body.String() != "first" || strings.Contains(first.Header().Get("Cache-Control"), "immutable") {
+		t.Errorf("first read = %q, Cache-Control %q", first.Body.String(), first.Header().Get("Cache-Control"))
+	}
+	seen := map[string]string{"If-None-Match": first.Header().Get("ETag")}
+	if again := get(t, h, path, seen); again.Code != http.StatusNotModified {
+		t.Errorf("same version answers %d, want 304", again.Code)
+	}
+
+	body.Store("second")
+	put(4, "2026-09-02T00:00:00.000Z", 6)
+	if got := get(t, h, path, seen); got.Body.String() != "second" {
+		t.Errorf("after the replacement %d %q, want the new file", got.Code, got.Body.String())
+	}
+
+	put(5, "2026-09-03T00:00:00.000Z", 7)
+	status := ""
+	for deadline := time.Now().Add(10 * time.Second); status != "ready" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		_ = json.Unmarshal(firstAttachmentOf(t, get(t, h, apiBase+"pages/100/", nil))["cache_status"], &status)
+	}
+	if status != "ready" {
+		t.Error("opening the page never warmed its file")
 	}
 }

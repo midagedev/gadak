@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -21,8 +22,30 @@ import (
 )
 
 // fillSite is a Jira that honours the JQL it is asked (project, the updated
-// bounds, the order) over a set of plain issues, two to a page.
+// bounds, the order) over a set of plain issues, two to a page. It speaks
+// Server's dialect when server is set.
 type fillSite struct {
+	server bool
+	// zone is the profile's time zone, which JQL times are read in. Empty: the
+	// profile names none, and they are read in the offset of the stamps.
+	zone     string
+	zoneHits int
+	// fields adds to or replaces the plain fields of one issue.
+	fields map[string]map[string]any
+	// histories is the changelog of one issue; none by default.
+	histories map[string][]any
+	// remoteStatus, when set, is the answer to every remote link read.
+	remoteStatus int
+	remoteHits   int
+	// issueStatus, when set, is the answer to a direct read of one issue.
+	issueStatus int
+	// uncounted names a project whose own count answers 500.
+	uncounted string
+	// keyScans counts the searches that ask for keys only.
+	keyScans int
+	// agile answers paths under /rest/agile/1.0/.
+	agile map[string]string
+
 	t  *testing.T
 	mu sync.Mutex
 	at map[string]string // key → updated
@@ -56,9 +79,16 @@ func sortedMapKeys(m map[string]string) []string {
 }
 
 func (s *fillSite) client() *jira.Client {
-	srv := httptest.NewServer(cloudtest.Wrap(s))
+	var h http.Handler = s
+	if !s.server {
+		h = cloudtest.Wrap(s)
+	}
+	srv := httptest.NewServer(h)
 	s.t.Cleanup(srv.Close)
 	c := jira.New(srv.URL, "someone@example.com", "secret-token")
+	if s.server {
+		c = jira.NewServer(srv.URL, "pat")
+	}
 	c.Retries, c.Backoff = 1, 0
 	return c
 }
@@ -80,9 +110,16 @@ func (s *fillSite) match(jql string) []string {
 		}
 		// Jira reads the literal to the minute, in the account's timezone.
 		when, _ := time.Parse(jira.Layout, at)
+		reads := when.Location()
+		if s.zone != "" {
+			var err error
+			if reads, err = time.LoadLocation(s.zone); err != nil {
+				s.t.Fatal(err)
+			}
+		}
 		ok := true
 		for _, m := range jqlBound.FindAllStringSubmatch(jql, -1) {
-			b, err := time.ParseInLocation("2006/01/02 15:04", m[2], when.Location())
+			b, err := time.ParseInLocation("2006/01/02 15:04", m[2], reads)
 			if err != nil {
 				s.t.Errorf("bad JQL time %q in %q", m[2], jql)
 			}
@@ -104,7 +141,32 @@ func (s *fillSite) match(jql string) []string {
 func (s *fillSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	switch r.URL.Path {
+	path := strings.Replace(r.URL.Path, "/rest/api/2/", "/rest/api/3/", 1)
+	if route, ok := strings.CutPrefix(path, "/rest/agile/1.0/"); ok {
+		if s.agile[route] == "" {
+			http.Error(w, `{"errorMessages":["no agile"]}`, http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(s.agile[route]))
+		return
+	}
+	if strings.HasSuffix(path, "/remotelink") {
+		s.remoteHits++
+		if s.remoteStatus != 0 {
+			http.Error(w, `{"errorMessages":["remote links"]}`, s.remoteStatus)
+			return
+		}
+		_, _ = w.Write([]byte(`[{"id":1,"object":{"url":"https://example.com/x","title":"x"}}]`))
+		return
+	}
+	if strings.HasPrefix(path, "/rest/api/3/issue/") && s.issueStatus != 0 {
+		http.Error(w, `{"errorMessages":["one issue"]}`, s.issueStatus)
+		return
+	}
+	switch path {
+	case "/rest/api/3/myself":
+		s.zoneHits++
+		_ = json.NewEncoder(w).Encode(map[string]string{"accountId": "me", "timeZone": s.zone})
 	case "/rest/api/3/status":
 		_, _ = w.Write(statusesJSON("en"))
 	case "/rest/api/3/priority":
@@ -114,14 +176,22 @@ func (s *fillSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/rest/api/3/search/approximate-count":
 		var body struct{ JQL string }
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		if s.uncounted != "" && strings.Contains(body.JQL, `project = "`+s.uncounted+`"`) {
+			http.Error(w, `{"errorMessages":["no count"]}`, http.StatusInternalServerError)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]int{"count": len(s.match(body.JQL))})
-	case "/rest/api/3/search/jql":
+	case "/rest/api/3/search/jql", "/rest/api/3/search":
 		var body struct {
-			JQL, Expand, NextPageToken string
+			JQL, NextPageToken  string
+			Expand              any
+			StartAt, MaxResults int
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		content := body.Expand != ""
-		if content {
+		content := body.Expand != nil
+		if !content {
+			s.keyScans++
+		} else {
 			n := s.searches
 			s.searches++
 			if s.onSearch != nil {
@@ -131,27 +201,29 @@ func (s *fillSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, `{"errorMessages":["cut off"]}`, http.StatusInternalServerError)
 				return
 			}
-			if body.NextPageToken == "" {
+			if body.NextPageToken == "" && body.StartAt == 0 {
 				s.jqls = append(s.jqls, body.JQL)
 			}
 		}
 		keys := s.match(body.JQL)
 		off, _ := strconv.Atoi(body.NextPageToken)
-		end := min(off+2, len(keys))
+		off += body.StartAt
+		end := min(off+min(2, body.MaxResults), len(keys))
 		out := []any{}
 		for _, k := range keys[min(off, len(keys)):end] {
 			if content {
 				s.served = append(s.served, k)
 			}
-			out = append(out, map[string]any{"id": strconv.Itoa(s.id[k]), "key": k,
-				"fields": map[string]any{
-					"summary": k + " at " + s.at[k], "project": map[string]any{"key": strings.Split(k, "-")[0]},
-					"issuetype": issueTypeObj("10002", "en"), "status": statusObj("1", "en"),
-					"created": "2026-01-01T10:00:00.000+0900", "updated": s.at[k],
-				},
-				"changelog": map[string]any{"total": 0, "histories": []any{}}})
+			fields := map[string]any{
+				"summary": k + " at " + s.at[k], "project": map[string]any{"key": strings.Split(k, "-")[0]},
+				"issuetype": issueTypeObj("10002", "en"), "status": statusObj("1", "en"),
+				"created": "2026-01-01T10:00:00.000+0900", "updated": s.at[k],
+			}
+			maps.Copy(fields, s.fields[k])
+			out = append(out, map[string]any{"id": strconv.Itoa(s.id[k]), "key": k, "fields": fields,
+				"changelog": map[string]any{"total": len(s.histories[k]), "histories": append([]any{}, s.histories[k]...)}})
 		}
-		page := map[string]any{"issues": out, "isLast": end >= len(keys)}
+		page := map[string]any{"issues": out, "isLast": end >= len(keys), "total": len(keys)}
 		if end < len(keys) {
 			page["nextPageToken"] = strconv.Itoa(end)
 		}
@@ -166,6 +238,14 @@ func day(n int) string { return fmt.Sprintf("2026-08-%02dT10:00:30.000+0900", n)
 func fillConfig(projects ...string) *config.Config {
 	cfg := testConfig()
 	cfg.Projects = projects
+	return cfg
+}
+
+func (s *fillSite) config(projects ...string) *config.Config {
+	cfg := fillConfig(projects...)
+	if s.server {
+		cfg.Kind = config.OriginJiraServer
+	}
 	return cfg
 }
 
@@ -320,7 +400,7 @@ func TestOlderJQLNeverStopsShortOfTheCursor(t *testing.T) {
 		{"2026-08-01T10:00:30.000Z", "+0000"},
 		{"2026-08-01T10:00:30.000Z", "+0900"},
 	} {
-		m := jqlBound.FindStringSubmatch(olderJQL("NMB", c.cursor))
+		m := jqlBound.FindStringSubmatch(olderJQL("NMB", c.cursor, nil))
 		bound, err := time.Parse("2006/01/02 15:04-0700", m[2]+c.zone)
 		if err != nil {
 			t.Fatal(err)
@@ -441,6 +521,12 @@ func fillLinear(t *testing.T, at map[string]string, failAt *int, served *[]strin
 				After  string
 				Filter struct {
 					UpdatedAt struct{ Gte, Lte string }
+					Team      struct {
+						ID struct {
+							Eq string
+							In []string
+						}
+					}
 				}
 			}
 		}
@@ -454,9 +540,22 @@ func fillLinear(t *testing.T, at map[string]string, failAt *int, served *[]strin
 			http.Error(w, "cut off", http.StatusInternalServerError)
 			return
 		}
+		// FIX is team t1, any other prefix XYZ team tXYZ.
+		teamOf := func(k string) (id, key string) {
+			key, _, _ = strings.Cut(k, "-")
+			if key == "FIX" {
+				return "t1", key
+			}
+			return "t" + key, key
+		}
+		asked := req.Variables.Filter.Team.ID
 		b := req.Variables.Filter.UpdatedAt
 		var keys []string
 		for k, u := range at {
+			team, _ := teamOf(k)
+			if (asked.Eq != "" && asked.Eq != team) || (asked.In != nil && !slices.Contains(asked.In, team)) {
+				continue
+			}
 			if (b.Gte == "" || u >= b.Gte) && (b.Lte == "" || u <= b.Lte) {
 				keys = append(keys, k)
 			}
@@ -467,10 +566,11 @@ func fillLinear(t *testing.T, at map[string]string, failAt *int, served *[]strin
 		nodes := []any{}
 		for _, k := range keys[min(off, len(keys)):end] {
 			*served = append(*served, k)
+			id, key := teamOf(k)
 			nodes = append(nodes, map[string]any{"id": "uuid-" + k, "identifier": k, "title": k + " at " + at[k],
 				"createdAt": "2026-01-01T00:00:00.000Z", "updatedAt": at[k],
 				"state": map[string]any{"id": "s1", "name": "Todo", "type": "unstarted"},
-				"team":  map[string]any{"id": "t1", "key": "FIX", "name": "Fix"}})
+				"team":  map[string]any{"id": id, "key": key, "name": key}})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"issues": map[string]any{
 			"pageInfo": map[string]any{"hasNextPage": end < len(keys), "endCursor": strconv.Itoa(end)}, "nodes": nodes}}})
@@ -529,6 +629,7 @@ func TestConfluenceSpaceBackfillGoesOnWhereItWasCutOff(t *testing.T) {
 		f.pages[id] = &confPage{ID: id, Space: "AAA", Title: id, Version: 1,
 			When: fmt.Sprintf("2026-08-%02dT10:00:00.000Z", i), BodyADF: `{"type":"doc","version":1,"content":[]}`}
 	}
+	f.pages["8001"].Comments = []confComment{{ID: "c80", Text: "early", When: "2026-08-01T11:00:00.000Z"}}
 	client := f.start()
 	db := newMirror(t)
 	ctx := context.Background()
@@ -541,7 +642,9 @@ func TestConfluenceSpaceBackfillGoesOnWhereItWasCutOff(t *testing.T) {
 		t.Fatalf("premise: %d bodies read before the cut, want 4", len(f.bodyGETs))
 	}
 	f.failSearchStart, f.bodyGETs = 0, nil
-	f.pages["8001"].Comments = []confComment{{ID: "c80", Text: "written between the runs", When: "2026-08-06T12:00:00.000Z"}}
+	// A reply: the id comparison at the end of the second run lists top-level
+	// comments only, so just the comment query can bring it.
+	f.pages["8001"].Comments[0].Replies = []confComment{{ID: "c81", Text: "written between the runs", When: "2026-08-08T12:00:00.000Z"}}
 	for tick := range 2 { // the second run finishes the space, the third asks for comments
 		if _, err := RunConfluence(ctx, cfg, db.DB, Options{ConfluenceClient: client}); err != nil {
 			t.Fatal(err)
@@ -561,8 +664,8 @@ func TestConfluenceSpaceBackfillGoesOnWhereItWasCutOff(t *testing.T) {
 	if err := db.DB.QueryRow(`SELECT (SELECT COUNT(*) FROM pages), (SELECT COUNT(*) FROM comments)`).Scan(&pages, &comments); err != nil {
 		t.Fatal(err)
 	}
-	if pages != 7 || comments != 1 {
-		t.Errorf("mirror holds %d pages and %d comments, want 7 and 1", pages, comments)
+	if pages != 7 || comments != 2 {
+		t.Errorf("mirror holds %d pages and %d comments, want 7 and 2", pages, comments)
 	}
 	if raw, _ := db.FillResume(ctx, ConfluenceSourceID); raw != "" {
 		t.Errorf("resume point left behind: %s", raw)
@@ -581,5 +684,188 @@ func TestConfluenceMarkGoesWithItsSpace(t *testing.T) {
 	r = loadFillResume(ctx, db.DB, ConfluenceSourceID, true, Options{})
 	if r.mark("OLD").Cursor != "" || r.mark("NEW").Cursor == "" {
 		t.Errorf("marks after the scope change: %+v", r.marks)
+	}
+}
+
+// wikiFill is a space AAA of seven pages, 8001 the oldest, listed two at a time.
+func wikiFill(t *testing.T) (*confFixture, *mirror, func(Options) (Result, error)) {
+	t.Helper()
+	f := newConfFixture(t)
+	f.searchPageSize, f.bodyStatus = 2, map[string]int{}
+	f.pages = map[string]*confPage{}
+	for i := 1; i <= 7; i++ {
+		id := fmt.Sprintf("80%02d", i)
+		f.pages[id] = &confPage{ID: id, Space: "AAA", Title: id, Version: 1,
+			When: fmt.Sprintf("2026-08-%02dT10:00:00.000Z", i), BodyADF: `{"type":"doc","version":1,"content":[]}`}
+	}
+	client, db := f.start(), newMirror(t)
+	return f, db, func(o Options) (Result, error) {
+		o.ConfluenceClient = client
+		return RunConfluence(context.Background(), confCfg([]string{"AAA"}), db.DB, o)
+	}
+}
+
+func countRows(t *testing.T, db *mirror, table string) (n int) {
+	t.Helper()
+	if err := db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM `+table).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// The mark used to pass pages that were listed and refused, and the next pass
+// went on behind them: once the credential was right, they stayed missing.
+func TestWikiPagesRefusedDuringTheFirstFillAreReadLater(t *testing.T) {
+	for name, c := range map[string]struct{ status, refused, cutAt int }{
+		"every page 403":          {403, 7, 0},
+		"every page 404":          {404, 7, 0},
+		"two of them, then a cut": {403, 2, 4},
+		"a whole page, a cut":     {404, 4, 6},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, db, run := wikiFill(t)
+			for i := 1; i <= c.refused; i++ {
+				f.bodyStatus[fmt.Sprintf("80%02d", i)] = c.status
+			}
+			f.failSearchStart = c.cutAt
+			_, _ = run(Options{})
+			f.bodyStatus, f.failSearchStart = nil, 0
+			if _, err := run(Options{}); err != nil {
+				t.Fatal(err)
+			}
+			if got := countRows(t, db, "pages"); got != 7 {
+				t.Errorf("%d of 7 pages after a pass that could read them all", got)
+			}
+		})
+	}
+}
+
+func TestWikiPageDeletedBetweenTheTwoPartsOfAFillGoes(t *testing.T) {
+	f, db, run := wikiFill(t)
+	f.failSearchStart = 4
+	if _, err := run(Options{}); err == nil {
+		t.Fatal("premise: the run must fail")
+	}
+	f.failSearchStart = 0
+	delete(f.pages, "8001")
+	f.bodyGETs = nil
+	res, err := run(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := countRows(t, db, "pages"); got != 6 || res.Deleted != 1 {
+		t.Errorf("%d pages, %d deleted; want 6 and 1", got, res.Deleted)
+	}
+	// 8004 is the boundary; 8001 is confirmed gone before it is deleted.
+	slices.Sort(f.bodyGETs)
+	if got := strings.Join(f.bodyGETs, " "); got != "8001 8004 8005 8006 8007" {
+		t.Errorf("read %q, want no page of the first part again", got)
+	}
+}
+
+// A comment moves no page stamp. Written while the space was being read, on a
+// page already read, it was behind a watermark taken from a later edit.
+func TestWikiCommentWrittenDuringTheFirstFillArrives(t *testing.T) {
+	f, db, run := wikiFill(t)
+	stored := 0
+	opts := Options{Progress: func(int, int) {
+		if stored++; stored > 1 {
+			return
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.pages["8001"].Comments = []confComment{{ID: "c1", Text: "during", When: "2026-08-20T10:00:00.000Z"}}
+		f.pages["8007"].When, f.pages["8007"].Version = "2026-08-20T11:00:00.000Z", 2
+	}}
+	for range 2 {
+		if _, err := run(opts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := countRows(t, db, "comments"); got != 1 {
+		t.Errorf("%d comments in the cache, want the one written during the fill", got)
+	}
+	if f.newestAsked != 1 {
+		t.Errorf("asked for the newest stamp %d times, want once per filled space", f.newestAsked)
+	}
+}
+
+// A Linear full pass deletes by its own listing, which runs newest first: an
+// issue edited before its page is read jumps ahead of the walk. So does the
+// hourly key listing.
+func TestLinearKeepsAnIssueEditedWhileItIsListed(t *testing.T) {
+	for name, opts := range map[string]Options{"full": {Full: true}, "reconcile": {Reconcile: true}} {
+		t.Run(name, func(t *testing.T) {
+			at := map[string]string{}
+			for i := 1; i <= 7; i++ {
+				at[fmt.Sprintf("FIX-%d", i)] = fmt.Sprintf("2026-08-%02dT10:00:00.000Z", i)
+			}
+			failAt, served := -1, []string{}
+			srv := fillLinear(t, at, &failAt, &served)
+			t.Cleanup(srv.Close)
+			db := newMirror(t)
+			ctx := context.Background()
+			client := testLinearClient(t, srv)
+			if _, err := RunLinear(ctx, linearTestConfig(), db.DB, Options{LinearClient: client}); err != nil {
+				t.Fatal(err)
+			}
+			// Both listings store a changed newest issue from their first page.
+			at["FIX-7"] = "2026-08-19T10:00:00.000Z"
+			moved := false
+			opts.LinearClient = client
+			skip := 0
+			if opts.Reconcile {
+				skip = 1                                 // the incremental listing stores FIX-7 first
+				at["FIX-6"] = "2026-08-05T12:00:00.000Z" // back in time: the key listing's to find
+			}
+			opts.Progress = func(int, int) {
+				if skip > 0 || moved {
+					skip--
+					return
+				}
+				moved = true
+				at["FIX-2"] = "2026-08-20T10:00:00.000Z"
+			}
+			res, err := RunLinear(ctx, linearTestConfig(), db.DB, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !moved {
+				t.Fatal("premise: nothing was edited during the listing")
+			}
+			if got := mirroredSummaries(t, db)["FIX-2"]; res.Deleted != 0 || got != "FIX-2 at 2026-08-20T10:00:00.000Z" {
+				t.Errorf("deleted %d, FIX-2 = %q; want it kept and current", res.Deleted, got)
+			}
+		})
+	}
+}
+
+// A team with no issue yet leaves no stamp to ask for changes from. Its first
+// issue, created while the next team was read, was behind the watermark.
+func TestFirstIssueOfAnEmptyLinearTeamArrives(t *testing.T) {
+	at := map[string]string{"BBB-1": day(1), "BBB-2": day(2), "BBB-3": day(3)}
+	for k, v := range at {
+		at[k] = jira.ISOTime(v)
+	}
+	failAt, served := -1, []string{}
+	srv := fillLinear(t, at, &failAt, &served)
+	t.Cleanup(srv.Close)
+	db := newMirror(t)
+	cfg := &config.Config{Linear: &config.LinearConfig{APIKey: "k", TeamIDs: []string{"tAAA", "tBBB"}}}
+	answer, asked := srv.Config.Handler, 0
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer.ServeHTTP(w, r)
+		if asked++; asked == 1 { // AAA has just answered "none"
+			at["AAA-1"], at["BBB-1"] = "2026-08-20T10:00:00.000Z", "2026-08-20T10:10:00.000Z"
+		}
+	})
+	opts := Options{LinearClient: testLinearClient(t, srv)}
+	for range 2 {
+		if _, err := RunLinear(context.Background(), cfg, db.DB, opts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if have := mirroredSummaries(t, db); len(have) != 4 || have["AAA-1"] == "" {
+		t.Errorf("cache holds %v, want AAA-1 too", have)
 	}
 }

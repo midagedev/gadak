@@ -38,7 +38,9 @@ type fillMark struct {
 //
 // A mark is only as good as what read the rows in front of it, so the stored
 // document names those rules (fields asked for, schema level, locale) and a
-// document with other rules is not used.
+// document with other rules is not used. Nor is any by a pass that was asked to
+// be full: whoever types --full wants everything read again. Such a pass
+// leaves marks of its own, for the next one that nobody asked to be full.
 type fillResume struct {
 	db       *store.DB
 	sourceID string
@@ -67,7 +69,7 @@ func loadFillResume(ctx context.Context, db *store.DB, sourceID string, on bool,
 	}
 	r.stored = true
 	var doc fillDocument
-	if !on || json.Unmarshal([]byte(raw), &doc) != nil || doc.Rules != r.rules {
+	if !on || opts.Full || json.Unmarshal([]byte(raw), &doc) != nil || doc.Rules != r.rules {
 		return r
 	}
 	for scope, m := range doc.Marks {
@@ -214,6 +216,10 @@ type fillWalk struct {
 	history func(scope, upTo string, committed func(stamps []string)) error
 	// changes lists what a scope saw at or after since.
 	changes func(scope, since string) error
+	// complete is set when this walk alone decides what the origin holds:
+	// Linear's full pass deletes by it, and nothing later in the pass fetches
+	// what it missed. Jira's key reconcile does both.
+	complete bool
 }
 
 // run returns the watermark the pass may record, or "" when the newest stamp
@@ -226,6 +232,9 @@ type fillWalk struct {
 // pass that went on from it. One request per scope closes both. The watermark
 // is the newest Since, not anything the second listing found: a change made
 // while that ran must stay ahead of it.
+//
+// A complete walk runs it for a single scope too: an issue edited before its
+// page was read jumps to the front of a newest-first listing and is not seen.
 func (w fillWalk) run(ctx context.Context, scopes []string) (string, error) {
 	r := w.resume
 	for _, s := range scopes {
@@ -239,16 +248,18 @@ func (w fillWalk) run(ctx context.Context, scopes []string) (string, error) {
 		}
 		r.finish(ctx, s)
 	}
-	if !r.resumed && len(scopes) < 2 {
+	if !r.resumed && len(scopes) < 2 && !w.complete {
 		return "", nil
 	}
 	floors := make([]string, 0, len(scopes))
 	for _, s := range scopes {
 		since := r.mark(s).Since
-		if since == "" {
+		if since == "" && !w.complete {
 			continue // an empty scope; the key reconcile finds what is new in it
 		}
-		floors = append(floors, since)
+		if since != "" {
+			floors = append(floors, since)
+		}
 		if err := w.changes(s, since); err != nil {
 			return "", err
 		}
@@ -275,17 +286,21 @@ func scopeList(scope string) []string {
 
 // olderJQL is fullJQL from a cursor down. The cursor is rounded up by the
 // overlap: JQL reads a time to the minute, and `<=` that minute would drop
-// the issues later in it. It is formatted in the origin's own offset, as in
-// jqlTime. A stamp spelled with Z names no account offset (the built-in
-// tracker keeps some, and reads JQL in its machine's zone), so the bound then
-// leaves room for the easternmost one: reading a few issues again is a no-op,
-// skipping them is not.
-func olderJQL(project, cursor string) string {
+// the issues later in it. It is written on the same clock as jqlTime. Without
+// one, a stamp spelled with Z says nothing about the account's offset either
+// (the built-in tracker keeps some), so the bound then leaves room for the
+// easternmost one: reading a few issues again is a no-op, skipping them is
+// not.
+func olderJQL(project, cursor string, loc *time.Location) string {
 	t, _ := stampTime(cursor) // checked when the mark was loaded
-	if strings.HasSuffix(cursor, "Z") {
+	t = t.Add(overlap)
+	switch {
+	case loc != nil:
+		t = clockCeil(t, loc)
+	case strings.HasSuffix(cursor, "Z"):
 		t = t.Add(14 * time.Hour)
 	}
-	clause := fmt.Sprintf("updated <= %q", t.Add(overlap).Format("2006/01/02 15:04"))
+	clause := fmt.Sprintf("updated <= %q", t.Format(jqlMinute))
 	if project != "" {
 		clause = fmt.Sprintf("project = %q AND %s", project, clause)
 	}
@@ -314,8 +329,9 @@ func (l jiraListing) run(ctx context.Context, res *Result) (string, error) {
 	if res.Full {
 		floor, err := fillWalk{resume: l.resume, history: l.history(ctx, "full sync: "), changes: func(p, since string) error {
 			l.catchUp()
-			l.begin("full sync: "+l.label(p)+" — changes since "+sinceLabel(since), "", false)
-			return l.c.Search(ctx, incrementalJQL(scopeList(p), since), l.fieldIDs, true, l.page)
+			loc := l.zone(ctx)
+			l.begin("full sync: "+l.label(p)+" — changes since "+sinceLabel(since, loc), "", false)
+			return l.c.Search(ctx, incrementalJQL(scopeList(p), since, loc), l.fieldIDs, true, l.page)
 		}}.run(ctx, scopesOrAll(l.cfg.Projects))
 		return cmp.Or(floor, l.newest()), err
 	}
@@ -327,6 +343,11 @@ func (l jiraListing) run(ctx context.Context, res *Result) (string, error) {
 	// watermark stays at what that listing saw.
 	floor := l.newest()
 	return floor, l.backfill(ctx, res)
+}
+
+// zone is asked for only by a listing with a time bound; a first fill has none.
+func (l jiraListing) zone(ctx context.Context) *time.Location {
+	return l.opts.zone.resolve(ctx, l.c, l.opts)
 }
 
 func (l jiraListing) label(project string) string {
@@ -342,7 +363,7 @@ func (l jiraListing) history(ctx context.Context, what string) func(p, upTo stri
 	return func(p, upTo string, committed func([]string)) error {
 		jql, start := fullJQL(p), what+l.label(p)
 		if t, ok := stampTime(upTo); ok {
-			jql = olderJQL(p, upTo)
+			jql = olderJQL(p, upTo, l.zone(ctx))
 			start += " — going on from " + t.Format("2006-01-02 15:04")
 		}
 		l.begin(start, jql, true)
@@ -362,11 +383,12 @@ func (l jiraListing) history(ctx context.Context, what string) func(p, upTo stri
 
 // incremental asks for what changed since the watermark.
 func (l jiraListing) incremental(ctx context.Context) error {
-	l.begin("incremental: "+scopeLabel(l.cfg)+" — changes since "+sinceLabel(l.state.Watermark), "", false)
+	loc := l.zone(ctx)
+	l.begin("incremental: "+scopeLabel(l.cfg)+" — changes since "+sinceLabel(l.state.Watermark, loc), "", false)
 	if l.pre.discoveryMode && !l.cfg.HasBuiltInOrigin() {
 		l.opts.logf("tip: run `gadak sync --full` once to auto-configure custom fields")
 	}
-	return l.c.Search(ctx, incrementalJQL(l.cfg.Projects, l.state.Watermark), l.fieldIDs, true, l.page)
+	return l.c.Search(ctx, incrementalJQL(l.cfg.Projects, l.state.Watermark, loc), l.fieldIDs, true, l.page)
 }
 
 // backfill reads the history of a widened scope's added projects (GDK-2051).

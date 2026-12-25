@@ -643,6 +643,16 @@ func (db *DB) migrateOnce(ctx context.Context, want int) (rewrote bool, err erro
 					return fmt.Errorf("migration 51 backfill: %w", err)
 				}
 			}
+			// v59: the carry-over rule grew the sprint an issue was created in
+			// (GDK-2184), and the index holds NFC (GDK-2187).
+			if i+1 == 59 {
+				if err := backfillCarryover(tx); err != nil {
+					return fmt.Errorf("migration 59 backfill: %w", err)
+				}
+				if err := reindexDecomposed(ctx, tx); err != nil {
+					return fmt.Errorf("migration 59 index: %w", err)
+				}
+			}
 		}
 		// user_version is the migration level; sync_state.schema_version is the
 		// documented mirror of it and has to move with it.

@@ -114,7 +114,9 @@ func (db *DB) UpsertIssues(ctx context.Context, b Batch) (int, error) {
 				batchKeys = append(batchKeys, r.Item.Key)
 			}
 		}
-		if err := recomputeEpicKeys(tx, batchKeys); err != nil {
+		sourceID := b.Records[0].Item.SourceID
+		moved, err := recomputeParentChain(tx, sourceID, batchKeys, b.EpicsFromChildren)
+		if err != nil {
 			return nil, err
 		}
 		if err := cacheStatusCatalog(tx, b); err != nil {
@@ -130,16 +132,11 @@ func (db *DB) UpsertIssues(ctx context.Context, b Batch) (int, error) {
 		// a page that carries the blocker but not the blocked issue must
 		// still move the blocked row's open_blockers (C4). The full sweep at
 		// the end of a full sync (RecomputeOpenBlockers) covers the rest.
-		if len(b.Records) > 0 {
-			blockerKeys := batchKeys
-			if len(linkTouched) > 0 && len(batchKeys) > 0 {
-				blockerKeys = append(append([]string{}, batchKeys...), linkTouched...)
-			}
-			if err := recomputeOpenBlockers(tx, b.Records[0].Item.SourceID, blockerKeys); err != nil {
-				return nil, err
-			}
+		unblocked, err := recomputeOpenBlockers(tx, sourceID, append(batchKeys, linkTouched...))
+		if err != nil {
+			return nil, err
 		}
-		return mapKeys(sources), nil
+		return append(append(mapKeys(sources), moved...), unblocked...), nil
 	})
 	if err != nil {
 		return 0, err
@@ -168,26 +165,24 @@ const epicKeySelect = `
 // children of a parent that just landed. An empty/nil keys recomputes the
 // whole table: full-sync final pass (RecomputeEpicKeys) and the v11
 // backfill shape in schema.go.
-func recomputeEpicKeys(tx *sql.Tx, keys []string) error {
+//
+// It returns the sources whose rows moved (updateDerived).
+func recomputeEpicKeys(tx *sql.Tx, keys []string) ([]string, error) {
+	const update = `
+		UPDATE issues_raw SET epic_key = (` + epicKeySelect + `)
+		WHERE epic_key IS NOT (` + epicKeySelect + `)`
 	if len(keys) == 0 {
-		_, err := tx.Exec(`UPDATE issues_raw SET epic_key = (` + epicKeySelect + `)`)
-		return err
+		return updateDerived(tx, update+` RETURNING item_id`)
 	}
 	affected, err := affectedEpicKeys(tx, keys)
-	if err != nil {
-		return err
-	}
-	if len(affected) == 0 {
-		return nil
+	if err != nil || len(affected) == 0 {
+		return nil, err
 	}
 	payload, err := json.Marshal(affected)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = tx.Exec(`
-		UPDATE issues_raw SET epic_key = (`+epicKeySelect+`)
-		WHERE key IN (SELECT value FROM json_each(?))`, string(payload))
-	return err
+	return updateDerived(tx, update+` AND key IN (SELECT value FROM json_each(?)) RETURNING item_id`, string(payload))
 }
 
 // affectedEpicKeys is the batch plus its children and grandchildren. The
@@ -231,7 +226,7 @@ func affectedEpicKeys(tx *sql.Tx, batchKeys []string) ([]string, error) {
 // calls this once after every page has been upserted; per-batch upserts
 // only recompute the batch and its parent-chain dependents (GDK-755).
 func (db *DB) RecomputeEpicKeys(ctx context.Context) error {
-	return db.write(ctx, func(tx *sql.Tx) error {
+	return db.mutate(ctx, func(tx *sql.Tx) ([]string, error) {
 		return recomputeEpicKeys(tx, nil)
 	})
 }
@@ -318,21 +313,17 @@ func upsertRecord(tx *sql.Tx, b Batch, r IssueRecord) (upsertResult, error) {
 	// Force writes the row whatever the stamp says, which would otherwise
 	// make the returned count read "every row changed" on a full pass — and
 	// "N fetched, N changed" is not an answer, it is a restatement (GDK-1457).
-	// So when Force is on, ask what the mirror held first and keep `changed`
-	// meaning what it has always meant: the origin's row differs from the
-	// mirror's. One indexed lookup, only on the paths that set Force (a full
-	// pass, a locale rebuild, a write-through) — each of which already paid a
-	// network fetch for this row.
+	// So ask what the mirror held first and keep `changed` meaning what it has
+	// always meant: the origin's row differs from the mirror's. The same
+	// lookup answers whether the issue has moved to another key.
 	stampMoved := true
-	if b.Force {
-		var prev sql.NullString
-		switch err := tx.QueryRow(`SELECT updated_at FROM items WHERE id = ?`, it.ID).Scan(&prev); {
-		case errors.Is(err, sql.ErrNoRows):
-		case err != nil:
-			return upsertResult{}, err
-		default:
-			stampMoved = prev.Valid != (it.UpdatedAt != "") || prev.String != it.UpdatedAt
-		}
+	var prev, prevKey sql.NullString
+	switch err := tx.QueryRow(`SELECT updated_at, key FROM items WHERE id = ?`, it.ID).Scan(&prev, &prevKey); {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return upsertResult{}, err
+	default:
+		stampMoved = prev.Valid != (it.UpdatedAt != "") || prev.String != it.UpdatedAt
 	}
 
 	// The conditional DO UPDATE is the change detector: no RETURNING row means
@@ -360,6 +351,10 @@ func upsertRecord(tx *sql.Tx, b Batch, r IssueRecord) (upsertResult, error) {
 		return upsertResult{}, nil
 	}
 	if err != nil {
+		return upsertResult{}, err
+	}
+	// Before anything below looks for this issue by its key.
+	if err := moveIssueKey(tx, it.SourceID, prevKey.String, it.Key); err != nil {
 		return upsertResult{}, err
 	}
 
@@ -538,12 +533,13 @@ func upsertRecord(tx *sql.Tx, b Batch, r IssueRecord) (upsertResult, error) {
 // ReplaceProjectVersions upserts one project's version catalog and deletes
 // rows for that project whose id is no longer in the catalog. The catalog is
 // the origin; this table is a cache (GDK-532). An empty list clears the
-// project. Rows with an empty id are skipped (no join key).
+// project. Rows with an empty id are skipped (no join key). Issues that name a
+// renamed version get the new name in the same transaction.
 func (db *DB) ReplaceProjectVersions(ctx context.Context, projectKey string, rows []VersionRow) error {
 	if projectKey == "" {
 		return nil
 	}
-	return db.write(ctx, func(tx *sql.Tx) error {
+	return db.mutate(ctx, func(tx *sql.Tx) ([]string, error) {
 		keep := make([]string, 0, len(rows))
 		for _, r := range rows {
 			if r.ID == "" {
@@ -561,20 +557,22 @@ func (db *DB) ReplaceProjectVersions(ctx context.Context, projectKey string, row
 					release_date = excluded.release_date`,
 				r.ID, projectKey, r.Name, boolInt(r.Released), boolInt(r.Archived), nz(r.ReleaseDate),
 			); err != nil {
-				return fmt.Errorf("version %s: %w", r.ID, err)
+				return nil, fmt.Errorf("version %s: %w", r.ID, err)
 			}
 		}
 		if len(keep) == 0 {
 			_, err := tx.Exec(`DELETE FROM versions WHERE project_key = ?`, projectKey)
-			return err
+			return nil, err
 		}
 		keepJSON, err := json.Marshal(keep)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		_, err = tx.Exec(`DELETE FROM versions WHERE project_key = ? AND id NOT IN (SELECT value FROM json_each(?))`,
-			projectKey, string(keepJSON))
-		return err
+		if _, err := tx.Exec(`DELETE FROM versions WHERE project_key = ? AND id NOT IN (SELECT value FROM json_each(?))`,
+			projectKey, string(keepJSON)); err != nil {
+			return nil, err
+		}
+		return refreshFixVersionNames(tx, projectKey)
 	})
 }
 
@@ -1150,10 +1148,11 @@ func (db *DB) deleteItems(ctx context.Context, sourceID string, keys []string, g
 				err = tx.QueryRow(`SELECT id, rowid FROM items WHERE source_id = ? AND key = ?`, sourceID, key).Scan(&id, &rowid)
 			} else {
 				var got PageStamp
-				err = tx.QueryRow(`SELECT it.id, it.rowid, COALESCE(p.version, 0), COALESCE(it.updated_at, ''), COALESCE(it.synced_at, '')
+				err = tx.QueryRow(`SELECT it.id, it.rowid, COALESCE(p.version, 0), COALESCE(it.updated_at, ''), COALESCE(it.synced_at, ''),
+					COALESCE(p.parent_id, ''), COALESCE(p.labels, '')
 					FROM items it JOIN pages p ON p.item_id = it.id
 					WHERE it.source_id = ? AND it.key = ?`, sourceID, key).
-					Scan(&id, &rowid, &got.Version, &got.UpdatedAt, &got.SyncedAt)
+					Scan(&id, &rowid, &got.Version, &got.UpdatedAt, &got.SyncedAt, &got.ParentID, &got.Labels)
 				if err == nil && got != guards[key] {
 					continue
 				}
@@ -1172,10 +1171,7 @@ func (db *DB) deleteItems(ctx context.Context, sourceID string, keys []string, g
 			if _, err := tx.Exec(`DELETE FROM items WHERE id = ?`, id); err != nil {
 				return nil, err
 			}
-			if _, err := tx.Exec(`
-				INSERT INTO deleted_items (key, source_id, deleted_at) VALUES (?,?,?)
-				ON CONFLICT(source_id, key) DO UPDATE SET deleted_at = excluded.deleted_at`,
-				key, sourceID, at); err != nil {
+			if err := tombstone(tx, sourceID, key, at); err != nil {
 				return nil, err
 			}
 			deleted++
@@ -1191,16 +1187,18 @@ func (db *DB) deleteItems(ctx context.Context, sourceID string, keys []string, g
 		}
 		// Children still carry parent_key of a deleted epic; scoped
 		// recompute walks those keys (json_each, not the missing row).
-		if err := recomputeEpicKeys(tx, keys); err != nil {
+		moved, err := recomputeEpicKeys(tx, keys)
+		if err != nil {
 			return nil, err
 		}
 		// A deleted blocker leaves its target outside the mirror, which is
 		// not blocking (flow.go) — the blocked issues' counts must drop.
 		// Same widening as the epic recompute.
-		if err := recomputeOpenBlockers(tx, sourceID, keys); err != nil {
+		unblocked, err := recomputeOpenBlockers(tx, sourceID, keys)
+		if err != nil {
 			return nil, err
 		}
-		return []string{sourceID}, nil
+		return append(append(moved, unblocked...), sourceID), nil
 	})
 	if err != nil {
 		return 0, err
@@ -1401,7 +1399,10 @@ type ReconcileStats struct {
 	At             string `json:"at,omitempty"`
 	UpstreamKeys   int    `json:"upstream_keys"`
 	MissingFetched int    `json:"missing_fetched"`
-	GoneDeleted    int    `json:"gone_deleted"`
+	// ChangedFetched counts rows both sides held but not at the same
+	// `updated`, which the pass read again (GDK-2149).
+	ChangedFetched int `json:"changed_fetched"`
+	GoneDeleted    int `json:"gone_deleted"`
 }
 
 // Ran reports whether a reconcile pass has recorded a tally here.
@@ -1419,13 +1420,15 @@ func (db *DB) SyncState(ctx context.Context, sourceID string) (SyncState, error)
 		       st.schema_version, src.synced_at,
 		       st.first_sync_at, st.sync_count, st.last_notified_at, st.locale,
 		       st.scope_hash, st.reconcile_at,
-		       st.reconcile_upstream_keys, st.reconcile_missing_fetched, st.reconcile_gone_deleted
+		       st.reconcile_upstream_keys, st.reconcile_missing_fetched, st.reconcile_changed_fetched,
+		       st.reconcile_gone_deleted
 		FROM sync_state st LEFT JOIN sources src ON src.id = st.source_id
 		WHERE st.source_id = ?`, sourceID).
 		Scan(&wm, &s.Version, &s.LastFullSyncAt, &s.LastError, &s.SchemaVersionRow, &s.SyncedAt,
 			&s.FirstSyncAt, &s.SyncCount, &s.LastNotifiedAt, &loc,
 			&scope, &reconciledAt,
-			&s.Reconcile.UpstreamKeys, &s.Reconcile.MissingFetched, &s.Reconcile.GoneDeleted)
+			&s.Reconcile.UpstreamKeys, &s.Reconcile.MissingFetched, &s.Reconcile.ChangedFetched,
+			&s.Reconcile.GoneDeleted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, nil
 	}
@@ -1608,14 +1611,15 @@ func (db *DB) RecordReconcile(ctx context.Context, sourceID string, r ReconcileS
 		_, err := tx.Exec(`
 			INSERT INTO sync_state (source_id, schema_version, version,
 			                       reconcile_at, reconcile_upstream_keys,
-			                       reconcile_missing_fetched, reconcile_gone_deleted)
-			VALUES (?,?,0,?,?,?,?)
+			                       reconcile_missing_fetched, reconcile_changed_fetched, reconcile_gone_deleted)
+			VALUES (?,?,0,?,?,?,?,?)
 			ON CONFLICT(source_id) DO UPDATE SET
 				reconcile_at = excluded.reconcile_at,
 				reconcile_upstream_keys = excluded.reconcile_upstream_keys,
 				reconcile_missing_fetched = excluded.reconcile_missing_fetched,
+				reconcile_changed_fetched = excluded.reconcile_changed_fetched,
 				reconcile_gone_deleted = excluded.reconcile_gone_deleted`,
-			sourceID, db.schemaVersion, at, r.UpstreamKeys, r.MissingFetched, r.GoneDeleted)
+			sourceID, db.schemaVersion, at, r.UpstreamKeys, r.MissingFetched, r.ChangedFetched, r.GoneDeleted)
 		return err
 	})
 }
@@ -1639,6 +1643,33 @@ func (db *DB) SetFillResume(ctx context.Context, sourceID, doc string) error {
 			VALUES (?, ?, 0, ?)
 			ON CONFLICT(source_id) DO UPDATE SET fill_resume = excluded.fill_resume`,
 			sourceID, db.schemaVersion, nz(doc))
+		return err
+	})
+}
+
+// RefetchKeys lists the issues of a source stored without all their parts,
+// for the next reconcile to read again. internal/sync owns the rule.
+func (db *DB) RefetchKeys(ctx context.Context, sourceID string) ([]string, error) {
+	var doc sql.NullString
+	err := db.sql.QueryRowContext(ctx, `SELECT refetch_keys FROM sync_state WHERE source_id = ?`, sourceID).Scan(&doc)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return parseArray(&doc.String), err
+}
+
+// SetRefetchKeys replaces that list. Bookkeeping: `version` stays.
+func (db *DB) SetRefetchKeys(ctx context.Context, sourceID string, keys []string) error {
+	var doc any
+	if len(keys) > 0 {
+		doc = jsonArray(keys)
+	}
+	return db.write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			INSERT INTO sync_state (source_id, schema_version, version, refetch_keys)
+			VALUES (?, ?, 0, ?)
+			ON CONFLICT(source_id) DO UPDATE SET refetch_keys = excluded.refetch_keys`,
+			sourceID, db.schemaVersion, doc)
 		return err
 	})
 }
@@ -1951,14 +1982,16 @@ func mapKeys(m map[string]bool) []string {
 // what the origin no longer lists is gone from the mirror. Both are cheap
 // full listings, so there is no incremental path to drift from (GDK-1654).
 //
-// It also re-derives every issue row's sprint_state from the sprint rows it
-// just wrote (GDK-1661): the denormalized column is projected from the issue
-// payload, and closing a sprint moves no `updated` on the done issues that
-// stay in it, so the issue pass can never refresh it — the sprint listing is
-// the only observation path the state change has. A correlated subquery, not
-// UPDATE … FROM: the driver's SQLite version is not pinned. An issue whose
+// It also re-derives every issue row's sprint_state and sprint_name from the
+// sprint rows it just wrote (GDK-1661): the denormalized columns are projected
+// from the issue payload, and closing or renaming a sprint moves no `updated`
+// on the issues in it, so the issue pass can never refresh them — the sprint
+// listing is the only observation path the change has. An issue whose
 // sprint_id has no sprints row (a board list the credential cannot read) is
 // untouched — the projected value stays as the answer.
+//
+// This runs on every tick, so it moves the version only when the listing or
+// an issue row really changed.
 //
 // kept are the mirror's own rows for sprints the pass could not read. They go
 // back unchanged and after the derive: they are older than the issues the same
@@ -1967,17 +2000,21 @@ func (db *DB) ReplaceAgile(ctx context.Context, sourceID string, boards []BoardR
 	if sourceID == "" {
 		return nil
 	}
-	return db.write(ctx, func(tx *sql.Tx) error {
+	return db.mutate(ctx, func(tx *sql.Tx) ([]string, error) {
+		before, err := agileListing(tx, sourceID)
+		if err != nil {
+			return nil, err
+		}
 		if _, err := tx.Exec(`DELETE FROM sprints WHERE source_id = ?`, sourceID); err != nil {
-			return err
+			return nil, err
 		}
 		if _, err := tx.Exec(`DELETE FROM boards WHERE source_id = ?`, sourceID); err != nil {
-			return err
+			return nil, err
 		}
 		for _, b := range boards {
 			if _, err := tx.Exec(`INSERT INTO boards (source_id, id, name, type, project_key) VALUES (?,?,?,?,?)`,
 				sourceID, b.ID, b.Name, b.Type, b.ProjectKey); err != nil {
-				return fmt.Errorf("board %d: %w", b.ID, err)
+				return nil, fmt.Errorf("board %d: %w", b.ID, err)
 			}
 		}
 		insert := func(s SprintRow) error {
@@ -1999,7 +2036,7 @@ func (db *DB) ReplaceAgile(ctx context.Context, sourceID string, boards []BoardR
 		}
 		for _, s := range sprints {
 			if err := insert(s); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		// The same transaction, so a reader never sees the new sprint rows
@@ -2010,27 +2047,45 @@ func (db *DB) ReplaceAgile(ctx context.Context, sourceID string, boards []BoardR
 		// to hold the same sprint_id. sprint_id IS NOT NULL lets the partial
 		// issues_sprint index (v30) enumerate candidates instead of walking
 		// the whole table — this runs on every tick.
-		if _, err := tx.Exec(`
-			UPDATE issues_raw SET sprint_state = (
-				SELECT s.state FROM sprints s
-				WHERE s.source_id = ? AND s.id = issues_raw.sprint_id
-			)
-			WHERE sprint_id IS NOT NULL AND EXISTS (
-				SELECT 1 FROM sprints s
-				JOIN items it ON it.id = issues_raw.item_id AND it.source_id = s.source_id
-				WHERE s.source_id = ? AND s.id = issues_raw.sprint_id
-			)`,
-			sourceID, sourceID,
-		); err != nil {
-			return fmt.Errorf("sprint_state derive: %w", err)
+		moved, err := updateDerived(tx, `
+			UPDATE issues_raw SET sprint_state = s.state,
+				sprint_name = COALESCE(NULLIF(s.name, ''), issues_raw.sprint_name)
+			FROM sprints s
+			WHERE issues_raw.sprint_id IS NOT NULL
+			  AND s.source_id = ?1 AND s.id = issues_raw.sprint_id
+			  AND issues_raw.item_id IN (SELECT id FROM items WHERE source_id = ?1)
+			  AND (issues_raw.sprint_state IS NOT s.state
+			       OR issues_raw.sprint_name IS NOT COALESCE(NULLIF(s.name, ''), issues_raw.sprint_name))
+			RETURNING item_id`, sourceID)
+		if err != nil {
+			return nil, fmt.Errorf("sprint derive: %w", err)
 		}
 		for _, s := range kept {
 			if err := insert(s); err != nil {
-				return err
+				return nil, err
 			}
 		}
-		return nil
+		after, err := agileListing(tx, sourceID)
+		if err != nil {
+			return nil, err
+		}
+		if after != before {
+			moved = append(moved, sourceID)
+		}
+		return moved, nil
 	})
+}
+
+// agileListing is a source's stored boards and sprints as one comparable value.
+func agileListing(tx *sql.Tx, sourceID string) (string, error) {
+	var out string
+	err := tx.QueryRow(`
+		SELECT (SELECT json_group_array(json_array(id, name, type, project_key) ORDER BY id)
+		        FROM boards WHERE source_id = ?1)
+		    || (SELECT json_group_array(json_array(id, board_id, name, goal, state, start_at, end_at,
+		                                           complete_at, activated_at, external_id) ORDER BY id)
+		        FROM sprints WHERE source_id = ?1)`, sourceID).Scan(&out)
+	return out, err
 }
 
 // MarkEpicParents raises to hierarchy_level 1 every issue that is the parent
@@ -2039,20 +2094,15 @@ func (db *DB) ReplaceAgile(ctx context.Context, sourceID string, boards []BoardR
 // and the epic_key walk finds nothing (GDK-1658). Deriving it from who has
 // a standard child needs no extra request and no display name — and an epic
 // with no children is exactly the case where epic_key answers nothing
-// anyway. Levels the origin did state are never lowered.
+// anyway. This is the whole-table pass; a batch does its own part under
+// Batch.EpicsFromChildren (markEpicParents, derived.go).
 func (db *DB) MarkEpicParents(ctx context.Context, sourceID string) error {
 	if sourceID == "" {
 		return nil
 	}
-	return db.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`
-			UPDATE issues_raw SET hierarchy_level = 1
-			WHERE hierarchy_level = 0 AND key IN (
-				SELECT c.parent_key FROM issues_raw c
-				WHERE c.parent_key IS NOT NULL AND c.parent_key != ''
-				  AND c.hierarchy_level = 0
-			)`)
-		return err
+	return db.mutate(ctx, func(tx *sql.Tx) ([]string, error) {
+		_, sources, err := markEpicParents(tx, sourceID, nil)
+		return sources, err
 	})
 }
 

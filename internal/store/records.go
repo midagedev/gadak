@@ -333,7 +333,11 @@ type Batch struct {
 	// no StartedAtHint, instead of guessing created_at. Jira and the built-in
 	// origin leave it false — their empty changelog means "never moved".
 	NoHistory bool
-	Records   []IssueRecord
+	// EpicsFromChildren marks a batch from an origin that publishes no
+	// hierarchy level (Jira Server): an epic is known by its standard
+	// children, so the level is derived again whenever rows land.
+	EpicsFromChildren bool
+	Records           []IssueRecord
 	// Force rewrites rows whose updated_at is unchanged. Off, an unchanged row
 	// is skipped entirely, which is what keeps an incremental re-run from
 	// bumping sync_state.version.

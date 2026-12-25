@@ -353,6 +353,38 @@ func TestFirstSyncIsSingleFlightAndReportsProgress(t *testing.T) {
 	}
 }
 
+// The retry button asks for a full sync, which would begin a cut-off first
+// fill from the start.
+func TestRetryGoesOnWithACutOffFirstFill(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "gadak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s, ctx := &server{db: db}, context.Background()
+	if err := db.UpsertSource(ctx, store.Source{ID: "jira", Kind: "jira"}); err != nil {
+		t.Fatal(err)
+	}
+	want := func(when string, full bool) {
+		t.Helper()
+		if got := s.wantFull(ctx, "jira", true); got != full {
+			t.Errorf("%s: full = %v, want %v", when, got, full)
+		}
+		if s.wantFull(ctx, "jira", false) {
+			t.Errorf("%s: an incremental request became a full one", when)
+		}
+	}
+	want("nothing read yet", true)
+	if err := db.SetFillResume(ctx, "jira", `{"marks":{}}`); err != nil {
+		t.Fatal(err)
+	}
+	want("cut off", false)
+	if err := db.RecordSync(ctx, "jira", store.SyncResult{FullSync: true}); err != nil {
+		t.Fatal(err)
+	}
+	want("filled once", true)
+}
+
 func TestSyncProgressStartsIdle(t *testing.T) {
 	_, h, _ := onboarding(t)
 	if p := progress(t, h); p.Running || p.Phase != "idle" || p.Done || p.Fetched != 0 {

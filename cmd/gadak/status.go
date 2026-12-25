@@ -372,6 +372,7 @@ func reconcileJSON(r store.ReconcileStats) map[string]any {
 		"at":              r.At,
 		"upstream_keys":   r.UpstreamKeys,
 		"missing_fetched": r.MissingFetched,
+		"changed_fetched": r.ChangedFetched,
 		"gone_deleted":    r.GoneDeleted,
 	}
 }
@@ -383,8 +384,12 @@ func formatReconcileLine(r store.ReconcileStats, now time.Time) string {
 	if !r.Ran() {
 		return ""
 	}
-	return fmt.Sprintf("%s upstream · %s fetched missing · %s deleted · %s",
-		formatIntComma(r.UpstreamKeys), formatIntComma(r.MissingFetched),
+	changed := ""
+	if r.ChangedFetched > 0 {
+		changed = " · " + formatIntComma(r.ChangedFetched) + " fetched changed"
+	}
+	return fmt.Sprintf("%s upstream · %s fetched missing%s · %s deleted · %s",
+		formatIntComma(r.UpstreamKeys), formatIntComma(r.MissingFetched), changed,
 		formatIntComma(r.GoneDeleted), relativeAge(r.At, now))
 }
 

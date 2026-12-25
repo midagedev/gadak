@@ -42,6 +42,13 @@ func TestFormatReconcileLineOmitsWhatNeverRan(t *testing.T) {
 			t.Errorf("reconcile line %q is missing %q", got, want)
 		}
 	}
+	if strings.Contains(got, "fetched changed") {
+		t.Errorf("reconcile line %q names changes there were none of", got)
+	}
+	got = formatReconcileLine(store.ReconcileStats{At: "2026-09-07T10:00:00Z", ChangedFetched: 1200}, now)
+	if !strings.Contains(got, "1,200 fetched changed") {
+		t.Errorf("reconcile line %q does not say what had changed", got)
+	}
 }
 
 // TestDoctorNamesAShortMirror: the mirror holds fewer issues in scope than the

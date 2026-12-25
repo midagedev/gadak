@@ -86,6 +86,8 @@ func TestSprintStateDoesNotGoStaleOnQuietTick(t *testing.T) {
 				return
 			}
 			_, _ = w.Write([]byte(`{"startAt":0,"maxResults":100,"total":1,"issues":[` + string(issueJSON) + `]}`))
+		case "/rest/api/2/myself":
+			_, _ = w.Write([]byte(`{"key":"me","timeZone":"UTC"}`))
 		case "/rest/api/2/status":
 			_, _ = w.Write([]byte(`[{"id":"5","name":"Done","statusCategory":{"key":"done"}}]`))
 		case "/rest/api/2/priority":

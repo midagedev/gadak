@@ -30,6 +30,9 @@ type User struct {
 	// for Connect accounts and "atlassian"/"customer" for humans. Judge it
 	// only through IsBotAccountType.
 	AccountType string `json:"accountType"`
+	// TimeZone is the profile's zone name. Only /myself is read for it: it is
+	// the zone Jira reads a bare JQL time in.
+	TimeZone string `json:"timeZone,omitempty"`
 	// The two below are only ever filled by the user search the assignee picker
 	// calls; the mirror stores neither.
 	AvatarURLs map[string]string `json:"avatarUrls"`

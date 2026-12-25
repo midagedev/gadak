@@ -856,8 +856,8 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     `internal/server/attachment.go:567`). The listing was measured
     against a live Cloud site on 2026-12-23. Adding or
     deleting an attachment bumps no page version, so the hourly reconcile
-    compares each search hit's `children.attachment` ids (a shape measured
-    live) with the cached set and re-fetches the page when they differ; a
+    compares each search hit's `children.attachment` ids and versions (the
+    ids are a shape measured live) with the cached set and re-fetches the page when they differ; a
     listing truncated at the expansion's limit is left uncompared
     (`internal/sync/confluence.go:866`).
 

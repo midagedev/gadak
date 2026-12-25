@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // normalizeFTSDDL puts a CREATE statement into the form compared against the
@@ -14,6 +16,17 @@ import (
 // whitespace runs are ignored while every token must match.
 func normalizeFTSDDL(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSuffix(strings.TrimSpace(s), ";"))), " ")
+}
+
+const ftsShapeSQL = `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'items_fts'`
+
+// ftsShapeCurrent reports whether items_fts has the DDL this build writes to.
+func ftsShapeCurrent(row *sql.Row) (bool, error) {
+	var live sql.NullString
+	if err := row.Scan(&live); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	return live.Valid && normalizeFTSDDL(live.String) == normalizeFTSDDL(itemsFTSCreate), nil
 }
 
 // repairItemsFTS closes GDK-112: a database can carry an items_fts whose DDL
@@ -31,15 +44,8 @@ func normalizeFTSDDL(s string) string {
 // tables when they disagree. The check is one sqlite_master row read on the
 // happy path; rebuilding only ever runs on a diverged database.
 func (db *DB) repairItemsFTS(ctx context.Context) error {
-	var live sql.NullString
-	err := db.sql.QueryRowContext(ctx,
-		`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'items_fts'`,
-	).Scan(&live)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if ok, err := ftsShapeCurrent(db.sql.QueryRowContext(ctx, ftsShapeSQL)); err != nil || ok {
 		return err
-	}
-	if live.Valid && normalizeFTSDDL(live.String) == normalizeFTSDDL(itemsFTSCreate) {
-		return nil
 	}
 	rows, err := db.rebuildItemsFTS(ctx)
 	if err != nil {
@@ -85,13 +91,39 @@ func (db *DB) rebuildItemsFTS(ctx context.Context) (int64, error) {
 	return rows, err
 }
 
-// insertFTSBatch loads up to batch items with rowid > after (rowid order),
-// closes the read, then inserts each row with the same content columns
-// writeFTS writes. Labels come from whichever projection the item has —
-// issues_raw or pages; an item is exactly one of the two, so the COALESCE
-// picks it. Returns the rows written and the highest rowid seen, which
-// the caller uses as the next page cursor.
+// insertFTSBatch indexes up to batch items with rowid > after. Returns the
+// rows written and the highest rowid seen, the caller's next page cursor.
 func insertFTSBatch(ctx context.Context, tx *sql.Tx, after int64, batch int) (n int, last int64, err error) {
+	loaded, err := ftsSourceBatch(ctx, tx, after, batch)
+	if err != nil {
+		return 0, 0, err
+	}
+	ins, err := tx.PrepareContext(ctx, FTSInsertSQL)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer ins.Close()
+	for _, r := range loaded {
+		if _, err := ins.Exec(FTSRow(r.rowid, r.title, r.labelsJSON, r.body, r.comments)...); err != nil {
+			return n, last, err
+		}
+		n++
+		last = r.rowid
+	}
+	return n, last, nil
+}
+
+// ftsSource is one item's indexed text, as writeFTS takes it.
+type ftsSource struct {
+	rowid                 int64
+	title, body, comments string
+	labelsJSON            string
+}
+
+// ftsSourceBatch reads up to batch items with rowid > after, in rowid order.
+// Labels come from whichever projection the item has: issues_raw or pages; an
+// item is exactly one of the two, so the COALESCE picks it.
+func ftsSourceBatch(ctx context.Context, tx *sql.Tx, after int64, batch int) ([]ftsSource, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT i.rowid, COALESCE(i.title, ''), COALESCE(i.body_text, ''),
 		       COALESCE((SELECT group_concat(body_text, char(10))
@@ -106,39 +138,48 @@ func insertFTSBatch(ctx context.Context, tx *sql.Tx, after int64, batch int) (n 
 		ORDER BY i.rowid
 		LIMIT ?`, after, batch)
 	if err != nil {
-		return 0, 0, err
+		return nil, err
 	}
-	type srcRow struct {
-		rowid              int64
-		title, body, comms string
-		labelsJSON         string
-	}
-	var loaded []srcRow
+	defer rows.Close()
+	var loaded []ftsSource
 	for rows.Next() {
-		var r srcRow
-		if err := rows.Scan(&r.rowid, &r.title, &r.body, &r.comms, &r.labelsJSON); err != nil {
-			rows.Close()
-			return 0, 0, err
+		var r ftsSource
+		if err := rows.Scan(&r.rowid, &r.title, &r.body, &r.comments, &r.labelsJSON); err != nil {
+			return nil, err
 		}
 		loaded = append(loaded, r)
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return 0, 0, err
-	}
-	rows.Close()
+	return loaded, rows.Err()
+}
 
-	ins, err := tx.PrepareContext(ctx, FTSInsertSQL)
-	if err != nil {
-		return 0, 0, err
+// reindexDecomposed is the v59 step for GDK-2187: text that arrived decomposed
+// (Hangul from a macOS file name) was indexed as it came, and no search in NFC
+// finds it. A changed issue is indexed anew by its next sync, but an unchanged
+// wiki page never is. An index of another shape is left to repairItemsFTS,
+// which rebuilds it whole.
+func reindexDecomposed(ctx context.Context, tx *sql.Tx) error {
+	if ok, err := ftsShapeCurrent(tx.QueryRowContext(ctx, ftsShapeSQL)); err != nil || !ok {
+		return err
 	}
-	defer ins.Close()
-	for _, r := range loaded {
-		if _, err := ins.Exec(FTSRow(r.rowid, r.title, r.labelsJSON, r.body, r.comms)...); err != nil {
-			return n, last, err
+	const batch = 500
+	var after int64
+	for {
+		loaded, err := ftsSourceBatch(ctx, tx, after, batch)
+		if err != nil {
+			return err
 		}
-		n++
-		last = r.rowid
+		for _, r := range loaded {
+			after = r.rowid
+			if norm.NFC.IsNormalString(r.title) && norm.NFC.IsNormalString(r.body) &&
+				norm.NFC.IsNormalString(r.comments) && norm.NFC.IsNormalString(FTSLabelsText(r.labelsJSON)) {
+				continue
+			}
+			if err := writeFTS(tx, r.rowid, r.title, r.body, r.comments, r.labelsJSON); err != nil {
+				return err
+			}
+		}
+		if len(loaded) < batch {
+			return nil
+		}
 	}
-	return n, last, nil
 }

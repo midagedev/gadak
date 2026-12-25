@@ -296,12 +296,16 @@ Indexes: `sprints_board (source_id, board_id)`, `sprints_state
 (source_id, state)`, `sprints_external (source_id, external_id)` (v46).
 
 Each agile pass replaces the source's rows wholesale — what the origin no
-longer lists is gone from the mirror — and re-derives `issues_raw.sprint_state`
-from the rows it just wrote, in the same transaction (GDK-1661): closing a
+longer lists is gone from the mirror, except the sprints of a board or team
+whose own listing failed — and re-derives `issues_raw.sprint_state` and
+`sprint_name` from the rows it just wrote, in the same transaction (GDK-1661): closing a
 sprint moves no `updated` on the issues that stay in it, so the issue pass
 can never refresh the denormalized column — the sprint listing is the only
 observation path that state change has. An issue whose `sprint_id` has no row
-here (a board the credential cannot read) keeps its projected value.
+here (a board the credential cannot read) keeps its projected value. An issue
+whose value really changed gets a new `items.synced_at`, which is how an open
+client learns of it (GDK-2144); the same holds for `epic_key`, the open-blocker
+count and `fix_versions`.
 
 On a Jira-shaped origin, a site without Jira Software answers the agile
 routes with a recognizable error and the pass returns quietly, previous rows
@@ -855,8 +859,10 @@ from `saved_views`, which are authored in gadak.
 | `reconcile_at` | TEXT | When the last two-way reconcile finished. NULL means none has since the mirror reached v44 |
 | `reconcile_upstream_keys` | INTEGER | Keys the origin held in scope at that reconcile — the number `gadak status` compares the mirror's own count against |
 | `reconcile_missing_fetched` | INTEGER | Keys that reconcile found upstream and the mirror was missing, and fetched. Nonzero means the mirror had silently diverged |
+| `reconcile_changed_fetched` | INTEGER | Keys the mirror held at another `updated` than the origin at that reconcile, and fetched again (v59, GDK-2149) |
 | `reconcile_gone_deleted` | INTEGER | Mirror rows that reconcile found gone upstream, and deleted |
 | `fill_resume` | TEXT | How far an unfinished first fill got (v58, GDK-2140): a JSON document the sync pass writes after every committed page and goes on from after a cut-off. NULL when no fill is open. Its shape is internal, not a contract |
+| `refetch_keys` | TEXT | Issues stored without their remote or development links because the read failed in passing (v59, GDK-2148): a JSON array of at most 1,000 keys, read again and emptied by the next reconcile. Internal, not a contract |
 
 The `version` counter is what lets `bootstrap` answer `304 Not Modified` without
 hashing the whole mirror. It moves only when row content changed, which is what

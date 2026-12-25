@@ -746,6 +746,23 @@ func (db *DB) KeysBySource(ctx context.Context, sourceID string) ([]string, erro
 	return keys, err
 }
 
+// KeyStamps is KeysBySource with each issue's stored updated_at: what a
+// reconcile holds against the origin's own listing.
+func (db *DB) KeyStamps(ctx context.Context, sourceID string) (map[string]string, error) {
+	out := map[string]string{}
+	err := each(ctx, db.sql, `
+		SELECT key, COALESCE(updated_at, '') FROM items WHERE source_id = ? AND kind = 'issue' AND key != ''`,
+		func(rows *sql.Rows) error {
+			var k, at string
+			if err := rows.Scan(&k, &at); err != nil {
+				return err
+			}
+			out[k] = at
+			return nil
+		}, sourceID)
+	return out, err
+}
+
 // ExternalID is the origin's own id for a mirrored issue key — what Jira's
 // dev-status calls issueId (numeric on Cloud, issuetap's id builtIn).
 func (db *DB) ExternalID(ctx context.Context, key string) (string, error) {
@@ -869,6 +886,26 @@ func (db *DB) PageAttachment(ctx context.Context, pageKey, attachmentID string) 
 		size = sizeN.Int64
 	}
 	return sourceID, contentURL, size, nil
+}
+
+// PageAttachmentVersion is what the mirror's row says about which version of a
+// wiki file it describes: the stamp and the size. Same membership rule as
+// PageAttachment.
+func (db *DB) PageAttachmentVersion(ctx context.Context, pageKey, attachmentID string) (stamp string, size int64, err error) {
+	if pageKey == "" || attachmentID == "" {
+		return "", 0, ErrNotFound
+	}
+	err = db.sql.QueryRowContext(ctx, `
+		SELECT COALESCE(a.created_at, ''), COALESCE(a.size, 0)
+		FROM attachments a
+		JOIN items it ON it.id = a.item_id AND it.kind = 'page'
+		WHERE it.key = ?
+		  AND COALESCE(NULLIF(a.external_id, ''), a.id) = ?
+		LIMIT 1`, pageKey, attachmentID).Scan(&stamp, &size)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, ErrNotFound
+	}
+	return stamp, size, err
 }
 
 // PageAttachmentMime is AttachmentMime's page half: the mirror's
@@ -1002,6 +1039,9 @@ type PageStamp struct {
 	Version   int
 	UpdatedAt string
 	SyncedAt  string
+	// ParentID and Labels change without a new version (GDK-2150).
+	ParentID string
+	Labels   string // the stored JSON array; the type stays comparable
 }
 
 // PageStamps returns the version stamp of every mirrored page in one space,
@@ -1019,14 +1059,15 @@ func (db *DB) PageStamps(ctx context.Context, sourceID, spaceKey string) (map[st
 		return out, nil
 	}
 	err := each(ctx, db.sql, `
-			SELECT COALESCE(it.external_id, ''), COALESCE(p.version, 0), COALESCE(it.updated_at, ''), COALESCE(it.synced_at, '')
+			SELECT COALESCE(it.external_id, ''), COALESCE(p.version, 0), COALESCE(it.updated_at, ''), COALESCE(it.synced_at, ''),
+			       COALESCE(p.parent_id, ''), COALESCE(p.labels, '')
 		FROM pages p
 		JOIN items it ON it.id = p.item_id
 		WHERE it.source_id = ? AND it.kind = 'page' AND p.space_key = ?`,
 		func(rows *sql.Rows) error {
 			var id string
 			var st PageStamp
-			if err := rows.Scan(&id, &st.Version, &st.UpdatedAt, &st.SyncedAt); err != nil {
+			if err := rows.Scan(&id, &st.Version, &st.UpdatedAt, &st.SyncedAt, &st.ParentID, &st.Labels); err != nil {
 				return err
 			}
 			if id == "" {
@@ -1117,20 +1158,23 @@ func (db *DB) PageCommentStamps(ctx context.Context, sourceID, spaceKey string) 
 // not mirrored (the stamp gate has already answered "fetch" for it). A row
 // without an external id stays out of the sets: no origin id can ever match
 // it, and the fetch the difference triggers rewrites the row with one.
-func (db *DB) PageAttachmentIDs(ctx context.Context, sourceID, spaceKey string) (map[string]map[string]bool, error) {
-	out := map[string]map[string]bool{}
+//
+// The value is the stored created_at, which for a wiki file is its newest
+// version's stamp: a replaced file keeps its id (GDK-2150).
+func (db *DB) PageAttachmentIDs(ctx context.Context, sourceID, spaceKey string) (map[string]map[string]string, error) {
+	out := map[string]map[string]string{}
 	if sourceID == "" || spaceKey == "" {
 		return out, nil
 	}
 	err := each(ctx, db.sql, `
-			SELECT COALESCE(it.external_id, ''), COALESCE(a.external_id, '')
+			SELECT COALESCE(it.external_id, ''), COALESCE(a.external_id, ''), COALESCE(a.created_at, '')
 		FROM pages p
 		JOIN items it ON it.id = p.item_id
 		LEFT JOIN attachments a ON a.item_id = p.item_id
 		WHERE it.source_id = ? AND it.kind = 'page' AND p.space_key = ?`,
 		func(rows *sql.Rows) error {
-			var pageID, attID string
-			if err := rows.Scan(&pageID, &attID); err != nil {
+			var pageID, attID, at string
+			if err := rows.Scan(&pageID, &attID, &at); err != nil {
 				return err
 			}
 			if pageID == "" {
@@ -1138,11 +1182,11 @@ func (db *DB) PageAttachmentIDs(ctx context.Context, sourceID, spaceKey string) 
 			}
 			set, ok := out[pageID]
 			if !ok {
-				set = map[string]bool{}
+				set = map[string]string{}
 				out[pageID] = set
 			}
 			if attID != "" {
-				set[attID] = true
+				set[attID] = at
 			}
 			return nil
 		}, sourceID, spaceKey)

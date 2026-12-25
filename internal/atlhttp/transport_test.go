@@ -710,3 +710,32 @@ func TestDoRawReadRecoversFromADroppedBody(t *testing.T) {
 		t.Fatalf("body %q, err %v", body, err)
 	}
 }
+
+// An origin that takes a download and never answers must not hold it for
+// ever; the attempts are those of any read that timed out (GDK-2135).
+func TestStreamEndsWhenTheOriginStaysSilent(t *testing.T) {
+	var hits atomic.Int64
+	quit := make(chan struct{})
+	cfg, _ := testCfg(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		select {
+		case <-quit:
+		case <-r.Context().Done():
+		}
+	}))
+	defer close(quit)
+	cfg.HTTP.Timeout, cfg.Retries = 50*time.Millisecond, 5
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	res, err := Stream(ctx, cfg, http.MethodGet, "/file", nil)
+	if err == nil {
+		res.Body.Close()
+		t.Fatal("a silent origin answered")
+	}
+	if ctx.Err() != nil || !httppolicy.IsTimeout(err) {
+		t.Errorf("Stream ended with %v, want the client's own time limit", err)
+	}
+	if got := hits.Load(); got != httppolicy.TimeoutAttempts {
+		t.Errorf("%d attempts, want %d", got, httppolicy.TimeoutAttempts)
+	}
+}

@@ -456,6 +456,16 @@ func (c *Cache) ImportFile(key, path, contentType, filename string) error {
 	})
 }
 
+// PageOwner is the owner part of Key for a wiki page's file. A replaced file
+// keeps its id, so the version the mirror's row describes is part of it
+// (GDK-2150). A Jira attachment id names its bytes for good and needs none.
+//
+// Key drops the owner when there is no site: a built-in wiki, which has no
+// files today.
+func PageOwner(pageKey, stamp string, size int64) string {
+	return fmt.Sprintf("pages/%s\x1f%s\x1f%d", pageKey, stamp, size)
+}
+
 // ImportStats is what a snapshot import reports: how many files landed, and
 // which manifest ids were skipped (not in the mirror).
 type ImportStats struct {

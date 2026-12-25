@@ -3,10 +3,12 @@ package sync
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -494,6 +496,7 @@ func (p *confluencePass) emit(b *hitBatch, i int, pf pageFetch) error {
 		// GDK-2049: the old row stays (no tombstone, no upsert) and the page
 		// stays in the listing's seen set, so the absence delete cannot take
 		// it. Its stamp is not noted: the floor must not claim it was read.
+		b.cp.refused[b.kept[i].ID] = true
 		p.forbiddenN++
 		if p.firstForbidden == nil {
 			p.firstForbidden = pf.forbiddenErr
@@ -507,6 +510,7 @@ func (p *confluencePass) emit(b *hitBatch, i int, pf pageFetch) error {
 		// A full listing excludes this ID from seen; candidate verification
 		// below decides whether its old mirror row can be deleted now.
 		b.cp.gone[b.kept[i].ID] = true
+		b.cp.refused[b.kept[i].ID] = true
 		p.opts.logf("confluence: skip %s (gone: %v)", b.kept[i].ID, pf.goneErr)
 		return nil
 	}
@@ -608,8 +612,14 @@ func (p *confluencePass) processHits(cp *chunkPass) func([]confluence.Page) erro
 // A space that has no watermark yet leaves a mark after every committed
 // listing page, and a listing that was cut off goes on from it (GDK-2140):
 // each page costs a body read, so a large space could otherwise never finish
-// inside one session. Such a listing holds only the rest of the space, so it
-// is no evidence of what the space lacks: absence stays the reconcile's call.
+// inside one session. Such a listing holds only the rest of the space, so the
+// whole space is then compared by id, which finds the pages deleted since the
+// first part.
+//
+// A mark says "everything up to here is stored", so it stops for the rest of
+// the pass at the first page whose body was refused (403, 404). A space with
+// such a page for good is still finished by the pass that reaches its end; one
+// that is cut off again reads from that page on once more.
 func (p *confluencePass) syncBackfill(key string) error {
 	cp := newChunkPass(map[string]*pageFetchGate{key: nil})
 	var from fillMark
@@ -617,12 +627,10 @@ func (p *confluencePass) syncBackfill(key string) error {
 		from = p.resume.mark(key)
 	}
 	resumed := from.Cursor != ""
-	if resumed && from.Since == "" {
-		// What changed since the first part was read is at or past where that
-		// part ended.
-		p.resume.at(key).Since = from.Cursor
-		from.Since = from.Cursor
-	}
+	// A comment written on a page already read moves no page stamp, and an
+	// edit seen later would carry the watermark past it: the watermark stays
+	// at or before the moment the first body was read, on the origin's clock.
+	since := from.Since
 	if p.verifiedSpaces[key] && !resumed {
 		before, err := p.db.PageStamps(p.ctx, ConfluenceSourceID, key)
 		if err != nil {
@@ -645,14 +653,29 @@ func (p *confluencePass) syncBackfill(key string) error {
 			}
 			seen[hit.ID] = true
 		}
+		if since == "" && len(hits) > 0 {
+			newest, err := p.c.NewestPageStamp(p.ctx, key)
+			if err != nil {
+				return err
+			}
+			since = cmp.Or(newest, hits[0].Version.When)
+		}
+		held := len(cp.refused) > 0
 		if err := p.processHits(cp)(hits); err != nil {
 			return err
 		}
-		if p.wms[key] == "" {
-			stamps := make([]string, len(hits))
-			for i := range hits {
-				stamps[i] = hits[i].Version.When
+		if p.wms[key] != "" || held {
+			return nil
+		}
+		var stamps []string
+		for _, hit := range hits {
+			if cp.refused[hit.ID] {
+				break
 			}
+			stamps = append(stamps, hit.Version.When)
+		}
+		if len(stamps) > 0 {
+			p.resume.at(key).Since = since
 			p.resume.oldestFirst(p.ctx, key, stamps)
 		}
 		return nil
@@ -666,12 +689,15 @@ func (p *confluencePass) syncBackfill(key string) error {
 		p.fullyListed[key] = seen
 	}
 	p.opts.logf("confluence: space %s floor=full-backfill fetched=%d", key, p.res.PageBodies-before)
+	if resumed && p.verifiedSpaces[key] {
+		// Before the watermark, so a cut-off here is taken up again.
+		if err := p.scanSpaces([]string{key}); err != nil {
+			return err
+		}
+	}
 	mark := cp.maxRaw
-	if resumed {
-		// A comment written on a page of the first part after it was read
-		// moves no page stamp. The next tick asks for comments since Since;
-		// pages it lists again are answered by the gate, not re-read.
-		mark = from.Since
+	if (mark == "" && resumed) || jira.ISOTime(mark) > jira.ISOTime(since) {
+		mark = since
 	}
 	if mark == "" {
 		// Only a space the origin confirmed: an unverified key's empty
@@ -779,6 +805,10 @@ func (p *confluencePass) syncChunk(chunk spaceChunk) error {
 	return p.db.RecordSync(p.ctx, ConfluenceSourceID, store.SyncResult{Watermark: cp.maxRaw})
 }
 
+// reconcileScanExpand names everything of a page that can change without a
+// new page version.
+const reconcileScanExpand = "version,space,ancestors,metadata.labels,children.attachment.version,children.comment"
+
 // reconcileScan is the scheduled reconcile's listing comparison (GDK-1886,
 // GDK-1888): the full page listing of every verified-but-unlisted space,
 // compared against the mirror through the same gate the incremental pass
@@ -792,6 +822,12 @@ func (p *confluencePass) reconcileScan() error {
 			scan = append(scan, key)
 		}
 	}
+	return p.scanSpaces(scan)
+}
+
+// scanSpaces lists every page of the named spaces and reads what the mirror
+// holds differently. The listings become the evidence for absence.
+func (p *confluencePass) scanSpaces(scan []string) error {
 	for _, chunk := range chunkConfluenceSpaces(scan, nil) {
 		seen := map[string]map[string]bool{}
 		// One gate covering every space in the chunk, so the scan's hits
@@ -809,7 +845,7 @@ func (p *confluencePass) reconcileScan() error {
 		// (CQL lastModified) pass cannot list an unbumped moved page at
 		// all — a Full or Reconcile pass is what catches it.
 		gate := &pageFetchGate{have: map[string]store.PageStamp{}, spaceOf: map[string]string{}, fetched: map[string]struct{}{},
-			attachments: map[string]map[string]bool{}, comments: map[string]map[string]bool{}, commentsUnknown: map[string]bool{}}
+			attachments: map[string]map[string]string{}, comments: map[string]map[string]bool{}, commentsUnknown: map[string]bool{}}
 		gates := map[string]*pageFetchGate{}
 		for _, key := range chunk.keys {
 			seen[key] = map[string]bool{}
@@ -860,10 +896,12 @@ func (p *confluencePass) reconcileScan() error {
 		// needsBody can compare the listed ids against the mirror
 		// (GDK-1888): an attachment or comment added or removed bumps no
 		// page version, so without this every stamp matches and the cache
-		// keeps a deleted attachment or comment indefinitely. The
-		// expansions ride the scan only — the incremental and full passes
-		// keep the default payload.
-		if err := p.c.SearchPagesExpand(p.ctx, cql, "version,space,children.attachment,children.comment", func(hits []confluence.Page) error {
+		// keeps a deleted attachment or comment indefinitely. A move, a
+		// label and a replaced file are the same (GDK-2150), so ancestors,
+		// labels and the attachments' versions ride along: no extra
+		// request, but larger answers. The expansions ride the scan only —
+		// the incremental and full passes keep the default payload.
+		if err := p.c.SearchPagesExpand(p.ctx, cql, reconcileScanExpand, func(hits []confluence.Page) error {
 			for _, hit := range hits {
 				key := hit.Space.Key
 				if key == "" && len(chunk.keys) == 1 {
@@ -893,7 +931,8 @@ func (p *confluencePass) reconcileScan() error {
 			// ever held, version/stamp= a change the incremental pass had
 			// not yet seen, attachments=/comments= an id set the mirror
 			// holds differently — an add or delete that bumped no version
-			// (GDK-1888) — comments-backfill= comment rows whose parent_id
+			// (GDK-1888) or a replaced file, parent=/labels= a move or a
+			// relabel (GDK-2150) — comments-backfill= comment rows whose parent_id
 			// predates schemaV52, healed by the fetch itself — and
 			// attachments-unchecked=/comments-unchecked= (alone or joined
 			// with a +) a listing truncated at the search limit, where no
@@ -1290,10 +1329,11 @@ type chunkPass struct {
 	// comment-container instead of miscounting them as unversioned hits.
 	containers map[string]struct{}
 	gone       map[string]bool
+	refused    map[string]bool // listed, and the body answered 403 or 404
 }
 
 func newChunkPass(gates map[string]*pageFetchGate) *chunkPass {
-	return &chunkPass{gates: gates, bodies: map[string]int{}, reasons: map[string]int{}, containers: map[string]struct{}{}, gone: map[string]bool{}}
+	return &chunkPass{gates: gates, bodies: map[string]int{}, reasons: map[string]int{}, containers: map[string]struct{}{}, gone: map[string]bool{}, refused: map[string]bool{}}
 }
 
 func formatReasons(m map[string]int) string {
@@ -1342,9 +1382,9 @@ type pageFetchGate struct {
 	// body for. The comments-only pass consults it so a page touched by both
 	// passes costs one GET, not two.
 	fetched map[string]struct{}
-	// attachments is the mirror's per-page attachment id set (page external
-	// id → attachment external ids), loaded per space by the reconcile scan
-	// only — nil on every other gate, which keeps the attachment question out
+	// attachments is the mirror's per-page attachment set (page external
+	// id → attachment external id → its version's stamp), loaded per space by
+	// the reconcile scan only — nil on every other gate, which keeps the attachment question out
 	// of the incremental and full passes. With it, needsBody can compare a
 	// hit's children.attachment expansion against the mirror: an attachment
 	// added or removed bumps no page version, so every stamp check passes and
@@ -1352,7 +1392,7 @@ type pageFetchGate struct {
 	// indefinitely (GDK-1888). Every mirrored page of the covered spaces has
 	// an entry (empty set = no attachments); a page missing here is one the
 	// mirror does not hold — "new" above has already answered it.
-	attachments map[string]map[string]bool
+	attachments map[string]map[string]string
 	// comments is the same comparison base for top-level comment external ids
 	// (page external id → top-level comment external ids, replies excluded),
 	// and commentsUnknown holds the pages with any pre-schemaV52 comment row
@@ -1441,7 +1481,7 @@ const (
 // compare it with the stored set via sameIDSet, and refuse the truncated
 // shape — Size >= Limit proves neither set direction (GDK-1888). Only the
 // reason literals differ between the attachments and comments call sites.
-func compareChildSet(listing confluence.ChildList, stored map[string]bool) childSetVerdict {
+func compareChildSet[V any](listing confluence.ChildList, stored map[string]V) childSetVerdict {
 	if listing.Size >= listing.Limit {
 		return childSetUnchecked
 	}
@@ -1455,6 +1495,47 @@ func compareChildSet(listing confluence.ChildList, stored map[string]bool) child
 		return childSetSame
 	}
 	return childSetDiffers
+}
+
+// attachmentReplaced reports whether a listed file is stored at another
+// version. It holds for a truncated listing too: what is listed is known.
+func attachmentReplaced(listing confluence.ChildList, stored map[string]string) bool {
+	for _, r := range listing.Results {
+		if at, held := stored[r.ID]; held && r.Version.When != "" && at != jira.ISOTime(r.Version.When) {
+			return true
+		}
+	}
+	return false
+}
+
+// placeDiffers compares what a page carries beside its version: its parent
+// and its labels (GDK-2150). Only the reconcile scan's hits name them; nil or
+// empty expansions decide nothing.
+//
+// A stored parent that is no page the mirror holds is a folder, or a page this
+// account cannot see. The scan's ancestors need not name those, so such a
+// parent is not compared: it would differ, and cost a body read, every hour.
+func (g *pageFetchGate) placeDiffers(hit confluence.Page, st store.PageStamp) string {
+	if hit.Ancestors != nil {
+		parent := ""
+		if n := len(hit.Ancestors); n > 0 {
+			parent = hit.Ancestors[n-1].ID
+		}
+		_, page := g.have[st.ParentID]
+		if parent != st.ParentID && (page || st.ParentID == "") {
+			return "parent"
+		}
+	}
+	if l := hit.Metadata.Labels; l.Results != nil && l.Size < l.Limit {
+		names := hit.LabelNames()
+		sort.Strings(names)
+		var held []string
+		_ = json.Unmarshal([]byte(st.Labels), &held)
+		if !slices.Equal(names, held) {
+			return "labels"
+		}
+	}
+	return ""
 }
 
 func (g *pageFetchGate) needsBody(hit confluence.Page) (bool, string) {
@@ -1496,6 +1577,9 @@ func (g *pageFetchGate) needsBody(hit confluence.Page) (bool, string) {
 	if st.UpdatedAt != jira.ISOTime(hit.Version.When) {
 		return true, "stamp"
 	}
+	if why := g.placeDiffers(hit, st); why != "" {
+		return true, why
+	}
 	// GDK-1888: every stamp matches, but attachments and comments do not bump
 	// the page version — the last word belongs to the hit's own child
 	// listings, which only the reconcile scan's expansions carry (the
@@ -1508,6 +1592,9 @@ func (g *pageFetchGate) needsBody(hit confluence.Page) (bool, string) {
 	// verdict joined with a +.
 	var unchecked []string
 	if g.attachments != nil && hit.Children.Attachment != nil {
+		if attachmentReplaced(*hit.Children.Attachment, g.attachments[hit.ID]) {
+			return true, "attachments"
+		}
 		switch compareChildSet(*hit.Children.Attachment, g.attachments[hit.ID]) {
 		case childSetDiffers:
 			return true, "attachments"
@@ -1543,12 +1630,12 @@ func (g *pageFetchGate) needsBody(hit confluence.Page) (bool, string) {
 // set compare behind compareChildSet's attachments and comments checks
 // (GDK-1888). A nil set reads as the empty set, so a page the mirror holds
 // with none of that child kind compares equal to an empty origin listing.
-func sameIDSet(a, b map[string]bool) bool {
+func sameIDSet[V any](a map[string]bool, b map[string]V) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for id := range a {
-		if !b[id] {
+		if _, ok := b[id]; !ok {
 			return false
 		}
 	}

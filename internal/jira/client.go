@@ -268,15 +268,15 @@ func (c *Client) searchPath() string {
 }
 
 // searchPageSizes is the page size a walk starts with and the ones it falls
-// back to. Three requests in all, so an origin that answers nothing is given
-// up on after three timeouts.
+// back to. Three requests in all, so an origin that takes a request and
+// answers nothing is given up on after three timeouts.
 var searchPageSizes = []int{100, 25, 5}
 
 // Search pages a JQL query and calls fn once per page, which is what lets sync
 // commit page by page. Pagination is by nextPageToken: the legacy startAt search
 // is deprecated and drifts under concurrent writes. Server is the exception
 // (GDK-1636): it never adopted tokens, so its pages walk by startAt/total with
-// the same body.
+// the same body, and offsetWalk makes up for the drift.
 //
 // A page that times out is asked again from the same place with fewer issues
 // (GDK-2138), and the walk stays at that size: what made one page slow, long
@@ -285,8 +285,9 @@ var searchPageSizes = []int{100, 25, 5}
 // the same walk as one page of 100).
 func (c *Client) Search(ctx context.Context, jql string, fields []string, withChangelog bool, fn func([]Issue) error) error {
 	token := ""
+	var walk offsetWalk
 	sizes := searchPageSizes
-	for startAt := 0; ; {
+	for {
 		body := map[string]any{"jql": jql, "maxResults": sizes[0], "fields": fields}
 		if withChangelog {
 			// v2 types SearchRequestBean.expand as a list; v3 takes the
@@ -299,34 +300,32 @@ func (c *Client) Search(ctx context.Context, jql string, fields []string, withCh
 			}
 		}
 		if c.serverDialect() {
-			body["startAt"] = startAt
+			body["startAt"] = walk.at
 		} else if token != "" {
 			body["nextPageToken"] = token
 		}
 		var page searchPage
-		if err := c.do(httppolicy.TimeoutOnce(ctx), http.MethodPost, c.searchPath(), body, &page); err != nil {
-			if len(sizes) > 1 && httppolicy.IsTimeout(err) && ctx.Err() == nil {
+		once, last := httppolicy.TimeoutOnce(ctx)
+		if err := c.do(once, http.MethodPost, c.searchPath(), body, &page); err != nil {
+			if len(sizes) > 1 && last.TimedOut(err) && ctx.Err() == nil {
 				sizes = sizes[1:]
 				continue
 			}
 			return err
 		}
-		if len(page.Issues) > 0 {
-			if err := fn(page.Issues); err != nil {
+		rows, done := page.Issues, page.NextPageToken == "" || page.IsLast
+		if c.serverDialect() {
+			rows, done = walk.take(page.Issues, page.Total, sizes[0])
+		}
+		if len(rows) > 0 {
+			if err := fn(rows); err != nil {
 				return err
 			}
 		}
-		if c.serverDialect() {
-			startAt += len(page.Issues)
-			if len(page.Issues) == 0 || startAt >= page.Total {
-				return nil
-			}
-			continue
-		}
-		token = page.NextPageToken
-		if token == "" || page.IsLast {
+		if done {
 			return nil
 		}
+		token = page.NextPageToken
 	}
 }
 

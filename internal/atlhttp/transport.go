@@ -242,17 +242,12 @@ func Stream(ctx context.Context, cfg Config, method, path string, hdr http.Heade
 	// response — so the client's 60 s budget became a ceiling on transfer
 	// size the moment bodies could be a gigabyte: the connection dies
 	// mid-body under an already-sent Content-Length, which is a short file
-	// nobody was told about. Streaming has no whole-exchange deadline; the
-	// caller's context is the deadline, which for a served request is the
-	// browser going away and for the CLI is the user pressing ^C.
-	hc := cfg.HTTP
-	if hc != nil && hc.Timeout != 0 {
-		cp := *hc
-		cp.Timeout = 0
-		hc = &cp
-	}
+	// nobody was told about. DoStream makes it a limit on silence instead: an
+	// origin that takes the request and never answers would otherwise hold the
+	// download until the reader gives up.
 	for attempt := 0; ; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, method, fullURL, nil)
+		actx, sent := httppolicy.TrackSent(ctx)
+		req, err := http.NewRequestWithContext(actx, method, fullURL, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -265,14 +260,14 @@ func Stream(ctx context.Context, cfg Config, method, path string, hdr http.Heade
 			}
 		}
 		attemptStart := time.Now()
-		res, err := hc.Do(req)
+		res, err := httppolicy.DoStream(cfg.HTTP, req)
 		cfg.Usage.NoteRequest()
 		// Headers only: the body streams after return, outside this loop.
 		cfg.Breakdown.Note(method, path, time.Since(attemptStart))
 		if err != nil {
 			// Same answer rule as DoRawWithHeaders above: a folded response
 			// must not stream-retry either (GDK-1762).
-			if attempt < cfg.Retries-1 && !httppolicy.IsAnswer(err) {
+			if sent.RetryRead(err, attempt, cfg.Retries) {
 				if werr := httppolicy.Wait(ctx, cfg.Backoff, attempt, "", cfg.Usage); werr != nil {
 					return nil, werr
 				}

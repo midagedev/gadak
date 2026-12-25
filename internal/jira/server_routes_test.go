@@ -166,7 +166,7 @@ func TestServerCreateFieldsParsesValuesEnvelope(t *testing.T) {
 // TestServerSearchPagesByStartAt pins the v2 search contract: the route is
 // /search, the body never carries nextPageToken (Server has none — a
 // token-driven loop would end the walk after one page), and the pages walk
-// startAt to the total.
+// startAt to the total, each starting on the last row of the one before (GDK-2147).
 func TestServerSearchPagesByStartAt(t *testing.T) {
 	var bodies []map[string]any
 	c := serverTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -184,8 +184,8 @@ func TestServerSearchPagesByStartAt(t *testing.T) {
 		switch body["startAt"] {
 		case float64(0), nil:
 			w.Write([]byte(`{"startAt":0,"maxResults":2,"total":3,"issues":[{"id":"1","key":"A-1","fields":{"summary":"one"}},{"id":"2","key":"A-2","fields":{"summary":"two"}}]}`))
-		case float64(2):
-			w.Write([]byte(`{"startAt":2,"maxResults":2,"total":3,"issues":[{"id":"3","key":"A-3","fields":{"summary":"three"}}]}`))
+		case float64(1):
+			w.Write([]byte(`{"startAt":1,"maxResults":2,"total":3,"issues":[{"id":"2","key":"A-2","fields":{"summary":"two"}},{"id":"3","key":"A-3","fields":{"summary":"three"}}]}`))
 		default:
 			t.Errorf("unexpected startAt %v", body["startAt"])
 		}
@@ -206,8 +206,8 @@ func TestServerSearchPagesByStartAt(t *testing.T) {
 	if len(bodies) != 2 {
 		t.Fatalf("requests = %d, want 2", len(bodies))
 	}
-	if bodies[0]["startAt"] != float64(0) || bodies[1]["startAt"] != float64(2) {
-		t.Errorf("startAt sequence = %v,%v, want 0,2", bodies[0]["startAt"], bodies[1]["startAt"])
+	if bodies[0]["startAt"] != float64(0) || bodies[1]["startAt"] != float64(1) {
+		t.Errorf("startAt sequence = %v,%v, want 0,1", bodies[0]["startAt"], bodies[1]["startAt"])
 	}
 	if bodies[0]["jql"] != "project = A" || bodies[0]["maxResults"] != float64(100) {
 		t.Errorf("first body = %v, want the same jql/maxResults as Cloud", bodies[0])

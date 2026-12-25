@@ -74,9 +74,8 @@ func importAttachmentsInto(dir, cacheDir, site, profile, dbPath string) (attachc
 }
 
 // attachmentIssueKeys maps attachments.external_id and attachments.id to the
-// cache owner that holds them: an issue key, or "pages/"+page key for a page's
-// attachment (GDK-1541 — the shared table, one owner convention with the
-// server's pageOwner). There is no store helper for this lookup (searched
+// cache owner that holds them: an issue key, or attachcache.PageOwner for a
+// page's attachment, as the server keys it. There is no store helper for this lookup (searched
 // before adding one); OpenReadOnly is the existing read-SQL surface.
 func attachmentIssueKeys(dbPath string) (map[string]string, error) {
 	if dbPath == "" {
@@ -89,7 +88,7 @@ func attachmentIssueKeys(dbPath string) (map[string]string, error) {
 	defer db.Close()
 	rows, err := db.Query(`
 		SELECT COALESCE(a.external_id, ''), a.id,
-		       COALESCE(i.key, 'pages/' || it.key), it.kind
+		       COALESCE(i.key, it.key), it.kind, COALESCE(a.created_at, ''), COALESCE(a.size, 0)
 		FROM attachments a
 		JOIN items it ON it.id = a.item_id
 		LEFT JOIN issues i ON i.item_id = a.item_id
@@ -100,14 +99,18 @@ func attachmentIssueKeys(dbPath string) (map[string]string, error) {
 	defer rows.Close()
 	out := map[string]string{}
 	for rows.Next() {
-		var ext, id, owner, kind string
-		if err := rows.Scan(&ext, &id, &owner, &kind); err != nil {
+		var ext, id, owner, kind, stamp string
+		var size int64
+		if err := rows.Scan(&ext, &id, &owner, &kind, &stamp, &size); err != nil {
 			return nil, err
 		}
 		// Only issues and pages own attachment rows today; a future kind
 		// has no cache owner yet and its ids are skipped, not guessed.
 		if kind != "issue" && kind != "page" {
 			continue
+		}
+		if kind == "page" {
+			owner = attachcache.PageOwner(owner, stamp, size)
 		}
 		if ext != "" {
 			out[ext] = owner

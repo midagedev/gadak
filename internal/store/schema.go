@@ -3,7 +3,7 @@ package store
 // migrations are applied in order and the index+1 is the schema version. A
 // released migration is never edited; a schema change is a new entry at the end
 // plus a documented row in specs/000-product/data-model.md.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49, schemaV50, schemaV51, schemaV52, schemaV53, schemaV54, schemaV55, schemaV56, schemaV57, schemaV58}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49, schemaV50, schemaV51, schemaV52, schemaV53, schemaV54, schemaV55, schemaV56, schemaV57, schemaV58, schemaV59}
 
 // MirrorSchemaVersion is the mirror schema level this build writes
 // (len(migrations)) — the head of a have/head pair. `gadak doctor` prints it
@@ -1314,4 +1314,16 @@ CREATE VIEW issues_full AS SELECT * FROM issues;
 // belongs to the source row, so replacing the origin drops it with the rest.
 const schemaV58 = `
 ALTER TABLE sync_state ADD COLUMN fill_resume TEXT;
+`
+
+// schemaV59 gives sync_state two facts about the reconcile. refetch_keys
+// (GDK-2148) is a JSON array of issue keys whose links could not be read when
+// the issue was stored; the next reconcile reads them again. NULL is none.
+// reconcile_changed_fetched (GDK-2149) counts the rows the last reconcile
+// found at another `updated` than the origin's and read again. The Go half in
+// migrateOnce derives the carry-over columns again and indexes decomposed text
+// again.
+const schemaV59 = `
+ALTER TABLE sync_state ADD COLUMN refetch_keys TEXT;
+ALTER TABLE sync_state ADD COLUMN reconcile_changed_fetched INTEGER NOT NULL DEFAULT 0;
 `

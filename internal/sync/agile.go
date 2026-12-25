@@ -103,10 +103,10 @@ func importAgile(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 				// The origin's own id verbatim (v46): on Jira the integer
 				// already is the id, stored as its string.
 				ExternalID:  strconv.FormatInt(s.ID, 10),
-				StartAt:     s.StartDate,
-				EndAt:       s.EndDate,
-				CompleteAt:  s.CompleteDate,
-				ActivatedAt: s.ActivatedDate,
+				StartAt:     jira.ISOTime(s.StartDate),
+				EndAt:       jira.ISOTime(s.EndDate),
+				CompleteAt:  jira.ISOTime(s.CompleteDate),
+				ActivatedAt: jira.ISOTime(s.ActivatedDate),
 			})
 		}
 	}

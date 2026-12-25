@@ -73,11 +73,13 @@ func SyncIssue(ctx context.Context, cfg *config.Config, db *store.DB, key string
 	}
 	fieldIDs := appendSprintField(fieldList(cfg, false), agile)
 	found := false
+	refetch := loadRefetch(ctx, db, opts)
 	upsert := func(issues []jira.Issue) error {
 		// Force rewrites the row even when `updated` looks unchanged. That is the
 		// point: the rewrite is what moves synced_at and bumps sync_state.version,
 		// so the client's next delta carries the row and its ETag no longer matches.
-		batch := store.Batch{Categories: cats, Priorities: prios, Force: true}
+		batch := newIssueBatch(cfg, cats, prios)
+		batch.Force = true
 		for _, iss := range issues {
 			if id := iss.Fields.Status.ID; id != "" {
 				if _, ok := cats[id]; !ok {
@@ -88,11 +90,15 @@ func SyncIssue(ctx context.Context, cfg *config.Config, db *store.DB, key string
 			if err != nil {
 				return err
 			}
-			batch.Records = append(batch.Records, r)
+			batch.Records = append(batch.Records, r.IssueRecord)
+			refetch.note(r)
 			found = true
 		}
-		_, err := db.UpsertIssues(ctx, batch)
-		return err
+		if _, err := db.UpsertIssues(ctx, batch); err != nil {
+			return err
+		}
+		refetch.save(ctx)
+		return nil
 	}
 	if err := c.Search(ctx, fmt.Sprintf("key = %q", key), fieldIDs, true, upsert); err != nil {
 		return err

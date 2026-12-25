@@ -127,6 +127,8 @@ func TestAgileLoopQuietTickSendsNoAgileRequest(t *testing.T) {
 		case p == "/rest/api/2/status", p == "/rest/api/2/priority", p == "/rest/api/2/filter/favourite",
 			p == "/rest/api/2/field", strings.HasSuffix(p, "/versions"):
 			_, _ = w.Write([]byte(`[]`))
+		case p == "/rest/api/2/myself":
+			_, _ = w.Write([]byte(`{"key":"me","timeZone":"UTC"}`))
 		case p == "/rest/api/2/issueLinkType":
 			_, _ = w.Write([]byte(`{"issueLinkTypes":[]}`))
 		case p == "/rest/agile/1.0/board":

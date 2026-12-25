@@ -50,7 +50,20 @@ Notes:
 - The last requests exist because one watermark covers every project. Without
   them, an issue of the first project changed while the second is read ends up
   behind the watermark and no incremental run asks for it again.
-- Linear follows the same rules per team. Confluence keeps the point per space.
+- Linear follows the same rules per team, and asks the last request for a
+  single team and an empty one too: its listing alone decides what is deleted.
+  Confluence keeps the point per space. The point stops at the first page whose
+  body was refused, so a space with a restricted page finishes in the run that
+  reaches its end, and one that is cut off again reads from that page on once
+  more. A resumed space is compared by page id before its watermark is set.
+  That watermark is never later than the newest page when the listing began, by
+  Confluence's own clock: a comment moves no page stamp.
+- `--full` does not go on from a stored point; it reads everything again. The
+  serve's own full request (onboarding, its retry) does go on from the point of
+  a source that has never finished.
+- Jira Server has only `startAt`. Its pages are walked with an overlap of one
+  row; when the first row of a page is not one already read, the listing has
+  shifted and the walk steps back.
 - `POST /rest/api/3/search/jql` is used with token pagination. The legacy
   `startAt` search API is deprecated and drifts under concurrent writes.
 - `expand=changelog` returns at most the most recent entries for very long
@@ -71,6 +84,12 @@ JQL: project in (<KEYS>) AND updated >= "<watermark - overlap>" ORDER BY updated
 - `overlap` defaults to 2 minutes. Jira's `updated` has minute granularity in
   JQL, so an exact `>=` boundary drops issues updated within the same minute as
   the watermark. The overlap makes re-processing harmless and loss impossible.
+- JQL reads a time without an offset in the time zone of the account's Jira
+  profile, which need not be the offset the stamps carry (Server stamps in its
+  own zone, and an account can move). Sync reads the zone from `/myself`, once
+  per reconcile in a running loop, and writes every JQL time in it. When clocks
+  go back one hour comes twice: a lower bound takes the earlier reading. An
+  origin that names no zone gets the stamp's own offset, as before.
 - Re-processing is idempotent: every write is an upsert keyed on the source id.
 - Bumps `sync_state.version` once per completed run, which is what invalidates
   the UI's `bootstrap` ETag.
@@ -82,7 +101,7 @@ Jira does not report deletions in a search result, so absence has to be proven.
 - **Cheap pass, every incremental run:** none. Absence cannot be inferred from an
   `updated >=` window.
 - **Reconcile pass, on a schedule (default hourly) and on `--full`:** fetch all
-  keys in scope with a key-only field list, diff against the mirror's key set,
+  keys in scope with `updated` as the only field, diff against the mirror's key set,
   and delete the difference.
 - A key that 404s on a detail fetch is deleted immediately.
 
@@ -91,7 +110,9 @@ with total issue count rather than change volume.
 
 Confluence uses the same absence proof at page-ID level. A full wiki pass
 reuses its unfiltered, per-space page listings; a scheduled reconcile scans
-page IDs without fetching unchanged bodies. Only after the complete listing
+page IDs without fetching unchanged bodies. The scan also compares what changes
+without a new page version: space, parent, labels, attachment ids and versions,
+top-level comment ids. A page is read again when one differs. Only after the complete listing
 for a resolvable space succeeds does sync check mirrored pages absent from
 that listing. It confirms each candidate through direct page GET, then
 deletes it only if the local row has not changed since the listing began.
@@ -181,7 +202,10 @@ same loop inside the server process so a single command is enough for normal use
 
 Reconcile is a two-way divergence probe. It lists every key the origin holds in
 scope, deletes mirror rows that are gone upstream, and fetches upstream keys the
-mirror never received. That second direction exists because the incremental pass
+mirror never received or holds at another `updated`. It also reads again the
+issues whose remote or development links could not be read (no answer, `429`,
+`5xx`): their keys wait in `sync_state.refetch_keys`, at most 1,000. That second
+direction exists because the incremental pass
 asks the origin `updated >= watermark`: a row that enters the origin carrying an
 older stamp — a bulk import that preserved original timestamps, an origin
 restored from a backup — is invisible to every future incremental pass, not just

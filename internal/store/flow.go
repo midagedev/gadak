@@ -150,7 +150,7 @@ func blockingLinkTypeNames(tx *sql.Tx, sourceID string) ([]string, error) {
 }
 
 // openBlockersSelect is the count behind issues_raw.open_blockers: inward
-// links of a blocking type whose target issue is in the mirror and not done.
+// links of a blocking type (names in ?1) whose target issue is in the mirror and not done.
 // A target outside the mirror is NOT blocking — the mirror cannot prove the
 // far side unfinished, and "unknown" must not hold work back. The blocking
 // names arrive as a json_each parameter, never interpolated: type names are
@@ -159,7 +159,7 @@ const openBlockersSelect = `
   SELECT COUNT(*) FROM links l
   WHERE l.item_id = issues_raw.item_id
     AND l.direction = 'inward'
-    AND l.type IN (SELECT value FROM json_each(?))
+    AND l.type IN (SELECT value FROM json_each(?1))
     AND EXISTS (SELECT 1 FROM issues_raw t
                 WHERE t.key = l.target_key AND t.status_category != 'done')`
 
@@ -169,38 +169,34 @@ const openBlockersSelect = `
 // issues a batch page's status change un-blocks, which is the whole point:
 // a page that carries the blocker but not the blocked issue (C4) must still
 // move the blocked row's count. An empty keys recomputes every issue of the
-// source.
-func recomputeOpenBlockers(tx *sql.Tx, sourceID string, keys []string) error {
+// source. It returns the sources whose rows moved (updateDerived).
+func recomputeOpenBlockers(tx *sql.Tx, sourceID string, keys []string) ([]string, error) {
 	names, err := blockingLinkTypeNames(tx, sourceID)
-	if err != nil {
-		return err
-	}
-	if len(names) == 0 {
-		return nil
+	if err != nil || len(names) == 0 {
+		return nil, err
 	}
 	namesJSON, err := json.Marshal(names)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	const update = `
+		UPDATE issues_raw SET open_blockers = (` + openBlockersSelect + `)
+		WHERE open_blockers IS NOT (` + openBlockersSelect + `)`
 	if len(keys) == 0 {
-		_, err = tx.Exec(`
-			UPDATE issues_raw SET open_blockers = (`+openBlockersSelect+`)
-			WHERE item_id IN (SELECT id FROM items WHERE source_id = ? AND kind = 'issue')`,
-			string(namesJSON), sourceID)
-		return err
+		return updateDerived(tx, update+`
+			AND item_id IN (SELECT id FROM items WHERE source_id = ?2 AND kind = 'issue')
+			RETURNING item_id`, string(namesJSON), sourceID)
 	}
 	keysJSON, err := json.Marshal(keys)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = tx.Exec(`
-		UPDATE issues_raw SET open_blockers = (`+openBlockersSelect+`)
-		WHERE key IN (SELECT value FROM json_each(?))
-		   OR item_id IN (SELECT item_id FROM links
-		                  WHERE direction = 'inward'
-		                    AND target_key IN (SELECT value FROM json_each(?)))`,
-		string(namesJSON), string(keysJSON), string(keysJSON))
-	return err
+	return updateDerived(tx, update+`
+		AND (key IN (SELECT value FROM json_each(?2))
+		     OR item_id IN (SELECT item_id FROM links
+		                    WHERE direction = 'inward'
+		                      AND target_key IN (SELECT value FROM json_each(?2))))
+		RETURNING item_id`, string(namesJSON), string(keysJSON))
 }
 
 // RecomputeOpenBlockers rewrites open_blockers for every issue of every
@@ -210,7 +206,7 @@ func recomputeOpenBlockers(tx *sql.Tx, sourceID string, keys []string) error {
 // recomputeOpenBlockersAllSources — the same function the v43 migration
 // hook's closing sweep runs, so the two cannot disagree (GDK-1576).
 func (db *DB) RecomputeOpenBlockers(ctx context.Context) error {
-	return db.write(ctx, recomputeOpenBlockersAllSources)
+	return db.mutate(ctx, recomputeOpenBlockersAllSources)
 }
 
 // backfillFlow is the v43 migration hook (the v15/v16 shape): derive
@@ -356,7 +352,8 @@ func backfillFlow(tx *sql.Tx) error {
 			}
 		}
 	}
-	return recomputeOpenBlockersAllSources(tx)
+	_, err := recomputeOpenBlockersAllSources(tx)
+	return err
 }
 
 // recomputeOpenBlockersAllSources is the whole-table open_blockers sweep,
@@ -364,25 +361,20 @@ func backfillFlow(tx *sql.Tx) error {
 // hook's closing sweep (backfillFlow) both call this one function, so the
 // public recompute and the backfill cannot land different counts
 // (GDK-1576).
-func recomputeOpenBlockersAllSources(tx *sql.Tx) error {
-	var srcs []string
-	if err := txEach(tx, `SELECT DISTINCT source_id FROM items WHERE kind = 'issue'`,
-		func(rows *sql.Rows) error {
-			var src string
-			if err := rows.Scan(&src); err != nil {
-				return err
-			}
-			srcs = append(srcs, src)
-			return nil
-		}); err != nil {
-		return err
+func recomputeOpenBlockersAllSources(tx *sql.Tx) ([]string, error) {
+	srcs, err := txStrings(tx, `SELECT DISTINCT source_id FROM items WHERE kind = 'issue'`)
+	if err != nil {
+		return nil, err
 	}
+	var moved []string
 	for _, src := range srcs {
-		if err := recomputeOpenBlockers(tx, src, nil); err != nil {
-			return err
+		m, err := recomputeOpenBlockers(tx, src, nil)
+		if err != nil {
+			return nil, err
 		}
+		moved = append(moved, m...)
 	}
-	return nil
+	return moved, nil
 }
 
 // BackfillFlow is backfillFlow on an open handle's own transaction. The

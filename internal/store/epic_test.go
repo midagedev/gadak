@@ -249,7 +249,8 @@ func TestEpicKeyRecomputeBenchmark(t *testing.T) {
 	// Time a second full recompute in isolation (same SQL as post-upsert).
 	start := time.Now()
 	err := db.write(context.Background(), func(tx *sql.Tx) error {
-		return recomputeEpicKeys(tx, nil)
+		_, err := recomputeEpicKeys(tx, nil)
+		return err
 	})
 	elapsed := time.Since(start)
 	if err != nil {
@@ -363,7 +364,8 @@ func epicKeyMap(t *testing.T, db *DB) map[string]string {
 func fullRecomputeEpicKeys(t *testing.T, db *DB) {
 	t.Helper()
 	err := db.write(context.Background(), func(tx *sql.Tx) error {
-		return recomputeEpicKeys(tx, nil)
+		_, err := recomputeEpicKeys(tx, nil)
+		return err
 	})
 	if err != nil {
 		t.Fatal(err)

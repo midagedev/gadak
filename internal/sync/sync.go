@@ -96,6 +96,9 @@ type Options struct {
 	// agileMemo is the loop's memory of boards that refuse a sprint listing
 	// (agile.go). nil outside Watch: a one-shot pass asks every board.
 	agileMemo *agileMemo
+	// zone caches the zone Jira reads JQL times in (zone.go), under the same
+	// rule as sprintField.
+	zone *zoneMemo
 	// wikiMemo is the Watch loop's memory of its quiet Confluence spaces
 	// (confluence_quiet.go). Nil on a one-shot pass.
 	wikiMemo *wikiMemo
@@ -230,8 +233,12 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 	if opts.sprintField == nil {
 		opts.sprintField = &sprintFieldCache{}
 	}
+	if opts.zone == nil {
+		opts.zone = &zoneMemo{}
+	}
 	if opts.Reconcile {
 		opts.sprintField.reset()
+		opts.zone.refresh()
 	}
 	agile := opts.sprintField.resolve(ctx, c, opts)
 	fieldIDs := appendSprintField(fieldList(cfg, res.Full), agile)
@@ -261,6 +268,10 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 	// those hits overlap what it already stored, so they go through the
 	// stamp gate and stay out of the first-fill evidence.
 	catchingUp := false
+	// keyed is set while issues are fetched by key: each was named for a
+	// reason its stamp may not show, so nothing is skipped.
+	keyed := false
+	refetch := loadRefetch(ctx, db, opts)
 	page := func(issues []jira.Issue) error {
 		if !catchingUp {
 			fill.walked(issues)
@@ -273,28 +284,16 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 		// watermark below. Jira's `updated` moves on comments and transitions
 		// too, so equality really means unchanged. Full (and locale-rebuild,
 		// which forces Full) re-reads everything: the repair path.
-		if !res.Full || catchingUp {
-			ids := make([]string, 0, len(issues))
-			for _, iss := range issues {
-				if iss.ID != "" {
-					ids = append(ids, iss.ID)
-				}
-			}
-			have, err := db.IssueStamps(ctx, SourceID, ids)
+		if (!res.Full || catchingUp) && !keyed {
+			kept, unchanged, err := changedIssues(ctx, db, issues)
 			if err != nil {
 				return err
 			}
-			kept := make([]jira.Issue, 0, len(issues))
-			for _, iss := range issues {
-				at := jira.ISOTime(iss.Fields.Updated)
-				if iss.ID != "" && at != "" && have[iss.ID] == at {
-					res.Skips++
-					if u := at; u > maxUTC {
-						maxUTC, maxRaw = u, iss.Fields.Updated
-					}
-					continue
+			res.Skips += len(unchanged)
+			for _, iss := range unchanged {
+				if u := jira.ISOTime(iss.Fields.Updated); u > maxUTC {
+					maxUTC, maxRaw = u, iss.Fields.Updated
 				}
-				kept = append(kept, iss)
 			}
 			issues = kept
 		}
@@ -304,7 +303,8 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 		if err := loadCatalogs(); err != nil {
 			return err
 		}
-		batch := store.Batch{Categories: cats, Priorities: prios, LinkTypes: linkTypes, Records: make([]store.IssueRecord, 0, len(issues))}
+		batch := newIssueBatch(cfg, cats, prios)
+		batch.LinkTypes = linkTypes
 		// A locale rewrite must go through the upsert's change detector: the
 		// origin's `updated` did not move (nothing in the origin changed —
 		// only our language did), but every display-name column did. Force is
@@ -315,7 +315,7 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 		// that promises the mirror is rebuilt from the payload, and a derived
 		// column whose rule changed since the row's last edit is only
 		// recomputed if the row is rewritten.
-		if pre.localeRebuild || res.Full {
+		if pre.localeRebuild || res.Full || keyed {
 			batch.Force = true
 		}
 		// Catalog completion stays on the coordinator goroutine: cats is this
@@ -337,7 +337,7 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 		// so it cannot fan out); fetchOrdered hands records to emit in listing
 		// order, so the upsert below and the watermark advance are unchanged.
 		// Width 1 is exactly the serial pass of pre-1674.
-		fetchOne := func(pctx context.Context, iss jira.Issue) (store.IssueRecord, error) {
+		fetchOne := func(pctx context.Context, iss jira.Issue) (builtIssue, error) {
 			// A 429 was already waited out inside the transport (Retry-After);
 			// the meter delta is how this fetch window tells the AIMD
 			// controller, the same rule the Confluence workers follow.
@@ -350,9 +350,10 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 			}
 			return r, err
 		}
-		if err := fetchOrdered(ctx, thr, issues, fetchOne, func(_ int, r store.IssueRecord) error {
-			batch.Records = append(batch.Records, r)
-			cue.note(ctx, db, r)
+		if err := fetchOrdered(ctx, thr, issues, fetchOne, func(_ int, r builtIssue) error {
+			batch.Records = append(batch.Records, r.IssueRecord)
+			cue.note(ctx, db, r.IssueRecord)
+			refetch.note(r)
 			return nil
 		}); err != nil {
 			return err
@@ -361,6 +362,7 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 		if err != nil {
 			return err
 		}
+		refetch.save(ctx)
 		res.Fetched += len(issues)
 		res.Changed += changed
 		// The watermark moves only for a page that is committed, which is this
@@ -442,10 +444,10 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 
 	res.Watermark = maxRaw
 	if skips := devStatusSkips.Swap(0); skips > 0 {
-		opts.logf("dev-status: skipped on %d issues (the panel read is best-effort — Cloud marks the API internal)", skips)
+		opts.logf("dev-status: skipped on %d issues (the panel read is best-effort — Cloud marks the API internal)%s", skips, refetch.promise())
 	}
 	if skips := remoteLinkSkips.Swap(0); skips > 0 {
-		opts.logf("remote links: skipped on %d issues (the read failed; their mirrored links are unchanged)", skips)
+		opts.logf("remote links: skipped on %d issues (the read failed; their mirrored links are unchanged)%s", skips, refetch.promise())
 	}
 	// The fetch pool's one-line summary (GDK-1674), the Jira pass's own line
 	// in the Confluence pass's shape (GDK-1673): configured width, the lowest
@@ -486,22 +488,23 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 		// Version catalog is a cache of GET /project/{key}/versions. Full and
 		// reconcile refresh it; an incremental tick must not (GDK-532).
 		syncVersionCatalog(ctx, c, db, cfg, opts)
-		// The missing-key fetch is the same page pipeline the search pass
-		// uses — same field list, same build, same upsert — asked for an
-		// explicit key set instead of a window. It deliberately runs after
-		// RecordSync: these rows carry stamps behind the watermark and must
-		// never drag it backwards, and max() would ignore them anyway.
-		fetchMissing := func(ctx context.Context, keys []string) (int, error) {
+		// The keyed fetch is the same page pipeline the search pass uses —
+		// same field list, same build, same upsert — asked for an explicit
+		// key set instead of a window. It deliberately runs after RecordSync:
+		// these rows carry stamps behind the watermark and must never drag it
+		// backwards, and max() would ignore them anyway.
+		keyed = true
+		fetchKeys := func(ctx context.Context, why string, keys []string) (int, error) {
 			before := res.Fetched
 			for _, batch := range keyBatches(keys) {
-				beginSearch(fmt.Sprintf("reconcile: fetching %s missing", formatCount(len(batch))), "", false)
+				beginSearch(fmt.Sprintf("reconcile: fetching %s %s", formatCount(len(batch)), why), "", false)
 				if err := c.Search(ctx, keyInJQL(batch), fieldIDs, true, page); err != nil {
 					return res.Fetched - before, err
 				}
 			}
 			return res.Fetched - before, nil
 		}
-		if err := reconcileUnlessLevel(ctx, c, db, cfg, opts, res, fill, fetchMissing); err != nil {
+		if err := reconcileUnlessLevel(ctx, c, db, cfg, opts, res, fill, refetch, fetchKeys); err != nil {
 			return record(ctx, cfg, db, SourceID, err)
 		}
 	}
@@ -847,9 +850,9 @@ func mirrorEmpty(ctx context.Context, db *store.DB, cfg *config.Config) bool {
 // fetch what the walk missed. On a mirror that was empty when the pass began
 // there is nothing stale to delete, so the scan can only repair what the
 // walk itself got wrong — and the walk pages by offset on Jira Server, where
-// an issue deleted behind the cursor pulls the rest one place forward and
-// one issue is never delivered. That leaves a ghost and a hole and a count
-// that agrees with the origin's, so the count after the walk is not enough.
+// an issue deleted behind the cursor pulls the rest one place forward. That
+// can leave a ghost and a hole and a count that agrees with the origin's, so
+// the count after the walk is not enough.
 // The scan is skipped only when all of these hold:
 //
 //   - the origin's count was read before the walk (the progress denominator,
@@ -911,14 +914,14 @@ func (f *firstFill) level(ctx context.Context, c *jira.Client, db *store.DB, cfg
 // reconcileUnlessLevel runs the reconcile key scan and stores its tally —
 // except after a first fill that firstFill vouches for, where the tally
 // records the count that was verified and nothing fetched or deleted.
-func reconcileUnlessLevel(ctx context.Context, c *jira.Client, db *store.DB, cfg *config.Config, opts Options, res *Result, fill *firstFill, fetchMissing func(context.Context, []string) (int, error)) error {
+func reconcileUnlessLevel(ctx context.Context, c *jira.Client, db *store.DB, cfg *config.Config, opts Options, res *Result, fill *firstFill, refetch *refetchSet, fetch keyedFetch) error {
 	var stats store.ReconcileStats
 	if n, ok := fill.level(ctx, c, db, cfg); ok && res.Full && !opts.Reconcile {
 		opts.logf("reconcile: keys not scanned — the mirror was empty before this pass, the origin counted %s before and after it, and the mirror holds %s", formatCount(n), formatCount(n))
 		stats.UpstreamKeys = n
 	} else {
 		var err error
-		stats, err = reconcile(ctx, c, db, cfg.Projects, opts, fetchMissing)
+		stats, err = reconcile(ctx, c, db, cfg.Projects, opts, refetch, fetch)
 		res.Deleted = stats.GoneDeleted
 		if err != nil {
 			return err
@@ -1002,6 +1005,9 @@ func Watch(ctx context.Context, cfg *config.Config, db *store.DB, opts Options) 
 	if o.sprintField == nil {
 		o.sprintField = &sprintFieldCache{}
 	}
+	if o.zone == nil {
+		o.zone = &zoneMemo{}
+	}
 	if o.agileMemo == nil {
 		o.agileMemo = &agileMemo{}
 	}
@@ -1035,6 +1041,7 @@ func Watch(ctx context.Context, cfg *config.Config, db *store.DB, opts Options) 
 						retry.wake()
 						cred = nextCred
 						o.sprintField.reset()
+						o.zone.reset()
 						o.agileMemo.reset()
 						o.wikiMemo.reset()
 					}
@@ -1165,33 +1172,38 @@ func errRefuseEmpty(gone int) error {
 // It is a two-way divergence probe (GDK-1400). The key scan already knows
 // every key the origin holds in scope, so both directions are free of extra
 // wire cost: mirror rows the origin no longer has are deleted, and origin keys
-// the mirror never received are fetched through fetchMissing. That second
-// direction is what closes the class of defect where a row enters the origin
-// carrying an `updated` stamp behind the mirror's watermark — a bulk import, a
-// widened scope, a restored persist file. No incremental search over
-// `updated >= watermark` can ever see such a row, and until this pass had the
-// other direction the only repair was an operator running `gadak sync --full`.
-// The watch loop reconciles hourly, so a follower now self-heals unattended.
+// the mirror never received are fetched. That second direction is what closes
+// the class of defect where a row enters the origin carrying an `updated` stamp
+// behind the mirror's watermark — a bulk import, a widened scope, a restored
+// persist file. No incremental search over `updated >= watermark` can ever see
+// such a row, and until this pass had the other direction the only repair was
+// an operator running `gadak sync --full`. The watch loop reconciles hourly, so
+// a follower now self-heals unattended.
 //
-// fetchMissing may be nil (a caller with no way to fetch); the probe then
-// reports the divergence without repairing it. It returns how many rows
-// actually landed, which is not always how many were asked for — a key the
-// scan can see and the search cannot (a permission edge) would otherwise be
-// reported as repaired every hour while the mirror stayed short.
-func reconcile(ctx context.Context, c *jira.Client, db *store.DB, projects []string, opts Options, fetchMissing func(context.Context, []string) (int, error)) (store.ReconcileStats, error) {
+// The scan reads each key's `updated` too, so a row both sides hold but not at
+// the same stamp is fetched as well (GDK-2149): an origin restored from a
+// backup keeps its keys and takes their stamps back, which the same search
+// cannot see either. Last come the issues an earlier pass could not read whole
+// (refetchSet).
+//
+// fetch returns how many rows actually landed, which is not always how many
+// were asked for — a key the scan can see and the search cannot (a permission
+// edge) would otherwise be reported as repaired every hour while the mirror
+// stayed short.
+func reconcile(ctx context.Context, c *jira.Client, db *store.DB, projects []string, opts Options, refetch *refetchSet, fetch keyedFetch) (store.ReconcileStats, error) {
 	var stats store.ReconcileStats
-	upstream := map[string]bool{}
+	upstream := map[string]string{} // key → updated
 	var upstreamOrder []string
 	jql := reconcileJQL(projects)
-	// summary rather than an empty list: the key comes back regardless, and an
-	// empty `fields` is the one thing Jira may answer with every field.
-	if err := c.Search(ctx, jql, []string{"summary"}, false, func(issues []jira.Issue) error {
+	if err := c.Search(ctx, jql, []string{"updated"}, false, func(issues []jira.Issue) error {
 		for _, iss := range issues {
-			if iss.Key == "" || upstream[iss.Key] {
+			if iss.Key == "" {
 				continue
 			}
-			upstream[iss.Key] = true
-			upstreamOrder = append(upstreamOrder, iss.Key)
+			if _, again := upstream[iss.Key]; !again {
+				upstreamOrder = append(upstreamOrder, iss.Key)
+			}
+			upstream[iss.Key] = jira.ISOTime(iss.Fields.Updated)
 		}
 		return nil
 	}); err != nil {
@@ -1210,38 +1222,49 @@ func reconcile(ctx context.Context, c *jira.Client, db *store.DB, projects []str
 	}
 	gone := []string{}
 	for _, l := range lites {
-		if (allProjects || inScope[strings.ToUpper(l.ProjectKey)]) && !upstream[l.IssueKey] {
+		if _, ok := upstream[l.IssueKey]; !ok && (allProjects || inScope[strings.ToUpper(l.ProjectKey)]) {
 			gone = append(gone, l.IssueKey)
 		}
 	}
 
-	// Direction two: origin keys with no mirror row. The mirror-side set is
-	// this connector's keys only — a key another connector mirrored is that
+	// This connector's rows only — a key another connector mirrored is that
 	// connector's row, and re-fetching it here would give one key two owners.
-	mine, err := db.KeysBySource(ctx, SourceID)
+	have, err := db.KeyStamps(ctx, SourceID)
 	if err != nil {
 		return stats, err
 	}
-	have := make(map[string]bool, len(mine))
-	for _, k := range mine {
-		have[k] = true
-	}
-	var missing []string
+	var missing, changed []string
 	for _, k := range upstreamOrder {
-		if !have[k] {
+		at, ok := have[k]
+		switch {
+		case !ok:
 			missing = append(missing, k)
+		case upstream[k] != "" && upstream[k] != jira.ISOTime(at):
+			changed = append(changed, k)
 		}
 	}
-	if len(missing) > 0 && fetchMissing != nil {
+	if len(missing) > 0 {
 		opts.logf("reconcile: %s upstream keys the mirror is missing — fetching", formatCount(len(missing)))
-		landed, err := fetchMissing(ctx, missing)
-		stats.MissingFetched = landed
-		if err != nil {
+		if stats.MissingFetched, err = fetch(ctx, "missing", missing); err != nil {
 			return stats, err
 		}
-		if landed < len(missing) {
+		if n := len(missing) - stats.MissingFetched; n > 0 {
 			opts.logf("reconcile: %s of %s missing keys did not come back — the key scan can see them and the search cannot",
-				formatCount(len(missing)-landed), formatCount(len(missing)))
+				formatCount(n), formatCount(len(missing)))
+		}
+	}
+	if len(changed) > 0 {
+		opts.logf("reconcile: %s issues stand at another time than the mirror holds — fetching", formatCount(len(changed)))
+		if stats.ChangedFetched, err = fetch(ctx, "changed", changed); err != nil {
+			return stats, err
+		}
+	}
+	again := refetch.among(upstream)
+	defer refetch.save(ctx)
+	if len(again) > 0 {
+		opts.logf("reconcile: reading %s issues again — their links could not be read before", formatCount(len(again)))
+		if _, err := fetch(ctx, "again", again); err != nil {
+			return stats, err
 		}
 	}
 
@@ -1258,9 +1281,35 @@ func reconcile(ctx context.Context, c *jira.Client, db *store.DB, projects []str
 	// One line, both directions, always — a quiet "0 missing · 0 gone" is the
 	// answer to "is this mirror level with its origin?", and the field
 	// diagnosis needed a second machine to get it.
-	opts.logf("reconcile: %s upstream keys · %s fetched missing · %s deleted gone",
-		formatCount(stats.UpstreamKeys), formatCount(stats.MissingFetched), formatCount(stats.GoneDeleted))
+	opts.logf("reconcile: %s upstream keys · %s fetched missing · %s fetched changed · %s deleted gone",
+		formatCount(stats.UpstreamKeys), formatCount(stats.MissingFetched), formatCount(stats.ChangedFetched), formatCount(stats.GoneDeleted))
 	return stats, nil
+}
+
+// keyedFetch reads named issues through the pass's own page pipeline and
+// returns how many landed; why goes into the progress line.
+type keyedFetch func(ctx context.Context, why string, keys []string) (int, error)
+
+// changedIssues splits a search page by the stamp the mirror holds.
+func changedIssues(ctx context.Context, db *store.DB, issues []jira.Issue) (changed, unchanged []jira.Issue, err error) {
+	ids := make([]string, 0, len(issues))
+	for _, iss := range issues {
+		if iss.ID != "" {
+			ids = append(ids, iss.ID)
+		}
+	}
+	have, err := db.IssueStamps(ctx, SourceID, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, iss := range issues {
+		if at := jira.ISOTime(iss.Fields.Updated); iss.ID != "" && at != "" && have[iss.ID] == at {
+			unchanged = append(unchanged, iss)
+		} else {
+			changed = append(changed, iss)
+		}
+	}
+	return changed, unchanged, nil
 }
 
 // keyBatchSize is how many keys go into one `key in (...)` clause. Jira Cloud
@@ -1326,16 +1375,32 @@ var devStatusSkips atomic.Int64
 // remoteLinkSkips is the same count for remote links (GDK-2071).
 var remoteLinkSkips atomic.Int64
 
+// builtIssue is one record ready to store. refetch says a best-effort read
+// behind it failed for a passing reason, so the row is current by its stamp
+// and still not whole (refetch.go).
+type builtIssue struct {
+	store.IssueRecord
+	refetch bool
+}
+
+// newIssueBatch is the batch every Jira write of issue rows starts from, the
+// paged pass's and the single-issue refresh's alike.
+func newIssueBatch(cfg *config.Config, cats map[string]string, prios []string) store.Batch {
+	return store.Batch{Categories: cats, Priorities: prios,
+		// Server states no hierarchyLevel (GDK-1658).
+		EpicsFromChildren: cfg.OriginType() == config.OriginJiraServer}
+}
+
 // build maps one Jira issue onto the store's record, fetching the children the
 // search response truncated.
-func build(ctx context.Context, c *jira.Client, cfg *config.Config, iss jira.Issue, agile agileFields) (store.IssueRecord, error) {
+func build(ctx context.Context, c *jira.Client, cfg *config.Config, iss jira.Issue, agile agileFields) (builtIssue, error) {
 	f := iss.Fields
 
 	comments := f.Comment.Comments
 	if f.Comment.Total > len(comments) {
 		full, err := c.Comments(ctx, iss.Key)
 		if err != nil {
-			return store.IssueRecord{}, err
+			return builtIssue{}, err
 		}
 		comments = full
 	}
@@ -1346,7 +1411,7 @@ func build(ctx context.Context, c *jira.Client, cfg *config.Config, iss jira.Iss
 		if iss.Changelog.Total > len(histories) {
 			full, err := c.Changelog(ctx, iss.Key)
 			if err != nil {
-				return store.IssueRecord{}, err
+				return builtIssue{}, err
 			}
 			histories = full
 		}
@@ -1443,14 +1508,22 @@ func build(ctx context.Context, c *jira.Client, cfg *config.Config, iss jira.Iss
 	}
 	applySprint(&issue, iss.Extra, agile)
 
-	rec := store.IssueRecord{Item: item, Issue: issue}
+	rec := builtIssue{IssueRecord: store.IssueRecord{Item: item, Issue: issue}}
 	if shouldFetchDevLinks(cfg, c) {
-		rec.DevLinks = devLinksFor(ctx, c, iss.ID)
+		var err error
+		if rec.DevLinks, err = devLinksFor(ctx, c, iss.ID); err != nil {
+			devStatusSkips.Add(1)
+			rec.refetch = passing(err)
+		}
 	} else {
 		// Cloud opt-out: a successful "we are not collecting these" drains.
 		rec.DevLinks = &store.DevLinksUpdate{}
 	}
-	rec.RemoteLinks = remoteLinksFor(ctx, cfg, c, iss.Key)
+	var err error
+	if rec.RemoteLinks, err = remoteLinksFor(ctx, cfg, c, iss.Key); err != nil {
+		remoteLinkSkips.Add(1)
+		rec.refetch = rec.refetch || passing(err)
+	}
 	for _, cm := range comments {
 		sc := store.Comment{
 			ID:         itemNS(cfg) + ":" + cm.ID,
@@ -1789,8 +1862,8 @@ func fullJQL(project string) string {
 
 // incrementalJQL is the Search clause for an incremental pass. Empty projects
 // drops the project filter; never emits `project in ()`.
-func incrementalJQL(projects []string, watermark string) string {
-	floor := jqlTime(watermark)
+func incrementalJQL(projects []string, watermark string, loc *time.Location) string {
+	floor := jqlTime(watermark, loc)
 	if len(projects) == 0 {
 		return fmt.Sprintf("updated >= %q ORDER BY updated ASC", floor)
 	}
@@ -1897,8 +1970,8 @@ func scopeLabel(cfg *config.Config) string {
 
 // sinceLabel is the human "changes since …" clock for incremental start lines
 // (same floor jqlTime uses, dash-separated for readability).
-func sinceLabel(watermark string) string {
-	return floorTime(watermark).Format("2006-01-02 15:04")
+func sinceLabel(watermark string, loc *time.Location) string {
+	return floorTime(watermark, loc).Format("2006-01-02 15:04")
 }
 
 // formatCount renders n with ASCII thousands separators (6543 → "6,543").
@@ -1926,20 +1999,25 @@ func formatCount(n int) string {
 }
 
 // jqlTime renders the watermark minus the overlap in JQL's minute-granularity
-// form. It formats in the offset Jira itself stamped on `updated`, because a
-// bare JQL timestamp is read in the account's timezone — formatting it as UTC
-// would shift the floor forward on any account west of it and lose issues.
-func jqlTime(watermark string) string {
-	return floorTime(watermark).Format("2006/01/02 15:04")
+// form, on the clock of the zone the origin reads it in (zoneMemo). A floor
+// written for a zone further east than the profile's lies in the future, and
+// everything that changed in between is lost. A nil loc is a zone nobody
+// could tell: the offset Jira stamped on `updated` is then the best guess.
+func jqlTime(watermark string, loc *time.Location) string {
+	return floorTime(watermark, loc).Format(jqlMinute)
 }
 
-func floorTime(watermark string) time.Time {
+func floorTime(watermark string, loc *time.Location) time.Time {
 	t, ok := stampTime(watermark)
 	if !ok {
 		// Unreadable cursor: a day back is cheap and re-processing is a no-op.
 		t = time.Now().Add(-24 * time.Hour)
 	}
-	return t.Add(-overlap)
+	t = t.Add(-overlap)
+	if loc == nil {
+		return t
+	}
+	return clockFloor(t, loc)
 }
 
 // stampTime reads an origin stamp in the offset it was written in
@@ -1975,47 +2053,46 @@ func shouldFetchDevLinks(cfg *config.Config, c *jira.Client) bool {
 // remoteLinksFor reads one issue's remote links (GDK-1032, GDK-2071).
 // origin.SyncFetchesRemoteLinks owns whether this pass asks at all. nil leaves
 // existing rows (the DevLinks contract): a paired workspace's rows belong to
-// the write path, and a fetch error is never a failed pass. A connected Jira
-// with the setting off drains, so turning it off does not leave stale rows.
-func remoteLinksFor(ctx context.Context, cfg *config.Config, c *jira.Client, key string) *store.RemoteLinksUpdate {
+// the write path, and a fetch error (returned for the tally) is never a failed
+// pass. A connected Jira with the setting off drains, so turning it off does
+// not leave stale rows.
+func remoteLinksFor(ctx context.Context, cfg *config.Config, c *jira.Client, key string) (*store.RemoteLinksUpdate, error) {
 	if !origin.SyncFetchesRemoteLinks(cfg, c) {
 		if origin.WritesRemoteLinks(cfg, c) {
-			return nil
+			return nil, nil
 		}
-		return &store.RemoteLinksUpdate{}
+		return &store.RemoteLinksUpdate{}, nil
 	}
 	links, err := c.RemoteLinks(ctx, key)
 	if err != nil {
-		remoteLinkSkips.Add(1)
-		return nil
+		return nil, err
 	}
 	u := &store.RemoteLinksUpdate{}
 	for _, rl := range links {
 		u.Links = append(u.Links, reflink.StoreLink(rl))
 	}
-	return u
+	return u, nil
 }
 
 // devLinksFor reads the origin's development panel for one issue — summary
 // first (one cheap call), detail only when it counts something. A fetch
-// error returns nil so the rewrite preserves existing rows; a successful
-// empty answer (n==0 or no PRs) returns a non-nil update that drains.
-func devLinksFor(ctx context.Context, c *jira.Client, issueID string) *store.DevLinksUpdate {
+// error comes with a nil update so the rewrite preserves existing rows; a
+// successful empty answer (n==0 or no PRs) returns a non-nil update that
+// drains.
+func devLinksFor(ctx context.Context, c *jira.Client, issueID string) (*store.DevLinksUpdate, error) {
 	n, err := c.DevStatusPRCount(ctx, issueID)
 	if err != nil {
-		devStatusSkips.Add(1)
-		return nil
+		return nil, err
 	}
 	if n == 0 {
-		return &store.DevLinksUpdate{}
+		return &store.DevLinksUpdate{}, nil
 	}
 	prs, err := c.DevStatusPRs(ctx, issueID)
 	if err != nil {
-		devStatusSkips.Add(1)
-		return nil
+		return nil, err
 	}
 	u := DevLinksFromPRs(prs)
-	return &u
+	return &u, nil
 }
 
 // DevLinksFromPRs maps dev-status pull requests onto a successful origin

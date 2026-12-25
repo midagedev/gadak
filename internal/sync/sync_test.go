@@ -60,6 +60,9 @@ type fakeSite struct {
 	allJQLs []string
 	// fieldCatalog, when set, is returned from GET /rest/api/3/field (discovery).
 	fieldCatalog []map[string]any
+	// zone is the profile's timeZone; zoneHits counts GET /myself.
+	zone     string
+	zoneHits int
 	// fieldHits is GET /rest/api/3/field count (sprint discovery cache tests).
 	fieldHits int
 	// filtersJSON, when set, is GET /filter/my. Default is an empty list so
@@ -131,6 +134,9 @@ func (f *fakeSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			{"id": "10000", "name": name, "inward": inward, "outward": "blocks"},
 			{"id": "10001", "name": "Relates", "inward": "relates to", "outward": "relates to"},
 		}})
+	case r.URL.Path == "/rest/api/3/myself":
+		f.zoneHits++
+		_ = json.NewEncoder(w).Encode(map[string]any{"accountId": "me", "timeZone": f.zone})
 	case r.URL.Path == "/rest/api/3/field":
 		f.fieldHits++
 		cat := f.fieldCatalog
@@ -1038,9 +1044,14 @@ func TestIncrementalRerunIsANoOp(t *testing.T) {
 	// the moment a sprint closed. On this fake (no Jira Software) the board
 	// request 404s and the cost is exactly one; a Software site adds the
 	// per-board sprint listings.
-	// Equality, not a ceiling: a seventh request must still fail here.
-	if got := site.hits - hitsBefore; got != 6 {
-		t.Errorf("quiet incremental tick spent %d requests, want 6", got)
+	//
+	// Re-pinned 6 → 7 on 2026-12-25 for GDK-2145: the seventh is /myself, the
+	// zone the origin reads the window's floor in. This is a one-shot pass; a
+	// Watch loop asks it once and again at each reconcile
+	// (TestWatchReadsTheProfileZoneOncePerReconcile).
+	// Equality, not a ceiling: an eighth request must still fail here.
+	if got := site.hits - hitsBefore; got != 7 {
+		t.Errorf("quiet incremental tick spent %d requests, want 7", got)
 	}
 	after, _ := db.SyncState(context.Background(), SourceID)
 	if after.Version != before.Version {
@@ -1328,14 +1339,14 @@ func TestEmptyProjectsJQL(t *testing.T) {
 	if got := fullJQL("AAA"); got != `project = "AAA" ORDER BY updated DESC` {
 		t.Errorf("full one = %q", got)
 	}
-	incEmpty := incrementalJQL(nil, "2026-08-05T14:54:00.000+0000")
+	incEmpty := incrementalJQL(nil, "2026-08-05T14:54:00.000+0000", nil)
 	if incEmpty != `updated >= "2026/08/05 14:52" ORDER BY updated ASC` {
 		t.Errorf("incremental empty = %q", incEmpty)
 	}
 	if strings.Contains(incEmpty, "project") {
 		t.Errorf("incremental empty must not mention project: %q", incEmpty)
 	}
-	incOne := incrementalJQL([]string{"AAA"}, "2026-08-05T14:54:00.000+0000")
+	incOne := incrementalJQL([]string{"AAA"}, "2026-08-05T14:54:00.000+0000", nil)
 	if !strings.Contains(incOne, `project in ("AAA")`) || strings.Contains(incOne, "project in ()") {
 		t.Errorf("incremental one = %q", incOne)
 	}

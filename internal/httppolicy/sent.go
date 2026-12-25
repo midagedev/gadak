@@ -20,16 +20,23 @@ const TimeoutAttempts = 2
 // Sent tells whether an attempt reached the wire.
 type Sent struct {
 	v    atomic.Bool
-	once bool
+	last *Sent // what TimeoutOnce handed its caller, if it was asked
 }
 
 type timeoutOnceKey struct{}
 
 // TimeoutOnce marks requests whose caller answers a timeout itself, by asking
 // for less, so the client must not repeat the same request first (GDK-2138).
-func TimeoutOnce(ctx context.Context) context.Context {
-	return context.WithValue(ctx, timeoutOnceKey{}, true)
+// The record tells of the last attempt.
+func TimeoutOnce(ctx context.Context) (context.Context, *Sent) {
+	last := &Sent{}
+	return context.WithValue(ctx, timeoutOnceKey{}, last), last
 }
+
+// TimedOut reports whether err is the origin taking too long over a request
+// it received. A connection that never came about is a timeout as well, but
+// asking for less does not help it.
+func (s *Sent) TimedOut(err error) bool { return s.v.Load() && IsTimeout(err) }
 
 // IsTimeout reports whether err is a request that ran out of time.
 func IsTimeout(err error) bool {
@@ -43,9 +50,18 @@ func IsTimeout(err error) bool {
 // transport that does not support httptrace (the in-process tracker) leaves
 // it unset.
 func TrackSent(ctx context.Context) (context.Context, *Sent) {
-	s := &Sent{once: ctx.Value(timeoutOnceKey{}) != nil}
+	s := &Sent{}
+	s.last, _ = ctx.Value(timeoutOnceKey{}).(*Sent)
+	if s.last != nil {
+		s.last.v.Store(false)
+	}
 	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		WroteHeaders: func() { s.v.Store(true) },
+		WroteHeaders: func() {
+			s.v.Store(true)
+			if s.last != nil {
+				s.last.v.Store(true)
+			}
+		},
 	}), s
 }
 
@@ -64,8 +80,8 @@ func (s *Sent) RetryRead(err error, attempt, retries int) bool {
 	if IsAnswer(err) {
 		return false
 	}
-	if s.v.Load() && IsTimeout(err) {
-		if s.once {
+	if s.TimedOut(err) {
+		if s.last != nil {
 			return false
 		}
 		retries = min(retries, TimeoutAttempts)

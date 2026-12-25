@@ -930,7 +930,7 @@ func TestPageArtifactRouteServesFromCacheAndRefusesNonHTML(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := writeManifestDir(t, "att-9", "notes.html", "application/octet-stream", artifactHTML)
-	if _, err := cache.ImportManifest(dir, cfg.Site, config.Profile(), ownerOf("pages/100", "att-9")); err != nil {
+	if _, err := cache.ImportManifest(dir, cfg.Site, config.Profile(), ownerOf(attachcache.PageOwner("100", "2026-09-01T00:00:00.000Z", int64(len(artifactHTML))), "att-9")); err != nil {
 		t.Fatal(err)
 	}
 	h := NewWithCache(db, cfg, cache)

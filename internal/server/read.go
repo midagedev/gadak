@@ -429,6 +429,8 @@ type detailAttachment struct {
 	CreatedAt   *string `json:"created_at"`
 	ContentURL  string  `json:"content_url"`
 	ArtifactURL string  `json:"artifact_url"`
+	// cacheKey is where the bytes live on this machine (attachmentCacheKey).
+	cacheKey string
 }
 
 type historyEntry struct {
@@ -724,7 +726,7 @@ func (s *server) handleDetail(w http.ResponseWriter, r *http.Request) {
 	if p := payload(en["opinion"]); p != nil {
 		res.DevelopmentOpinion = p
 	}
-	res.Attachments = s.wireAttachments(d.IssueKey, d.Attachments)
+	res.Attachments = s.wireAttachments(d.IssueKey, false, d.Attachments)
 	for _, c := range d.Comments {
 		id := c.ExternalID
 		if id == "" {
@@ -793,10 +795,9 @@ func (s *server) handleDetail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// pageOwner is a page's cache-key and URL owner: "pages/"+key, matching the
-// pages/{key}/attachments/{id}/content/ route shape. Keeping the prefix here
-// (not at each call site) is what keeps the issue and page cache namespaces
-// distinct — one owner per convention (GDK-1541).
+// pageOwner is a page's URL owner: "pages/"+key, matching the
+// pages/{key}/attachments/{id}/content/ route shape (GDK-1541). The
+// cache's own owner is attachcache.PageOwner.
 func pageOwner(key string) string { return "pages/" + key }
 
 // wireAttachments builds the detail attachment list both details carry — the
@@ -804,7 +805,11 @@ func pageOwner(key string) string { return "pages/" + key }
 // differ only in which table owns the item). This is the single owner of the
 // field set: "issue detail has a field page detail lacks" is a class this
 // function closes by construction, and the contract test measures.
-func (s *server) wireAttachments(owner string, atts []store.DetailAttachment) []detailAttachment {
+func (s *server) wireAttachments(key string, page bool, atts []store.DetailAttachment) []detailAttachment {
+	owner := key
+	if page {
+		owner = pageOwner(key)
+	}
 	// Never nil: an empty slice serializes as [], and the client reads
 	// detail.attachments.length unguarded (DetailPanel.svelte), so a null
 	// there kills the whole panel render — 68 e2e failures across unrelated
@@ -816,6 +821,7 @@ func (s *server) wireAttachments(owner string, atts []store.DetailAttachment) []
 		if id == "" {
 			id = a.ID
 		}
+		cacheKey := s.attachmentCacheKey(key, page, id, a.CreatedAt, a.Size)
 		isArtifact := isHTMLMediaType(a.MimeType)
 		var artifactURLFor string
 		if isArtifact {
@@ -829,10 +835,11 @@ func (s *server) wireAttachments(owner string, atts []store.DetailAttachment) []
 			IsImage:     strings.HasPrefix(a.MimeType, "image/"),
 			IsVideo:     strings.HasPrefix(a.MimeType, "video/"),
 			IsArtifact:  isArtifact,
-			CacheStatus: s.cacheStatus(owner, id),
+			CacheStatus: s.cacheStatus(cacheKey),
 			CreatedAt:   nilIfEmpty(a.CreatedAt),
 			ContentURL:  attachmentURL(owner, id),
 			ArtifactURL: artifactURLFor,
+			cacheKey:    cacheKey,
 		})
 	}
 	return out
@@ -924,7 +931,7 @@ func (s *server) handlePageDetailKey(w http.ResponseWriter, r *http.Request, key
 	// the same wireAttachments from the shared attachments table (GDK-1541).
 	// Embedding keeps the page's own JSON shape as-is; only the attachments
 	// field joins it.
-	atts := s.wireAttachments(pageOwner(key), d.Attachments)
+	atts := s.wireAttachments(key, true, d.Attachments)
 	d.Attachments = nil // raw rows never reach the wire (json:"-")
 	res := struct {
 		*store.PageDetail

@@ -23,7 +23,7 @@ func TestPageAttachmentIDs(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("pages = %v, want exactly 77 and 88", got)
 	}
-	if len(got["77"]) != 1 || !got["77"]["att-a"] {
+	if len(got["77"]) != 1 || got["77"]["att-a"] == "" {
 		t.Errorf("page 77 set = %v, want exactly att-a (att-b carries no external id)", got["77"])
 	}
 	if got["88"] == nil || len(got["88"]) != 0 {

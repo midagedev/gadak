@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -532,7 +534,9 @@ func TestCatalogRoutesFollowTheDialect(t *testing.T) {
 // timed out is not sent a second time.
 func TestSearchShrinksAPageThatTimesOut(t *testing.T) {
 	const total = 60
-	for name, server := range map[string]bool{"cloud": false, "server": true} {
+	// A Server page starts on the last row of the one before (GDK-2147).
+	for name, want := range map[string]string{"cloud": "100@0 25@0 25@25 25@50", "server": "100@0 25@0 25@24 25@48"} {
+		server := name == "server"
 		t.Run(name, func(t *testing.T) {
 			var mu sync.Mutex
 			var asked []string
@@ -582,7 +586,7 @@ func TestSearchShrinksAPageThatTimesOut(t *testing.T) {
 			if len(keys) != total || keys[0] != "A-0" || keys[total-1] != "A-59" {
 				t.Errorf("walked %d issues: %v", len(keys), keys)
 			}
-			if got := strings.Join(asked, " "); got != "100@0 25@0 25@25 25@50" {
+			if got := strings.Join(asked, " "); got != want {
 				t.Errorf("requests = %s", got)
 			}
 		})
@@ -604,5 +608,35 @@ func TestSearchGivesUpOnASilentOrigin(t *testing.T) {
 	}
 	if got := n.Load(); got != int32(len(searchPageSizes)) {
 		t.Errorf("requests = %d, want %d", got, len(searchPageSizes))
+	}
+}
+
+type noConnection struct{}
+
+func (noConnection) Error() string   { return "i/o timeout" }
+func (noConnection) Timeout() bool   { return true }
+func (noConnection) Temporary() bool { return true }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Fewer issues do not help against an origin that takes no connection: each
+// size used to spend the whole retry budget again.
+func TestSearchDoesNotShrinkWhenNothingWasSent(t *testing.T) {
+	c := New("https://jira.invalid", "a@example.com", "t")
+	c.Backoff = 0
+	var sizes []int
+	c.HTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var b struct{ MaxResults int }
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		sizes = append(sizes, b.MaxResults)
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: noConnection{}}
+	})
+	if err := c.Search(context.Background(), "ORDER BY updated DESC", nil, false, func([]Issue) error { return nil }); err == nil {
+		t.Fatal("a search that never connected reported success")
+	}
+	if len(sizes) != c.Retries || slices.Max(sizes) != slices.Min(sizes) {
+		t.Errorf("asked %v, want one page size and the retry budget of %d", sizes, c.Retries)
 	}
 }

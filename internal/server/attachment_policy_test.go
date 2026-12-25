@@ -174,7 +174,8 @@ func TestOpeningAPageWarmsItsImages(t *testing.T) {
 	h := NewWithCache(db, cfg, cache)
 	get(t, h, apiBase+"pages/100/", nil)
 	h.s.jobsWG.Wait()
-	if !h.s.cache.Has(h.s.attachmentCacheKey(pageOwner("100"), "att-1")) {
+	ck, err := h.s.attachmentKeyOf(t.Context(), "100", "att-1", true)
+	if err != nil || !h.s.cache.Has(ck) {
 		t.Errorf("opening the page did not store its image; asked for %v", paths)
 	}
 }

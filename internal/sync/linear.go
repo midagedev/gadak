@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
 
 	"github.com/midagedev/gadak/internal/config"
+	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/linear"
 	"github.com/midagedev/gadak/internal/origin"
 	"github.com/midagedev/gadak/internal/store"
@@ -106,9 +108,17 @@ func runLinearPass(ctx context.Context, c *linear.Client, cfg *config.Config, db
 	heartbeat := &progressHeartbeat{db: db, sourceID: LinearSourceID}
 	unknownTypes := map[string]int{}
 	var commentsTruncated, labelsTruncated, attachmentsTruncated, relationsTruncated int
-	seen := map[string]bool{}
+	seen := map[string]string{} // identifier → updatedAt as read
 
 	page := func(issues []linear.Issue) error {
+		// The listing of what changed meanwhile starts on a row already read.
+		issues = slices.DeleteFunc(slices.Clone(issues), func(iss linear.Issue) bool {
+			at, read := seen[iss.Identifier]
+			return read && at == iss.UpdatedAt
+		})
+		if len(issues) == 0 {
+			return nil
+		}
 		for i := range issues {
 			if err := c.CompleteComments(ctx, &issues[i]); err != nil {
 				return err
@@ -119,7 +129,7 @@ func runLinearPass(ctx context.Context, c *linear.Client, cfg *config.Config, db
 			if err := c.CompleteAttachments(ctx, &issues[i]); err != nil {
 				return err
 			}
-			seen[issues[i].Identifier] = true
+			seen[issues[i].Identifier] = issues[i].UpdatedAt
 		}
 		cats := map[string]string{}
 		type recGroup struct {
@@ -239,21 +249,12 @@ func runLinearPass(ctx context.Context, c *linear.Client, cfg *config.Config, db
 			// be missing rows the origin holds. A full pass that went on from
 			// a mark listed only the rest: judged by that, everything the
 			// first part stored would look deleted.
-			mine, err := db.KeysBySource(ctx, LinearSourceID)
+			have, err := db.KeyStamps(ctx, LinearSourceID)
 			if err != nil {
 				return err
 			}
-			have := make(map[string]bool, len(mine))
-			for _, k := range mine {
-				have[k] = true
-			}
-			listed, fetched, err := listLinearIdentifiers(ctx, c, cfg, have, page)
-			if err != nil {
+			if upstream, err = listLinearIdentifiers(ctx, c, cfg, have, &stats, page); err != nil {
 				return record(ctx, cfg, db, LinearSourceID, err)
-			}
-			upstream, stats.MissingFetched = listed, fetched
-			if fetched > 0 {
-				opts.logf("linear reconcile: %s upstream keys the mirror was missing — fetched", formatCount(fetched))
 			}
 		}
 		stats.UpstreamKeys = len(upstream)
@@ -263,8 +264,8 @@ func runLinearPass(ctx context.Context, c *linear.Client, cfg *config.Config, db
 		if err != nil {
 			return record(ctx, cfg, db, LinearSourceID, err)
 		}
-		opts.logf("linear reconcile: %s upstream keys · %s fetched missing · %s deleted gone",
-			formatCount(stats.UpstreamKeys), formatCount(stats.MissingFetched), formatCount(stats.GoneDeleted))
+		opts.logf("linear reconcile: %s upstream keys · %s fetched missing · %s fetched changed · %s deleted gone",
+			formatCount(stats.UpstreamKeys), formatCount(stats.MissingFetched), formatCount(stats.ChangedFetched), formatCount(stats.GoneDeleted))
 		// Bookkeeping must never fail the sync that produced it.
 		if rerr := db.RecordReconcile(ctx, LinearSourceID, stats); rerr != nil {
 			opts.logf("linear reconcile: tally not stored: %v", rerr)
@@ -295,7 +296,7 @@ func listLinearScope(ctx context.Context, c *linear.Client, cfg *config.Config, 
 		// in the next.
 		return "", c.Issues(ctx, linear.IssueOpts{TeamIDs: cfg.Linear.TeamIDs, UpdatedAfter: state.Watermark}, page)
 	}
-	return fillWalk{resume: resume, changes: changes, history: func(teamID, upTo string, committed func([]string)) error {
+	return fillWalk{resume: resume, complete: true, changes: changes, history: func(teamID, upTo string, committed func([]string)) error {
 		return c.Issues(ctx, linear.IssueOpts{TeamID: teamID, UpdatedBefore: upTo}, func(issues []linear.Issue) error {
 			if err := page(issues); err != nil {
 				return err
@@ -317,7 +318,8 @@ func listLinearScope(ctx context.Context, c *linear.Client, cfg *config.Config, 
 // in-scope team (typed "cycles"), one sprint per cycle; ids derived from the
 // UUIDs (linear.SprintID), the UUID itself in external_id, state from the
 // dates at the pass's clock. A listing failure leaves the previous rows —
-// a Teams or cycle-list 500 must not undo the issue pass that preceded it.
+// a Teams or cycle-list 500 must not undo the issue pass that preceded it, and
+// one team's failure keeps that team's rows while the others are replaced.
 func importLinearCycles(ctx context.Context, c *linear.Client, cfg *config.Config, db *store.DB, opts Options, now time.Time) {
 	teams, err := c.Teams(ctx)
 	if err != nil {
@@ -330,6 +332,7 @@ func importLinearCycles(ctx context.Context, c *linear.Client, cfg *config.Confi
 	}
 	boards := make([]store.BoardRow, 0, len(teams))
 	sprints := make([]store.SprintRow, 0, 4*len(teams))
+	unread := map[int64]bool{} // boards of the teams that failed to answer
 	for _, t := range teams {
 		if len(inScope) > 0 && !inScope[t.ID] {
 			continue
@@ -340,6 +343,7 @@ func importLinearCycles(ctx context.Context, c *linear.Client, cfg *config.Confi
 		cycles, err := c.TeamCycles(ctx, t.ID)
 		if err != nil {
 			opts.logf("cycles: team %s skipped (%v)", t.Key, err)
+			unread[linear.SprintID(t.ID)] = true
 			continue
 		}
 		for _, cy := range cycles {
@@ -352,12 +356,26 @@ func importLinearCycles(ctx context.Context, c *linear.Client, cfg *config.Confi
 			})
 		}
 	}
-	if err := db.ReplaceAgile(ctx, LinearSourceID, boards, sprints); err != nil {
+	// A cycle belongs to one team, so its board alone decides.
+	var kept []store.SprintRow
+	if len(unread) > 0 {
+		held, err := db.SprintRows(ctx, LinearSourceID)
+		if err != nil {
+			opts.logf("cycles: the mirror's own rows could not be read (%v) — listing skipped", err)
+			return
+		}
+		for _, s := range held {
+			if unread[s.BoardID] {
+				kept = append(kept, s)
+			}
+		}
+	}
+	if err := db.ReplaceAgile(ctx, LinearSourceID, boards, sprints, kept...); err != nil {
 		opts.logf("cycles: store failed (%v)", err)
 		return
 	}
 	if len(boards) > 0 {
-		opts.logf("cycles: %d boards, %d sprints", len(boards), len(sprints))
+		opts.logf("cycles: %d boards, %d sprints", len(boards), len(sprints)+len(kept))
 	}
 }
 
@@ -640,48 +658,61 @@ func completeLinearIssue(ctx context.Context, c *linear.Client, key string) (lin
 // It is also direction two of the two-way divergence probe (GDK-1400). The
 // listing already carries every issue in full, so an identifier the mirror has
 // never seen is committed from the page in hand rather than costing a second
-// fetch — Linear's answer to the Jira pass's keyed re-fetch. commit is the
-// pass's own page pipeline, which is what makes a row that arrives this way
-// identical to one an ordinary pass produced. have is the mirror's key set and
-// is updated as rows are committed, so an issue listed under two teams is
-// committed once. A nil have or commit means "list only", the pre-GDK-1400
-// behaviour.
-func listLinearIdentifiers(ctx context.Context, c *linear.Client, cfg *config.Config, have map[string]bool, commit func([]linear.Issue) error) (map[string]bool, int, error) {
-	out := map[string]bool{}
-	fetched := 0
+// fetch — Linear's answer to the Jira pass's keyed re-fetch. So is one the
+// mirror holds at another updatedAt (GDK-2149). commit is the pass's own page
+// pipeline, which is what makes a row that arrives this way identical to one
+// an ordinary pass produced. have is the mirror's key → updatedAt and is
+// updated as rows are committed, so an issue listed under two teams is
+// committed once. stats takes the two counts.
+//
+// The listing runs newest first, so an issue edited before its page is read
+// jumps ahead of it. Each team is therefore asked once more for what changed
+// since its first page; without that a live issue would be deleted as gone.
+func listLinearIdentifiers(ctx context.Context, c *linear.Client, cfg *config.Config, have map[string]string, stats *store.ReconcileStats, commit func([]linear.Issue) error) (map[string]string, error) {
+	out := map[string]string{}
 	teams := cfg.Linear.TeamIDs
 	if len(teams) == 0 {
 		teams = []string{""}
 	}
 	for _, teamID := range teams {
-		err := c.Issues(ctx, linear.IssueOpts{TeamID: teamID}, func(issues []linear.Issue) error {
-			var missing []linear.Issue
+		newest := ""
+		compare := func(issues []linear.Issue) error {
+			var behind []linear.Issue
 			for _, iss := range issues {
-				out[iss.Identifier] = true
-				if have == nil || commit == nil || have[iss.Identifier] {
+				newest = max(newest, iss.UpdatedAt)
+				out[iss.Identifier] = iss.UpdatedAt
+				at, held := have[iss.Identifier]
+				switch {
+				case !held:
+					stats.MissingFetched++
+				case jira.ISOTime(at) != jira.ISOTime(iss.UpdatedAt):
+					stats.ChangedFetched++
+				default:
 					continue
 				}
-				have[iss.Identifier] = true
-				missing = append(missing, iss)
+				have[iss.Identifier] = iss.UpdatedAt
+				behind = append(behind, iss)
 			}
-			if len(missing) == 0 {
+			if len(behind) == 0 {
 				return nil
 			}
-			fetched += len(missing)
-			return commit(missing)
-		})
-		if err != nil {
-			return nil, 0, err
+			return commit(behind)
+		}
+		if err := c.Issues(ctx, linear.IssueOpts{TeamID: teamID}, compare); err != nil {
+			return nil, err
+		}
+		if err := c.Issues(ctx, linear.IssueOpts{TeamID: teamID, UpdatedAfter: newest}, compare); err != nil {
+			return nil, err
 		}
 	}
-	return out, fetched, nil
+	return out, nil
 }
 
 // reconcileLinear deletes linear-source rows whose keys are not in upstream.
 // Same policy as Jira: incremental does not reconcile unless opts.Reconcile;
 // an empty upstream refuses to wipe the mirror. Linear's default listing
 // omits archived issues, so archived is treated as deleted.
-func reconcileLinear(ctx context.Context, c *linear.Client, db *store.DB, cfg *config.Config, upstream map[string]bool, opts Options) (int, error) {
+func reconcileLinear(ctx context.Context, c *linear.Client, db *store.DB, cfg *config.Config, upstream map[string]string, opts Options) (int, error) {
 	keys, err := db.KeysBySource(ctx, LinearSourceID)
 	if err != nil {
 		return 0, err
@@ -703,7 +734,7 @@ func reconcileLinear(ctx context.Context, c *linear.Client, db *store.DB, cfg *c
 		if scope != nil && !scope[proj[k]] {
 			continue
 		}
-		if !upstream[k] {
+		if _, listed := upstream[k]; !listed {
 			gone = append(gone, k)
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,8 +39,10 @@ type confFixture struct {
 	// rateLimitOnce makes the next Spaces call return 429 then succeed.
 	rateLimitOnce atomic.Bool
 
-	// searches records every CQL body SearchPages sent.
-	searches []string
+	// searches records every CQL body SearchPages sent; newestAsked counts the
+	// one-row searches for a space's newest stamp.
+	searches    []string
+	newestAsked int
 	// bodyGETs records, in order, every GET /content/{id} the fixture served —
 	// i.e. every page-body fetch. It is the cost the incremental pass is
 	// supposed to avoid on an unchanged corpus (GDK-113).
@@ -90,6 +93,10 @@ type confPage struct {
 	Version int
 	When    string
 	BodyADF string
+	// Parent is the direct parent's id. HideParent leaves it out of the search
+	// answer only: a folder, or a page the account cannot see.
+	Parent     string
+	HideParent bool
 	// Labels are label names as returned under metadata.labels.results[].name.
 	// Order here is API order; sync sorts alphabetically into Page.Labels.
 	Labels []string
@@ -231,7 +238,11 @@ func (f *confFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (f *confFixture) serveSearch(w http.ResponseWriter, r *http.Request) {
 	cql := r.URL.Query().Get("cql")
-	f.searches = append(f.searches, cql)
+	if r.URL.Query().Get("limit") == "1" {
+		f.newestAsked++
+	} else {
+		f.searches = append(f.searches, cql)
+	}
 	if f.emptySearchEnvelope {
 		_, _ = w.Write([]byte(`{}`))
 		return
@@ -258,6 +269,9 @@ func (f *confFixture) serveSearch(w http.ResponseWriter, r *http.Request) {
 				ids[i], ids[j] = ids[j], ids[i]
 			}
 		}
+	}
+	if strings.Contains(cql, "lastmodified desc") {
+		slices.Reverse(ids)
 	}
 	for _, id := range ids {
 		p := f.pages[id]
@@ -288,6 +302,10 @@ func (f *confFixture) serveSearch(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(children) > 0 {
 			hit["children"] = children
+		}
+		if !f.omitSearchChildren && strings.Contains(r.URL.Query().Get("expand"), "ancestors") {
+			hit["ancestors"] = ancestorsJSON(p, p.HideParent)
+			hit["metadata"] = f.fullPage(p)["metadata"]
 		}
 		results = append(results, hit)
 	}
@@ -329,10 +347,9 @@ func (f *confFixture) serveCommentSearch(w http.ResponseWriter, cql string) {
 		}
 		var walk func(confComment)
 		walk = func(cm confComment) {
-			if !commentWhenMatch(cql, cm.When) {
-				return
+			if commentWhenMatch(cql, cm.When) {
+				hits = append(hits, hit{page: p, cm: cm})
 			}
-			hits = append(hits, hit{page: p, cm: cm})
 			for _, r := range cm.Replies {
 				walk(r)
 			}
@@ -559,7 +576,7 @@ func (f *confFixture) searchChildrenAttachment(r *http.Request, p *confPage) map
 	}
 	results := make([]map[string]any, 0, len(atts))
 	for _, a := range atts {
-		results = append(results, map[string]any{"id": a.ID})
+		results = append(results, map[string]any{"id": a.ID, "version": map[string]any{"number": 1, "when": a.When}})
 	}
 	return map[string]any{"results": results, "start": 0, "limit": limit, "size": len(results)}
 }
@@ -657,7 +674,7 @@ func (f *confFixture) fullPage(p *confPage) map[string]any {
 		"body": map[string]any{
 			"atlas_doc_format": map[string]any{"value": p.BodyADF, "representation": "atlas_doc_format"},
 		},
-		"ancestors": []any{},
+		"ancestors": ancestorsJSON(p, false),
 		"metadata": map[string]any{
 			"labels": map[string]any{
 				"results": results,
@@ -3483,6 +3500,79 @@ func TestCommentContainerFromWebUICasePolicy(t *testing.T) {
 	} {
 		if got := commentContainerFromWebUI(tc.webui); got != tc.want {
 			t.Errorf("commentContainerFromWebUI(%q) = %q, want %q", tc.webui, got, tc.want)
+		}
+	}
+}
+
+func ancestorsJSON(p *confPage, hidden bool) []any {
+	if p.Parent == "" || hidden {
+		return []any{}
+	}
+	return []any{map[string]any{"id": p.Parent}}
+}
+
+// Moving a page, relabelling it or replacing one of its files bumps no page
+// version (GDK-2150): the hourly scan compares them too. Each run after the
+// repair must read no body, or the scan pays for it every hour.
+func TestConfluenceReconcileSeesMovesLabelsAndReplacedFiles(t *testing.T) {
+	f := newConfFixture(t)
+	p := f.pages["1001"]
+	p.Parent = "1002"
+	p.Attachments = []confAttachment{{ID: "a1", Title: "plan.png", MimeType: "image/png", FileSize: "100", When: "2026-07-01T00:00:00.000Z"}}
+	client := f.start()
+	db := newMirror(t)
+	run := func(o Options) []string {
+		t.Helper()
+		f.resetCounters()
+		var logs []string
+		o.ConfluenceClient, o.Log = client, func(l string) { logs = append(logs, l) }
+		if _, err := RunConfluence(context.Background(), confCfg([]string{"AAA"}), db.DB, o); err != nil {
+			t.Fatal(err)
+		}
+		return logs
+	}
+	run(Options{Full: true})
+	for _, step := range []struct {
+		why    string
+		change func()
+		want   string // parent, labels, file size; "" = nothing read
+	}{
+		{"nothing changed", func() {}, ""},
+		{"parent", func() { p.Parent = "" }, `|["alpha"]|100`},
+		{"labels", func() { p.Labels = []string{"zeta", "<b>"} }, `|["\u003cb\u003e","zeta"]|100`},
+		{"attachments", func() { p.Attachments[0].FileSize, p.Attachments[0].When = "999", "2026-09-01T00:00:00.000Z" }, `|["\u003cb\u003e","zeta"]|999`},
+		{"parent", func() { p.Parent = "1002" }, `1002|["\u003cb\u003e","zeta"]|999`},
+		{"parent", func() { p.Parent, p.HideParent = "folder-1", true }, `folder-1|["\u003cb\u003e","zeta"]|999`},
+	} {
+		if step.why == "nothing changed" {
+			p.Labels = []string{"alpha"}
+			run(Options{Full: true})
+		}
+		f.mu.Lock()
+		step.change()
+		f.mu.Unlock()
+		logs := run(Options{Reconcile: true})
+		if step.want == "" {
+			if got := f.bodyFetches(); len(got) != 0 {
+				t.Errorf("%s: read %v", step.why, got)
+			}
+			continue
+		}
+		if !containsString(logs, "confluence: reconcile scan refetch reasons "+step.why+"=1") {
+			t.Errorf("%s: no such reason in the log:\n%s", step.why, strings.Join(logs, "\n"))
+		}
+		var got string
+		if err := db.raw(t).QueryRow(`
+			SELECT COALESCE(p.parent_id, '') || '|' || p.labels || '|' || a.size
+			FROM pages p JOIN attachments a ON a.item_id = p.item_id WHERE p.item_id = 'confluence:1001'`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != step.want {
+			t.Errorf("%s: stored %s, want %s", step.why, got, step.want)
+		}
+		run(Options{Reconcile: true})
+		if again := f.bodyFetches(); len(again) != 0 {
+			t.Errorf("%s: the next scan read %v again", step.why, again)
 		}
 	}
 }

@@ -223,14 +223,16 @@ type Page struct {
 	Space   SpaceRef    `json:"space"`
 	Version Version     `json:"version"`
 	Body    ContentBody `json:"body"`
-	// Metadata is present when expand includes metadata.labels (full Page fetch).
+	// Metadata is present when expand includes metadata.labels (full Page fetch,
+	// reconcile scan).
 	Metadata PageMetadata `json:"metadata"`
 	// Children is present when the search's expand asked for children.* —
 	// today only the sync pass's reconcile scan asks (children.attachment and
 	// children.comment, GDK-1888). The zero value reads as "no expansion came
 	// back".
 	Children PageChildren `json:"children"`
-	// Ancestors ends with the direct parent. Cloud fills that one entry only.
+	// Ancestors ends with the direct parent. Cloud's page read fills that one
+	// entry only. Nil when the answer carried none.
 	Ancestors []Ancestor `json:"ancestors"`
 	Links     struct {
 		WebUI string `json:"webui"`
@@ -262,6 +264,8 @@ type PageChildren struct {
 type ChildList struct {
 	Results []struct {
 		ID string `json:"id"`
+		// Version is filled when the expansion asked for it.
+		Version Version `json:"version"`
 	} `json:"results"`
 	Start int `json:"start"`
 	Limit int `json:"limit"`
@@ -419,9 +423,9 @@ func (c *Client) SearchPages(ctx context.Context, cql string, fn func([]Page) er
 
 // SearchPagesExpand is SearchPages with a caller-chosen expand list. The one
 // caller that needs more than the default is the sync pass's reconcile scan,
-// which adds children.attachment and children.comment (GDK-1888): an
-// attachment or comment added or deleted does not bump the page's version,
-// so the hourly scan compares the listed ids against the mirror and
+// which adds children.attachment and children.comment (GDK-1888), ancestors
+// and metadata.labels (GDK-2150): none of those bumps the page's version when
+// it changes, so the hourly scan compares them against the mirror and
 // refetches the body on a difference — the incremental and full passes keep
 // the default and carry no extra payload. expand is an in-repo constant
 // token list, not user input, so it rides the query unescaped exactly the
@@ -454,6 +458,23 @@ func (c *Client) SearchPagesExpand(ctx context.Context, cql, expand string, fn f
 		path = c.nextPath(page.Links.Next)
 	}
 	return nil
+}
+
+// NewestPageStamp is the lastModified of the page a space saw changed last, ""
+// when it holds none: "now" on the origin's own clock, or a little before.
+func (c *Client) NewestPageStamp(ctx context.Context, key string) (string, error) {
+	var page struct {
+		Results []Page `json:"results"`
+	}
+	cql := fmt.Sprintf("space=%q AND type=page order by lastmodified desc", key)
+	p := fmt.Sprintf("%s/content/search?cql=%s&limit=1&expand=version", apiPath, url.QueryEscape(cql))
+	if err := c.do(ctx, http.MethodGet, p, nil, &page); err != nil {
+		return "", err
+	}
+	if len(page.Results) == 0 {
+		return "", nil
+	}
+	return page.Results[0].Version.When, nil
 }
 
 // SpacePageCount answers how many pages one space holds, in a single CQL
