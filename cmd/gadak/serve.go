@@ -255,6 +255,10 @@ func cmdServe(args []string) error {
 		return err
 	}
 
+	if underService(config.Profile()) {
+		waitForPort(opts.addr, config.Profile(), nil, time.Sleep)
+	}
+
 	rt, err := apprun.Open(apprun.Options{
 		Version:   version,
 		OpenStore: openStore,

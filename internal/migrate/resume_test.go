@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jira"
@@ -121,6 +122,46 @@ func TestToJiraStopsWhenTheTargetIsGoneAndResumes(t *testing.T) {
 		if row.Source != row.Migrated {
 			t.Errorf("%s row %+v, want all of it at the target", metric, row)
 		}
+	}
+}
+
+// A run right after another one: Cloud's search does not list the last issues
+// yet, so the scan waits that out instead of creating them again (GDK-2247).
+func TestToJiraWaitsForTheSearchIndex(t *testing.T) {
+	f := newFakeJira()
+	c := f.start(t)
+	opt := JiraOptions{ProjectKey: "ENG"}
+	if _, err := ToJira(context.Background(), c, resumeDoc(), nil, opt); err != nil {
+		t.Fatal(err)
+	}
+	created := func(ago time.Duration) string {
+		desc, _ := json.Marshal(f.created["ENG-1"]["description"])
+		return fmt.Sprintf(`{"issues":[{"key":"ENG-1","fields":{"created":%q,"description":%s}}],"isLast":true}`,
+			time.Now().Add(-ago).UTC().Format("2006-01-02T15:04:05.000-0700"), desc)
+	}
+	for name, ago := range map[string]time.Duration{"seconds old": 5 * time.Second, "the site's clock is ahead": -time.Hour, "old": time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			lagging, waited := true, time.Duration(0)
+			old := pause
+			pause = func(_ context.Context, d time.Duration) { waited, lagging = d, false }
+			t.Cleanup(func() { pause = old })
+			f.refuse = func(w http.ResponseWriter, r *http.Request, _ []byte) bool {
+				if !lagging || ago == time.Hour || !strings.HasSuffix(r.URL.Path, "/search/jql") {
+					return false
+				}
+				fmt.Fprint(w, created(ago))
+				return true
+			}
+			if _, err := ToJira(context.Background(), c, resumeDoc(), nil, opt); err != nil {
+				t.Fatal(err)
+			}
+			if len(f.created) != 2 {
+				t.Errorf("%d issues at the target, want the same 2", len(f.created))
+			}
+			if want := ago < searchLag; (waited > 0) != want || waited > searchLag {
+				t.Errorf("waited %s, want a wait=%v of at most %s", waited, want, searchLag)
+			}
+		})
 	}
 }
 

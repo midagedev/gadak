@@ -390,7 +390,7 @@
    */
   let resumeDismissed = $state(false)
   const resumeSinceAt = $derived(detail ? resumeSince(detail) : null)
-  const resumeDelta = $derived(detail ? resumeChanges(detail, resumeSinceAt) : null)
+  const resumeDelta = $derived(detail ? resumeChanges(detail, resumeSinceAt, app.me) : null)
   const resumeText = $derived(
     resumeDelta && resumeSinceAt && !resumeDismissed
       ? resumeLine(resumeDelta, relTime(resumeSinceAt, app.now))

@@ -160,3 +160,24 @@ describe('resumeLabel', () => {
     expect(en['detail.resume.sinceOpened']).toBe('Since last opened {ago}')
   })
 })
+
+describe('what the reader did is not news to them (GDK-2249)', () => {
+  const since = '2026-09-01T00:00:00.000Z'
+  const at = '2026-09-02T00:00:00.000Z'
+  const me = { accountId: 'me-1', email: 'dana@example.com' }
+
+  test('own comments and own changes are not counted, others are', () => {
+    const d = detailWith([{ at, field: 'status' }, { at, field: 'labels' }], [at, at, at])
+    d.history![0].author_id = 'me-1'
+    d.comments![0].author_account_id = 'me-1'
+    d.comments![1].author_email = 'Dana@Example.com'
+    expect(resumeDelta(d, since, me)).toEqual({ statusChanges: 0, comments: 1, assigneeChanged: false, other: 1 })
+    expect(resumeDelta(d, since)).toEqual({ statusChanges: 1, comments: 3, assigneeChanged: false, other: 1 })
+  })
+
+  test('nothing but own work: no card', () => {
+    const d = detailWith([], [at])
+    d.comments![0].author_account_id = 'me-1'
+    expect(resumeDelta(d, since, me)).toBeNull()
+  })
+})

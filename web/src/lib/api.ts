@@ -122,9 +122,14 @@ function noteNetworkFailure(err: unknown): void {
   onNetworkDown?.()
 }
 
-/** An answered 5xx joins the network throw as a down signal (GDK-1054). */
-function noteServerFailure(status: number): void {
-  if (status >= 500) onNetworkDown?.()
+/** An answered 5xx joins the network throw as a down signal (GDK-1054).
+ *  Except gadak's own 502: that is a serve that is up, telling what the
+ *  tracker did (failJira), and it concerns one request (GDK-2250). A proxy in
+ *  front of a serve that is gone also says 502, but not in JSON. */
+function noteServerFailure(res: Response): void {
+  if (res.status < 500) return
+  if (res.status === 502 && res.headers.get('Content-Type')?.includes('json')) return
+  onNetworkDown?.()
 }
 
 /** Shared fetch — path is relative to the API base. */
@@ -134,7 +139,7 @@ async function raw(path: string, init?: RequestInit): Promise<Response> {
       credentials: 'same-origin',
       ...init,
     })
-    noteServerFailure(res.status)
+    noteServerFailure(res)
     return res
   } catch (err) {
     noteNetworkFailure(err)
@@ -588,7 +593,7 @@ async function dashJSON<T>(path: string): Promise<T> {
     noteNetworkFailure(err)
     throw err
   }
-  noteServerFailure(res.status)
+  noteServerFailure(res)
   if (!res.ok) {
     let code: string | null = null
     let message = `GET ${url} → ${res.status}`

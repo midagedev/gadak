@@ -237,6 +237,37 @@ func TestRefetchListIsBounded(t *testing.T) {
 	}
 }
 
+// A route that fails for good is not asked for ever (GDK-2245): the count
+// survives the process, a good read starts it over, and the last try lets go.
+func TestRefetchLetsGo(t *testing.T) {
+	db := newMirror(t)
+	if err := db.UpsertSource(context.Background(), store.Source{ID: SourceID, Kind: KindJira}); err != nil {
+		t.Fatal(err)
+	}
+	pass := func(failed bool) int {
+		r := loadRefetch(context.Background(), db.DB, Options{})
+		r.note(builtIssue{IssueRecord: store.IssueRecord{Item: store.Item{Key: "NMB-1"}}, refetch: failed})
+		r.save(context.Background())
+		return len(loadRefetch(context.Background(), db.DB, Options{}).keys)
+	}
+	for range refetchTries {
+		if pass(true) != 1 {
+			t.Fatal("the issue left the list too early")
+		}
+	}
+	if pass(false) != 0 {
+		t.Fatal("a whole read left the issue on the list")
+	}
+	for i := range refetchTries {
+		if pass(true) != 1 {
+			t.Fatalf("after a whole read the count did not start over: gone after %d", i)
+		}
+	}
+	if pass(true) != 0 {
+		t.Errorf("still on the list after %d tries", refetchTries)
+	}
+}
+
 // An origin restored from a backup takes stamps back, and no `updated >=`
 // window can see that. The key scan compares them (GDK-2149).
 func TestReconcileReadsIssuesTheOriginRolledBack(t *testing.T) {

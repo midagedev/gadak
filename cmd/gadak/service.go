@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/midagedev/gadak/internal/config"
@@ -28,6 +29,15 @@ func serviceNames(profile string) (label, plistFile, systemdFile string) {
 	}
 	label = serviceLabel + "." + profile
 	return label, label + ".plist", "gadak-" + profile + ".service"
+}
+
+// underService reports whether the service manager started this process as the
+// installed unit. Both managers' variables are inherited, also by a shell in
+// gadak's own terminal, so each is checked against this very process.
+func underService(profile string) bool {
+	label, _, _ := serviceNames(profile)
+	return os.Getenv("XPC_SERVICE_NAME") == label && os.Getppid() == 1 ||
+		os.Getenv("SYSTEMD_EXEC_PID") == strconv.Itoa(os.Getpid())
 }
 
 func profileLabel(profile string) string {

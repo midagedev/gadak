@@ -3,11 +3,13 @@ package main
 import (
 	"errors"
 	"fmt"
-	"github.com/midagedev/gadak/internal/origin"
+	"log"
 	"net"
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/midagedev/gadak/internal/origin"
 )
 
 // portAction is the outcome when the preferred listen address is already taken.
@@ -92,6 +94,32 @@ func occupantLabel(p gadakProbe) string {
 // (GDK-423): loopback only, no Origin header, X-Gadak required.
 func probeGadakOnPort(port string, timeout time.Duration) gadakProbe {
 	return origin.ProbeGadakOnPort(port, timeout)
+}
+
+// servicePoll is how often a waiting service looks at the port again.
+const servicePoll = 10 * time.Second
+
+// waitForPort returns once no gadak of this profile answers at addr. The
+// installed service has nobody to hand off to: if it ended, launchd would
+// start it again every ten seconds for as long as the other serve runs, and
+// systemd never (GDK-2243). Waiting, it takes over when that serve ends.
+func waitForPort(addr, profile string, probe probeFunc, sleep func(time.Duration)) {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return // the listen says what is wrong with it
+	}
+	if probe == nil {
+		probe = func(port string) gadakProbe { return probeGadakOnPort(port, origin.ProbeTimeout) }
+	}
+	for said := false; ; said = true {
+		if p := probe(port); !p.IsGadak || p.Profile != profile {
+			return
+		}
+		if !said {
+			log.Printf("already serving at %s (same profile) — waiting for that serve to end", browseAddr(addr))
+		}
+		sleep(servicePoll)
+	}
 }
 
 // isAddrInUse reports whether err is EADDRINUSE (darwin/linux via errors.Is).

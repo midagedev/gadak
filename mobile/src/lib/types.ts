@@ -161,7 +161,8 @@ export type BootstrapResponse = Pick<
 export type DetailComment = Pick<
   WebDetailComment,
   'comment_id' | 'author' | 'created_at' | 'raw_body' | 'body'
->
+> &
+  Partial<Pick<WebDetailComment, 'author_email' | 'author_account_id'>>
 
 /** One linked issue — the owner's shape as-is: the far side's chip rides
  *  `status_category`, empty when the target is outside the mirror. */

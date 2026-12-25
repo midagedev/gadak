@@ -225,14 +225,16 @@ export function resumeSince(detail: DetailResponse): string | null {
   return pickSince(detail.last_visited_at, detail.previous_visit_at)
 }
 
-/** Counts what happened after `since`. Null when nothing did. */
+/** Counts what others did after `since`. Null when nobody did anything. */
 export function resumeChanges(
   detail: DetailResponse,
   since: string | null,
+  me: Me | null,
 ): ResumeDelta | null {
   return resumeDelta(
     { history: detail.history ?? [], comments: (detail.comments ?? []) as never },
     since,
+    personRef(me),
   )
 }
 

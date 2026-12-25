@@ -268,8 +268,9 @@ test.describe('create fields (GDK-254/GDK-533)', () => {
   })
 })
 
-/* GDK-2228: Escape closes the dialog, it does not decide about the text in it. */
-test('the create form survives Escape until it is cancelled or created', async ({ page }) => {
+/* GDK-2228, GDK-2248: Escape closes the dialog and a reload the page; neither
+   decides about the text in it. */
+test('the create form survives Escape and a reload until it is cancelled or created', async ({ page }) => {
   const template = await boot(page)
   await page.route('**/create-meta/fields**', (route) => fulfillJSON(route, { fields: [] }))
   await captureCreate(page, template, 'NMB-10')
@@ -287,6 +288,12 @@ test('the create form survives Escape until it is cancelled or created', async (
   await expect(title()).toHaveValue('half a report')
   await expect(body()).toHaveValue('three paragraphs')
   await expect(dialog.getByTestId('new-issue-duedate')).toHaveValue('2026-12-30')
+
+  await body().fill('four paragraphs')
+  await page.reload()
+  dialog = await openNewIssue(page)
+  await expect(title()).toHaveValue('half a report')
+  await expect(body()).toHaveValue('four paragraphs')
   await dialog.getByRole('button', { name: en['common.cancel'] }).click()
 
   dialog = await openNewIssue(page)
@@ -295,6 +302,7 @@ test('the create form survives Escape until it is cancelled or created', async (
   await title().fill('sent')
   await dialog.getByRole('button', { name: en['common.create'], exact: true }).click()
   await expect(dialog).toHaveCount(0)
+  await page.reload()
   dialog = await openNewIssue(page)
   await expect(title()).toHaveValue('')
 })

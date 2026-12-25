@@ -12,6 +12,7 @@
  */
 
 import type { MessageKey, MessageParams } from './i18n'
+import { isSamePerson, type PersonRef } from './person-match'
 import type { DetailResponse } from './types'
 
 /** A visit whose newest read is this close to "now" is this very open, not a
@@ -66,12 +67,14 @@ export function pickSince(
  * parsed time is strictly newer (a change at exactly the boundary was seen
  * on that visit — C7). History fields are counted, not named: status →
  * statusChanges, assignee → assigneeChanged, anything else → other.
+ * What `me` did is not news to them and is not counted (GDK-2249).
  * null when nothing changed (or `since`/entries cannot be parsed): the
  * caller renders no card, never an empty one.
  */
 export function resumeDelta(
   detail: Pick<DetailResponse, 'history' | 'comments'>,
   since: string | null | undefined,
+  me: PersonRef | null = null,
 ): ResumeDelta | null {
   const sinceMs = parse(since)
   if (sinceMs === null) return null
@@ -79,13 +82,16 @@ export function resumeDelta(
   for (const entry of detail.history ?? []) {
     const at = parse(entry.at)
     if (at === null || at <= sinceMs) continue
+    if (me && isSamePerson(entry.author_id, null, me)) continue
     if (entry.field === 'status') delta.statusChanges += 1
     else if (entry.field === 'assignee') delta.assigneeChanged = true
     else delta.other += 1
   }
   for (const comment of detail.comments ?? []) {
     const at = parse(comment.created_at)
-    if (at !== null && at > sinceMs) delta.comments += 1
+    if (at === null || at <= sinceMs) continue
+    if (me && isSamePerson(comment.author_account_id, comment.author_email, me)) continue
+    delta.comments += 1
   }
   const empty =
     delta.statusChanges === 0 &&

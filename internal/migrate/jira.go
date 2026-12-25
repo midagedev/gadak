@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/midagedev/gadak/internal/adf"
 	"github.com/midagedev/gadak/internal/config"
@@ -594,24 +595,63 @@ func (r *jiraRun) priorityIDFor(rank int) (string, string) {
 	return r.priorities[i].ID, r.priorities[i].Name
 }
 
+// searchLag is how long an issue may exist before Jira Cloud's search lists it.
+const searchLag = 30 * time.Second
+
+// pause waits, or ends early with the context. A variable for the tests.
+var pause = func(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
 // scanExisting is stage 4: the idempotency scan — every issue in the target
 // project whose description carries the migrate footer, keyed by source key.
+//
+// When the newest of them is seconds old, another run has only just ended, and
+// the search may not list its last issues yet: they would be created a second
+// time (GDK-2247). The scan then waits the lag out and looks once more.
 func (r *jiraRun) scanExisting() error {
+	newest, err := r.scanFooters()
+	if err != nil {
+		return err
+	}
+	if wait := searchLag - time.Since(newest); wait > 0 {
+		wait = min(wait, searchLag) // a clock behind the site's
+		fmt.Fprintf(r.progress, "%s was written to seconds ago: waiting %s for Jira's search to list everything\n",
+			r.opt.ProjectKey, wait.Round(time.Second))
+		pause(r.ctx, wait)
+		_, err = r.scanFooters()
+	}
+	return err
+}
+
+// scanFooters fills existing and returns when the newest migrated issue was
+// created, the zero time without one.
+func (r *jiraRun) scanFooters() (newest time.Time, err error) {
 	r.existing = map[string]string{} // source key → target key
-	err := r.client.Search(r.ctx, jiraMigrateJQL(r.opt.ProjectKey), []string{"description"}, false, func(page []jira.Issue) error {
+	err = r.client.Search(r.ctx, jiraMigrateJQL(r.opt.ProjectKey), []string{"description", "created"}, false, func(page []jira.Issue) error {
 		for _, ji := range page {
 			// The oldest wins: a clone made at the target carries the footer
 			// of the issue it was cloned from.
-			if k := parseMigrateFooter(adf.PlainText(ji.Fields.Description)); k != "" && r.existing[k] == "" {
+			k := parseMigrateFooter(adf.PlainText(ji.Fields.Description))
+			if k == "" {
+				continue
+			}
+			if r.existing[k] == "" {
 				r.existing[k] = ji.Key
+			}
+			if at, ok := config.ParseTimestamp(ji.Fields.Created); ok && at.After(newest) {
+				newest = at
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("scan %s for already-migrated issues: %w", r.opt.ProjectKey, err)
+		return newest, fmt.Errorf("scan %s for already-migrated issues: %w", r.opt.ProjectKey, err)
 	}
-	return nil
+	return newest, nil
 }
 
 // createIssues is stage 5: create the not-yet-migrated issues parent-first

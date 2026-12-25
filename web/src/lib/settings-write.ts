@@ -15,7 +15,7 @@ let chain: Promise<void> = Promise.resolve()
 /** Apply `patch` to the current document and PUT the result. Rejects with the
  *  transport error; the chain itself survives a failure. Hosted demo has no
  *  settings server, so it resolves without a request. */
-function queueSettingsPatch(
+export function queueSettingsPatch(
   patch: (current: GadakSettings) => GadakSettings,
 ): Promise<void> {
   const run = chain.then(
@@ -26,6 +26,25 @@ function queueSettingsPatch(
     /* keep the chain alive after a failure */
   })
   return run
+}
+
+const isMap = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** What changed between `base` and `mine`, applied to `now`. Maps are compared
+ *  key by key, everything else as a whole. A dialog stays open for minutes
+ *  while the CLI, a picker or another window writes the same document, and a
+ *  value nobody touched here must not go back to what it was (GDK-2242). */
+export function rebase<T>(base: T, mine: T, now: T): T {
+  if (JSON.stringify(base) === JSON.stringify(mine)) return now
+  if (!isMap(base) || !isMap(mine) || !isMap(now)) return mine
+  const out: Record<string, unknown> = { ...now }
+  for (const k of new Set([...Object.keys(base), ...Object.keys(mine)])) {
+    const v = rebase(base[k], mine[k], now[k])
+    if (v === undefined) delete out[k]
+    else out[k] = v
+  }
+  return out as T
 }
 
 async function writeThrough(patch: (current: GadakSettings) => GadakSettings): Promise<void> {

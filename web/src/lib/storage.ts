@@ -98,6 +98,12 @@ export function commentDraftKey(issueKey: string): string {
   return composeCommentDraftKey(workspaceName(), config().jiraBaseUrl, issueKey)
 }
 
+/** The unfinished new issue, one per workspace and site like the comment drafts. */
+export function newIssueDraftKey(): string {
+  const scope = composeCacheScope(workspaceName(), config().jiraBaseUrl)
+  return scope ? `gadak:new-issue:${scope}` : 'gadak:new-issue'
+}
+
 /** What goes with a drafted text: mentions, files, restriction (JSON). */
 export function commentDraftExtrasKey(issueKey: string): string {
   return commentDraftKey(issueKey).replace('gadak:comment-draft:', 'gadak:comment-draft-extras:')

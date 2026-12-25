@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"syscall"
@@ -257,5 +258,41 @@ func TestShiftPort(t *testing.T) {
 	}
 	if got != "127.0.0.1:7781" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// The installed service waits for a serve of its own profile, and for nothing
+// else (GDK-2243).
+func TestWaitForPort(t *testing.T) {
+	same, other := gadakProbe{IsGadak: true, Profile: "work"}, gadakProbe{IsGadak: true, Profile: "home"}
+	for name, c := range map[string]struct {
+		seen  []gadakProbe
+		waits int
+	}{
+		"free":          {[]gadakProbe{{}}, 0},
+		"other profile": {[]gadakProbe{other}, 0},
+		"same profile":  {[]gadakProbe{same, same, same, {}}, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			waits := 0
+			waitForPort("127.0.0.1:7777", "work",
+				func(string) gadakProbe { return c.seen[waits] },
+				func(time.Duration) { waits++ })
+			if waits != c.waits {
+				t.Errorf("waited %d times, want %d", waits, c.waits)
+			}
+		})
+	}
+}
+
+func TestUnderService(t *testing.T) {
+	t.Setenv("XPC_SERVICE_NAME", serviceLabel)
+	t.Setenv("SYSTEMD_EXEC_PID", "")
+	if underService("") {
+		t.Error("a child that inherited launchd's variable is not the service")
+	}
+	t.Setenv("SYSTEMD_EXEC_PID", strconv.Itoa(os.Getpid()))
+	if !underService("") {
+		t.Error("systemd started this process")
 	}
 }

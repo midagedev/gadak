@@ -840,11 +840,12 @@ func selectionOps(kind string, add, remove []string) []any {
 	return ops
 }
 
-// takesSelectionOps: the origin says so in editmeta — except gadak's own
-// tracker, which advertises add and remove on custom fields and then refuses
-// them, so there the whole set still goes out.
+// takesSelectionOps: the origin says so in editmeta. A paired home before
+// 0.26 says so of custom fields too and then refuses them (GDK-2246), and
+// there is no telling from here, so it still gets the whole set.
 func takesSelectionOps(cfg *config.Config, id string, m jira.FieldMeta) bool {
-	if cfg.OriginType() == config.OriginGadak && id != "components" && id != "fixVersions" {
+	paired := cfg.OriginType() == config.OriginGadak && !cfg.HasBuiltInOrigin()
+	if paired && id != "components" && id != "fixVersions" {
 		return false
 	}
 	return slices.Contains(m.Operations, "add") && slices.Contains(m.Operations, "remove")

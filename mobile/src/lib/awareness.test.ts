@@ -266,10 +266,14 @@ describe('resume card — the same diff the desk runs (GDK-1495 ③)', () => {
         { comment_id: 'c2', author: null, created_at: '2026-09-01T00:00:00Z', raw_body: null, body: 'old' },
       ],
     })
-    const delta = resumeChanges(d, since)
+    const delta = resumeChanges(d, since, null)
     expect(delta).toEqual({ statusChanges: 1, comments: 1, assigneeChanged: true, other: 1 })
-    expect(resumeChanges(detail({}), since)).toBeNull()
-    expect(resumeChanges(d, null)).toBeNull()
+    expect(resumeChanges(detail({}), since, null)).toBeNull()
+    expect(resumeChanges(d, null, null)).toBeNull()
+    // The reader's own comment is not news to them (GDK-2249).
+    d.comments![0].author_email = 'dana@example.com'
+    const me = { email: 'dana@example.com', account_id: null, name: null }
+    expect(resumeChanges(d, since, me)?.comments).toBe(0)
   })
 
   it('writes the line from the catalog, omitting the zero parts', () => {

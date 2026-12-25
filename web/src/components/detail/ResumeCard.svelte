@@ -27,6 +27,7 @@
   import { t, relativeTime, absTime } from '../../lib/i18n'
   import { pickSince, resumeDelta, resumeLabel } from '../../lib/resume-card'
   import type { DetailResponse } from '../../lib/types'
+  import { me } from '../../stores/me.svelte'
 
   let {
     detail,
@@ -38,7 +39,7 @@
   } = $props()
 
   const since = $derived(pickSince(detail.last_visited_at, detail.previous_visit_at))
-  const delta = $derived(resumeDelta(detail, since))
+  const delta = $derived(resumeDelta(detail, since, me))
   const label = $derived(
     delta && since ? resumeLabel(delta, relativeTime(since), t) : '',
   )

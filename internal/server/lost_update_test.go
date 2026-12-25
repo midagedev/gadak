@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/origin"
 	"github.com/midagedev/gadak/internal/store"
+	"github.com/midagedev/gadak/internal/storetest"
 )
 
 // Writes built from the cache's copy must not undo what somebody else did
@@ -344,5 +347,63 @@ func TestMultiValueFieldSendsOnlyTheChange(t *testing.T) {
 	f.editMeta = `{"fixVersions":{"schema":{"type":"array","items":"version"},"operations":["set"]}}`
 	if got := patch(); got != `{"fields":{"fixVersions":[{"id":"v2"}]}}` {
 		t.Fatalf("an origin that only sets got %s", got)
+	}
+}
+
+// The same for a custom multi-select on gadak's own tracker, which refused the
+// operations it offers (GDK-2246).
+func TestMultiSelectOnBuiltInTrackerKeepsTheirs(t *testing.T) {
+	const field = "customfield_10060"
+	home := t.TempDir()
+	t.Setenv("GADAK_HOME", home)
+	seed := filepath.Join(home, filepath.FromSlash(origin.LegacyYAMLRel))
+	if err := os.MkdirAll(filepath.Dir(seed), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(seed, []byte(`projects: [{key: STD, name: Std}]
+issues: [{key: STD-1, project: STD, summary: s, custom: {customfield_10060: [{id: "1"}]}}]
+fields:
+  - {id: customfield_10060, name: Platforms, custom: true, type: option-array, options: [{id: "1", value: mac}, {id: "2", value: linux}, {id: "3", value: windows}]}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{Kind: config.KindStandalone,
+		Fields: []config.FieldSpec{{Alias: "platforms", IDs: []string{field}, Kind: "multi_option"}}}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = origin.Close() })
+	db, err := storetest.Open(filepath.Join(t.TempDir(), "mirror.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(db, cfg)
+	t.Cleanup(func() { _ = h.Close(); _ = db.Close() })
+	c, err := origin.Client(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := send(t, h, http.MethodPut, apiBase+"STD-1/summary/", `{"summary":"x"}`); rec.Code != http.StatusOK {
+		t.Fatalf("fill the cache → %d: %s", rec.Code, rec.Body.String())
+	}
+	opts := func(ids ...string) (out []map[string]string) {
+		for _, id := range ids {
+			out = append(out, map[string]string{"id": id})
+		}
+		return out
+	}
+	if err := c.UpdateFields(context.Background(), "STD-1", map[string]any{field: opts("1", "2")}); err != nil {
+		t.Fatal(err)
+	}
+	rec := send(t, h, http.MethodPatch, apiBase+"STD-1/fields/", `{"field":"platforms","value":["1","3"],"add":["3"],"remove":[]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("→ %d: %s", rec.Code, rec.Body.String())
+	}
+	iss, err := c.Issue(context.Background(), "STD-1", []string{field})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(iss.Extra[field]), `[{"id":"1"},{"id":"2"},{"id":"3"}]`; got != want {
+		t.Errorf("the tracker holds %s, want %s", got, want)
 	}
 }

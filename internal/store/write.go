@@ -1648,21 +1648,30 @@ func (db *DB) SetFillResume(ctx context.Context, sourceID, doc string) error {
 }
 
 // RefetchKeys lists the issues of a source stored without all their parts,
-// for the next reconcile to read again. internal/sync owns the rule.
-func (db *DB) RefetchKeys(ctx context.Context, sourceID string) ([]string, error) {
+// for the next reconcile to read again, each with how often that failed.
+// internal/sync owns the rule.
+func (db *DB) RefetchKeys(ctx context.Context, sourceID string) (map[string]int, error) {
 	var doc sql.NullString
 	err := db.sql.QueryRowContext(ctx, `SELECT refetch_keys FROM sync_state WHERE source_id = ?`, sourceID).Scan(&doc)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && doc.String == "" {
 		return nil, nil
 	}
-	return parseArray(&doc.String), err
+	if err != nil {
+		return nil, err
+	}
+	var keys map[string]int
+	return keys, json.Unmarshal([]byte(doc.String), &keys)
 }
 
 // SetRefetchKeys replaces that list. Bookkeeping: `version` stays.
-func (db *DB) SetRefetchKeys(ctx context.Context, sourceID string, keys []string) error {
+func (db *DB) SetRefetchKeys(ctx context.Context, sourceID string, keys map[string]int) error {
 	var doc any
 	if len(keys) > 0 {
-		doc = jsonArray(keys)
+		raw, err := json.Marshal(keys)
+		if err != nil {
+			return err
+		}
+		doc = string(raw)
 	}
 	return db.write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.Exec(`

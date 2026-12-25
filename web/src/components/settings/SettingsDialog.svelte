@@ -44,7 +44,8 @@
   import type { GadakSettings, SettingsRuntime } from '../../lib/api'
   import { write } from '../../stores/write.svelte'
   import type { ScopeOption } from './ScopePicker.svelte'
-  import { emptyDraft, toDraft, toSettings } from './draft'
+  import { emptyDraft, toDraft, toSettings, type SettingsDraft } from './draft'
+  import { queueSettingsPatch, rebase } from '../../lib/settings-write'
   import { SELECT_BARE, SELECT_CHEVRON } from './controls'
   import SyncTab from './SyncTab.svelte'
   import SourcesTab from './SourcesTab.svelte'
@@ -145,6 +146,9 @@
   /** Everything the form edits. Replaced wholesale by a load, mutated in place
    *  by the tabs, and turned back into a payload by `toSettings`. */
   let draft = $state(emptyDraft())
+  /** The draft as it arrived, or as it was last saved: what is different from
+   *  it is what the person changed here. */
+  let arrived: SettingsDraft = emptyDraft()
   /** Which member row is expanded — view state, so it stays out of the draft. */
   let openMember = $state<number | null>(null)
 
@@ -191,9 +195,20 @@
     }
   }
 
-  /** Form state → PUT payload (full replace). Do not send runtime/site. */
-  function build(): GadakSettings {
-    return toSettings(draft, projectsPickerReady, actorEditable)
+  /** Form state → PUT payload (full replace). Do not send runtime/site. The
+   *  blocks that are sent only when touched follow the form's own flags, or
+   *  two drafts could not be compared. */
+  function build(d: SettingsDraft = draft): GadakSettings {
+    const { uiTouched, specsTouched } = draft
+    return toSettings({ ...d, uiTouched, specsTouched }, projectsPickerReady, actorEditable)
+  }
+
+  /** The changes made here, on the document as it is now. */
+  function saveChanges(): Promise<void> {
+    const mine = build()
+    return queueSettingsPatch((now) =>
+      rebase(build(arrived), mine, build(toDraft(now, draft.features))),
+    )
   }
 
   /** The document this form edits has arrived. A save replaces it whole, so
@@ -205,6 +220,7 @@
     error = null
     try {
       load(await api.getSettings())
+      arrived = $state.snapshot(draft)
       loaded = true
     } catch (e) {
       console.warn('[settings] load failed', e) // the panel says it to the reader
@@ -343,7 +359,7 @@
     saving = true
     error = null
     try {
-      await api.putSettings(build())
+      await saveChanges()
       write.toast(t('settings.savedReload'), 'success')
       setTimeout(() => location.reload(), 600)
     } catch (e) {
@@ -363,9 +379,10 @@
     identitySaving = true
     error = null
     try {
-      await api.putSettings(build())
+      await saveChanges()
       const name = draft.actorName.trim()
       draft.actorKind = name ? 'person' : ''
+      arrived = $state.snapshot(draft)
       // The toast names the name; a clear has none to name — the emptied
       // field is its own confirmation there.
       if (name) write.toast(t('settings.identitySaved', { name }), 'success')

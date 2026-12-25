@@ -204,7 +204,7 @@ Reconcile is a two-way divergence probe. It lists every key the origin holds in
 scope, deletes mirror rows that are gone upstream, and fetches upstream keys the
 mirror never received or holds at another `updated`. It also reads again the
 issues whose remote or development links could not be read (no answer, `429`,
-`5xx`): their keys wait in `sync_state.refetch_keys`, at most 1,000. That second
+`5xx`): their keys wait in `sync_state.refetch_keys`, at most 1,000, for up to 24 tries. That second
 direction exists because the incremental pass
 asks the origin `updated >= watermark`: a row that enters the origin carrying an
 older stamp — a bulk import that preserved original timestamps, an origin

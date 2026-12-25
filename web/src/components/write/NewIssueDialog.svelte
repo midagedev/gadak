@@ -10,8 +10,8 @@
    *      Assignee = empty (no force)
    *  - Labels: autocomplete by project frequency in local pool + recent on top.
    *  - On success: close + selection.select(new key) → detail opens (recency via createIssue).
-   *  - What is typed lives in stores/new-issue-form: Esc, X and the backdrop close
-   *    the dialog and keep it; Cancel drops it.
+   *  - What is typed lives in stores/new-issue-form: Esc, X, the backdrop
+   *    and a reload keep it; Cancel drops it.
    *  Entry: sidebar "+ New issue" / shortcut c (App.svelte).
    */
   import { t } from '../../lib/i18n'
@@ -21,7 +21,12 @@
   import { createUserSearch } from '../../lib/user-search.svelte'
   import { trapFocus } from '../../lib/focus-trap'
   import { ESC_TIER, isEscapeKey, onEscape } from '../../lib/dom-actions'
-  import { clearNewIssueForm, newIssueForm as form } from '../../stores/new-issue-form.svelte'
+  import {
+    clearNewIssueForm,
+    keepNewIssueForm,
+    newIssueForm as form,
+    restoreNewIssueForm,
+  } from '../../stores/new-issue-form.svelte'
   import { write } from '../../stores/write.svelte'
   import { selection } from '../../stores/selection.svelte'
   import { issues } from '../../stores/issues.svelte'
@@ -396,6 +401,9 @@
       if (!write.newIssueOpen) write.toast(form.submitError, 'error')
     }
   }
+
+  restoreNewIssueForm()
+  $effect(keepNewIssueForm)
 
   function close() {
     // The suggestion follows the selected issue; a text already written stays

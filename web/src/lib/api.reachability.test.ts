@@ -12,11 +12,11 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { getPages, setNetworkDownHandler } from './api'
 
-const respond = (status: number) =>
+const respond = (status: number, type = 'application/json') =>
   vi.fn(async () =>
     new Response('{"error":"service unavailable"}', {
       status,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': type },
     }),
   )
 
@@ -33,10 +33,18 @@ describe('GDK-1054: the api layer reports answered 5xx as down', () => {
     expect(down).toHaveBeenCalledTimes(1)
   })
 
-  test('a 502 fires it too — the class is >= 500, not one status', async () => {
+  test("gadak's own 502 does not: the serve is up and speaks of the tracker (GDK-2250)", async () => {
     const down = vi.fn()
     setNetworkDownHandler(down)
     vi.stubGlobal('fetch', respond(502))
+    await expect(getPages()).rejects.toMatchObject({ status: 502 })
+    expect(down).not.toHaveBeenCalled()
+  })
+
+  test("a proxy's 502 fires it — the serve behind it is gone", async () => {
+    const down = vi.fn()
+    setNetworkDownHandler(down)
+    vi.stubGlobal('fetch', respond(502, 'text/html'))
     await expect(getPages()).rejects.toMatchObject({ status: 502 })
     expect(down).toHaveBeenCalledTimes(1)
   })
