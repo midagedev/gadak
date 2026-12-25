@@ -16,3 +16,9 @@ GDK-2080	filed from a work tenant: the body quotes its project keys, people and 
 GDK-2081	filed from a work tenant: the body quotes its project keys, people and output, so the issue stays private
 GDK-2082	filed from a work tenant: the body quotes its project keys, people and output, so the issue stays private
 GDK-2083	filed from a work tenant: the body quotes its project keys, people and output, so the issue stays private
+GDK-2191	security: the body says how to do it; publish it once a release with the fix is out
+GDK-2192	security: the body says how to do it; publish it once a release with the fix is out
+GDK-2197	security: the body says how to do it; publish it once a release with the fix is out
+GDK-2198	security: the body says how to do it; publish it once a release with the fix is out
+GDK-2199	security: the body says how to do it; publish it once a release with the fix is out
+GDK-2206	security: the body says how to do it; publish it once a release with the fix is out

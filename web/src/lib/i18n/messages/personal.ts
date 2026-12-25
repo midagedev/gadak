@@ -52,7 +52,7 @@ export const personal = {
   'personal.favoriteFailed': {
     en: 'Could not save the favorite for {key}.',
     ko: '{key} 즐겨찾기를 저장하지 못했습니다.',
-    ja: '{key} のお気に入りを保存できませんでした。',
+    ja: '{key}のお気に入りを保存できませんでした。',
   },
   'personal.favoriteAria': {
     en: 'Favorite {key}',
