@@ -53,9 +53,8 @@ Four were new in the audited diff itself, one of them High: wiki pages that
 could not be read during a first sync were skipped for good.
 
 **Left open, by decision**: GDK-2244 (a page moved out of a wiki folder keeps
-its old place until it is edited), GDK-2251 (the bulk status menu asks one issue
-per project, type and status), GDK-2252 (issuetap's conformance suite against a
-real gadak).
+its old place until it is edited) and GDK-2251 (the bulk status menu asks one
+issue per project, type and status).
 
 **`audit-rejected` ledger**: no additions; GDK-2021, GDK-2022 and GDK-2023 stand.
 
@@ -87,6 +86,9 @@ real gadak).
   failed for no other reason. Heavy commands now wait for one of three slots.
 - **A round must not kill processes by name.** One `pkill` ended other sessions
   on the machine. Briefs say: only your own process ids.
+- **Close an issue with the commit that fixed it, found by its key.** GDK-2178 was
+  filed as Highest and given to nobody. It came up only because it was the one
+  key of 96 that no commit named.
 - **Check which tree a log came from before reading its result.** An old
   Playwright log with 615 passes was nearly taken for the new run.
 

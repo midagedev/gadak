@@ -388,6 +388,10 @@ same measured zero as axis 13.
    census number, why, cheapest fix) and **defects** (behaviour that is
    wrong today). Every round's spec carries the previous cycle's rejection
    list (below) so a rejected finding is not re-raised without new evidence.
+   When the last cycles were cut by axis, cut this one by area (sync, store,
+   writes, server, web, phone, CLI, the diff since the last tag, tests): one
+   reader owns an area and must reproduce what it reports. The axes are then
+   answered from those reports. v0.26 found about four times the defects that way.
 3. **Lead triage** — merge and dedupe. **Defects open as normal Highest
    bugs immediately, never as audit sub-issues** (21% of past findings were
    defects that waited on audit priority). Findings the lead rejects get a
@@ -472,6 +476,13 @@ procedure above absorbs it):
   say `git archive <ref> | tar -x -C /tmp` or `git show <ref>:<path>`, and
   say it before the round discovers it (v0.22, three rounds each lost a
   step to it).
+- **Several rounds on one machine share a queue for heavy commands** (three
+  slots in v0.26). Without one, load alone fails tests. Every brief also says:
+  end only your own process ids, never `pkill` or `killall`.
+- **Break the code to see whether a test notices.** Change one line, run its
+  package, put it back. 229 such edits while filling gaps found four defects.
+- **Before closing, look up each issue's key in the commits.** A key that no
+  commit names was not fixed (GDK-2178, v0.26).
 - **A gate that says "`_test.go` excluded" excludes the gate packages too.**
   `internal/archlint`'s five consumers are all test imports; a fan-in table
   built from `Imports` alone calls it dead (v0.22 census).
