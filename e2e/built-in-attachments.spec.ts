@@ -189,6 +189,11 @@ async function openDetail(page: Page): Promise<ReturnType<Page['getByTestId']>> 
 }
 
 test.describe('built-in workspace attachments (GDK-1617)', () => {
+  test('the comment box takes a file without a signed-in identity (GDK-2228)', async ({ page }) => {
+    const panel = await openDetail(page)
+    await expect(panel.getByRole('button', { name: 'Attach', exact: true })).toBeEnabled()
+  })
+
   test('an uploaded image decodes in the browser', async ({ page }) => {
     const panel = await openDetail(page)
     const thumb = panel.locator('button.group[aria-label^="Enlarge "]').first()

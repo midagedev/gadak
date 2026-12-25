@@ -53,6 +53,10 @@ export default defineConfig({
             'web/src/stores/boards.test.ts',
             // me.feed.test.ts imports the me store (runes + store graph).
             'web/src/stores/me.feed.test.ts',
+            // the same stores, and the drafts and the cursor beside them.
+            'web/src/stores/personal.test.ts',
+            'web/src/stores/comment-draft.test.ts',
+            'web/src/stores/triage.test.ts',
             // format.ts routes status ink through the ui-tokens runes store,
             // so these suites need the svelte plugin too (GDK-786).
             'web/src/lib/format.test.ts',
@@ -89,6 +93,9 @@ export default defineConfig({
             'web/src/stores/docs-empty.test.ts',
             'web/src/stores/boards.test.ts',
             'web/src/stores/me.feed.test.ts',
+            'web/src/stores/personal.test.ts',
+            'web/src/stores/comment-draft.test.ts',
+            'web/src/stores/triage.test.ts',
             'web/src/lib/format.test.ts',
             'web/src/stores/ui-tokens.test.ts',
             'web/src/lib/router.test.ts',

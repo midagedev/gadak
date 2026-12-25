@@ -49,6 +49,11 @@ export const personal = {
     ko: '이 워크스페이스는 계정 없이 돌아갑니다. 그래서 개인 피드가 없습니다.',
     ja: 'このワークスペースはアカウントなしで動きます。そのため個人フィードはありません。'
   },
+  'personal.favoriteFailed': {
+    en: 'Could not save the favorite for {key}.',
+    ko: '{key} 즐겨찾기를 저장하지 못했습니다.',
+    ja: '{key} のお気に入りを保存できませんでした。',
+  },
   'personal.favoriteAria': {
     en: 'Favorite {key}',
     ko: '{key} 즐겨찾기',

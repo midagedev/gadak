@@ -184,6 +184,8 @@
      everything that describes rather than alarms is a row here, in one label
      column: who, what kind, labels, then the fields the mirror knows about. -->
 <Section title={t('detail.details')}>
+  <!-- An open editor belongs to one issue; the next issue mounts its own. -->
+  {#key issue.issue_key}
     <dl class="grid grid-cols-[116px_minmax(0,1fr)] gap-x-3 gap-y-2 text-micro">
       <div class="contents" data-testid="field-row-assignee">
         <dt class="pt-0.5 text-text-muted">{fieldLabel('assignee')}</dt>
@@ -236,4 +238,5 @@
         </div>
       {/each}
     </dl>
+  {/key}
 </Section>

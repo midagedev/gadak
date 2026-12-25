@@ -5,12 +5,14 @@
    *  - option-array / multi_option / version_array / component_array : multi checkbox + Apply.
    *  - user          : local members (personalized sort) + ≥2-char server search (+ clear).
    *  - text / number : inline input; Enter/blur commits; Esc cancels.
-   *  - date          : date input (+ clear). field=duedate uses PUT /duedate/.
+   *  - date          : the same, and a day picked with the mouse commits at once
+   *                    (+ clear). field=duedate uses PUT /duedate/.
    *  - parent        : local issue-key typeahead from issues.allIssues (+ clear).
    *  - On pick: write.setField / setDuedate optimistic; failure rolls back.
    * Falls back to read-only when editmeta is missing (not editable / no credential),
    * except the system duedate row which has its own endpoint.
    */
+  import { onDestroy, untrack } from 'svelte'
   import { t, collator } from '../../lib/i18n'
   import { calendarDay } from '../../lib/calendar'
   import type { EditMetaOption, IssueLite, Member } from '../../lib/types'
@@ -47,6 +49,9 @@
     values: string[]
   } = $props()
 
+  /** Mounted per issue ({#key} in IssueFields): `key` holds for its lifetime. */
+  const key = untrack(() => issue.issue_key)
+
   let open = $state(false)
   let busy = $state(false)
   let inputEl = $state<HTMLInputElement | null>(null)
@@ -54,6 +59,14 @@
   let menuEl = $state<HTMLDivElement | null>(null)
   let rootEl = $state<HTMLDivElement | null>(null)
   let draftText = $state('')
+  /** The value the edit started from. */
+  let from = ''
+  /** Chromium fires `change` on every keystroke that completes a date, so a
+   *  typed one waits for Enter or for leaving (GDK-2215). */
+  let typed = false
+  /** Not $state: a teardown reads those as they were before it, and the blur
+   *  and the destroy of one edit would both save. */
+  let saving = false
   let menuTop = $state(0)
   let menuLeft = $state(0)
 
@@ -82,8 +95,9 @@
     // moved it. The menu is portaled to document.body, so "inside this
     // picker" spans two subtrees: the root (trigger) and the menu.
     const active = document.activeElement
-    if (rootEl?.contains(active) || menuEl?.contains(active)) triggerEl?.focus()
+    // Closed first: the focus call blurs the input, and a blur saves.
     open = false
+    if (rootEl?.contains(active) || menuEl?.contains(active)) triggerEl?.focus()
   }
 
   // Menu-tier claim on the Esc stack (GDK-1565): the open editor outranks
@@ -138,7 +152,6 @@
     })
   })
 
-  const key = $derived(issue.issue_key)
   const meta = $derived(write.editFieldMeta(key, field))
   const options = $derived<EditMetaOption[]>(meta?.options ?? [])
 
@@ -173,7 +186,8 @@
     query = ''
     vquery = ''
     parentQuery = ''
-    draftText = values[0] ?? ''
+    draftText = from = values[0] ?? ''
+    typed = false
     if (isMulti) {
       opened = new Set(currentSelectedIds())
       draft = new Set(opened)
@@ -307,60 +321,68 @@
     if (ok) close()
   }
 
-  async function commitScalar() {
+  /** The typed value: null clears, undefined is not a value of this kind. */
+  function scalarValue(): string | null | undefined {
     if (kind === 'number') {
       const parsed = parseNumberInput(draftText)
-      if (parsed === 'invalid') return
-      const current = values[0] ?? ''
-      if ((parsed ?? '') === current) {
-        close()
-        return
-      }
-      busy = true
-      const ok = await write.setField(key, field, parsed, {
-        [field]: parsed,
-      } as Partial<IssueLite>)
-      busy = false
-      if (ok) close()
-      return
+      return parsed === 'invalid' ? undefined : parsed
     }
     if (kind === 'date') {
-      const next = draftText.trim()
-      const iso = next || null
-      const current = values[0] ?? ''
-      if ((iso ?? '') === current) {
-        close()
-        return
-      }
-      busy = true
-      const ok = isSystemDue
-        ? await write.setDuedate(key, iso)
-        : await write.setField(key, field, iso, { [field]: iso } as Partial<IssueLite>)
-      busy = false
-      if (ok) close()
+      // Half a date reads as '' with badInput, and in an empty field it fires
+      // no input event; half a year reads as 0002.
+      if (inputEl?.validity.badInput) return undefined
+      if (draftText && Number(draftText.slice(0, 4)) < 1000) return undefined
+      return draftText || null
+    }
+    return draftText.trim() === '' ? null : draftText
+  }
+
+  /** Enter keeps an editor open that holds no value yet; `leaving` cannot. */
+  async function commitScalar(leaving = false) {
+    if (saving) return
+    const next = scalarValue()
+    if (next === undefined) {
+      write.toast(t('fieldEditor.notSaved'), 'info')
+      if (leaving) close()
       return
     }
-    const next = draftText
-    const current = values[0] ?? ''
-    if (next === current) {
+    if ((next ?? '') === from) {
       close()
       return
     }
-    busy = true
-    const value = next.trim() === '' ? null : next
-    const ok = await write.setField(key, field, value, {
-      [field]: value,
-    } as Partial<IssueLite>)
-    busy = false
+    saving = busy = true
+    const ok = isSystemDue
+      ? await write.setDuedate(key, next)
+      : await write.setField(key, field, next, { [field]: next } as Partial<IssueLite>)
+    saving = busy = false
     if (ok) close()
   }
 
+  /** Clicking elsewhere saves a typed value, as the blur does. */
+  function leave() {
+    if (isScalar) void commitScalar(true)
+    else close()
+  }
+
+  function onScalarBlur(e: FocusEvent) {
+    // Tab to "none" stays in the editor; another window or the browser's own
+    // calendar takes the focus without anybody leaving.
+    if (!open || menuEl?.contains(e.relatedTarget as Node | null)) return
+    if (kind === 'date' && document.activeElement === inputEl) return
+    void commitScalar(true)
+  }
+
+  // Leaving the issue is leaving the field: the value goes to `key`.
+  onDestroy(() => {
+    if (open && isScalar) void commitScalar(true)
+  })
+
   async function clearDate() {
-    busy = true
+    saving = busy = true
     const ok = isSystemDue
       ? await write.setDuedate(key, null)
       : await write.setField(key, field, null, { [field]: null } as Partial<IssueLite>)
-    busy = false
+    saving = busy = false
     if (ok) close()
   }
 
@@ -368,6 +390,8 @@
     if (e.key === 'Enter') {
       e.preventDefault()
       void commitScalar()
+    } else if (e.key !== 'Tab' && !e.altKey) {
+      typed = true
     }
   }
 
@@ -429,7 +453,7 @@
   bind:this={rootEl}
   onkeydown={onEsc}
   use:onEscape={{ handler: onEsc, priority: ESC_TIER.menu, label: 'field-editor' }}
-  use:onOutsideClick={{ handler: close, enabled: open, alsoInside: () => menuEl }}
+  use:onOutsideClick={{ handler: leave, enabled: open, alsoInside: () => menuEl }}
 >
   <button
     type="button"
@@ -616,10 +640,16 @@
               disabled={busy}
               data-testid="field-editor-date"
               class="w-full rounded border border-border-subtle bg-bg-base px-2 py-1 text-body text-text-primary focus:border-accent focus:outline-none disabled:opacity-50"
-              onchange={() => void commitScalar()}
+              onkeydown={onScalarKeydown}
+              onpointerdown={() => (typed = false)}
+              onchange={() => {
+                if (!typed) void commitScalar()
+              }}
+              onblur={onScalarBlur}
             />
             <button
               type="button"
+              onmousedown={(e) => e.preventDefault()}
               onclick={() => void clearDate()}
               disabled={busy}
               data-testid="field-editor-date-clear"
@@ -637,9 +667,7 @@
               data-testid="field-editor-text"
               class="w-full rounded border border-border-subtle bg-bg-base px-2 py-1 text-body text-text-primary focus:border-accent focus:outline-none disabled:opacity-50"
               onkeydown={onScalarKeydown}
-              onblur={() => {
-                if (!busy) void commitScalar()
-              }}
+              onblur={onScalarBlur}
             />
           {/if}
         </div>

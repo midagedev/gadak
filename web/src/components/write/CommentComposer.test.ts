@@ -38,7 +38,7 @@ describe('CommentComposer restriction (GDK-528)', () => {
     expect(SRC).toContain('if (restrictionIncomplete) return')
     // And the block is derivable only while a kind is chosen with an empty
     // name — an untouched composer must never be blocked.
-    expect(SRC).toContain("visibilityKind !== '' && !visibilityValue.trim()")
+    expect(SRC).toContain("draft.visibilityKind !== '' && !draft.visibilityValue.trim()")
   })
 
   test('an empty visibility value never rides the request', () => {
@@ -46,18 +46,6 @@ describe('CommentComposer restriction (GDK-528)', () => {
     // filled; the api layer would send whatever it is given, so the guard
     // lives here.
     expect(SRC).toContain("visibilityKind !== '' && value")
-  })
-
-  test('restriction resets with the issue draft, not with each submit', () => {
-    // The key-change effect resets text/mentions/attachments and the
-    // restriction together; submit() clears only text/mentions/attachments —
-    // an internal triage run posts several internal comments in a row.
-    const effect = SRC.slice(SRC.indexOf('Per-issue draft'), SRC.indexOf('queueMicrotask'))
-    for (const reset of ['visibilityKind = \'\'', 'visibilityValue = \'\'', 'internal = false']) {
-      expect(effect.includes(reset), reset).toBe(true)
-    }
-    const submitBody = SRC.slice(SRC.indexOf('async function submit'), SRC.indexOf('function onKeydown'))
-    expect(submitBody.includes('visibilityKind =')).toBe(false)
   })
 
   /*
@@ -69,7 +57,7 @@ describe('CommentComposer restriction (GDK-528)', () => {
    */
   test('one predicate owns "may this be submitted", and both seats read it', () => {
     expect(SRC).toContain("import { commentReady } from '../../lib/comment-ready'")
-    expect(SRC).toContain('const canSubmit = $derived(commentReady(text, attachments.length, uploading))')
+    expect(SRC).toContain('commentReady(draft.text, draft.attachments.length, draft.uploading)')
     // Seat 1: the footer button.
     expect(SRC).toContain('!canSubmit || restrictionIncomplete')
     // Seat 2: submit()'s early return. It used to re-derive the rule by
@@ -80,6 +68,6 @@ describe('CommentComposer restriction (GDK-528)', () => {
   })
 
   test('submit hands the opts to the store', () => {
-    expect(SRC).toMatch(/write\.submitComment\(issueKey, body, used, prev\.attachments, opts\)/)
+    expect(SRC).toMatch(/write\.submitComment\(issueKey, body, used, files, opts\)/)
   })
 })

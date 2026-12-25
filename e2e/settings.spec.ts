@@ -183,6 +183,38 @@ test.describe('settings dialog', () => {
  * request counter at the bottom pins (tab switches must not refetch).
  * Same route-mock pattern as the copy-contract test above.
  */
+/*
+ * GDK-2213: PUT settings/ replaces the document, so a form that never loaded
+ * must have no way to be saved.
+ */
+test('a settings form that did not load offers Retry and cannot be saved', async ({ page }) => {
+  const puts: string[] = []
+  let reads = 0
+  await page.route('**/api/v1/issues/settings/', async (route) => {
+    if (route.request().method() === 'PUT') {
+      puts.push(route.request().postData() ?? '')
+      return route.fulfill({ json: {} })
+    }
+    reads++
+    if (reads === 1) return route.abort()
+    return route.fulfill({ json: { projects: ['NMB'], staleThresholdHours: 41 } })
+  })
+  await gotoApp(page)
+  reads = 0 // boot may read the document for the theme
+  await openServerSettings(page)
+  const dialog = page.getByTestId('settings-dialog')
+  await expect(dialog.getByTestId('settings-load-error')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  // No tab may put the empty form back on screen.
+  await dialog.getByRole('tab', { name: 'Workspaces', exact: true }).click()
+  await expect(dialog.getByTestId('settings-load-error')).toBeVisible()
+
+  await dialog.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(dialog.getByTestId('settings-load-error')).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+  expect(puts).toEqual([])
+})
+
 test.describe('sources tab scope-list retry (GDK-1061)', () => {
   test('a failed space list shows Retry which reloads it; success still loads once', async ({
     page,

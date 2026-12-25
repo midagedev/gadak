@@ -22,6 +22,7 @@ import * as api from '../lib/api'
 import { config, feature } from '../lib/config'
 import { SEARCH_DEDUPE_MS, VISIT_DEBOUNCE_MS } from '../lib/history'
 import { STORAGE_KEYS } from '../lib/storage'
+import { untilAnswered } from '../lib/until-answered'
 import { SvelteMap } from 'svelte/reactivity'
 import type { HistoryVisitKind } from '../lib/types'
 import { column } from './column.svelte'
@@ -128,7 +129,7 @@ class MeStore {
   accountId = $state<string | null>(null)
   name = $state<string | null>(null)
   department = $state<string | null>(null)
-  /** init() finished — personalization UI can branch without a flash. */
+  /** The first identity try is over — personalization UI can branch without a flash. */
   authChecked = $state(false)
 
   /* ── Server personal feed / read state ── */
@@ -242,30 +243,21 @@ class MeStore {
     })
     await favorites.load()
 
-    try {
-      await this.#fetchIdentity({ loadPersonal: true })
-    } catch (e) {
-      console.warn('[me] identity probe failed (continuing anonymous)', e)
-    } finally {
-      this.authChecked = true
-    }
+    await this.refreshIdentity()
+    this.authChecked = true
   }
 
   /**
-   * Re-read identity after credential save/delete. Loads personal surfaces when
-   * identity appears; clears them when it disappears.
+   * Read identity: at boot, and after a credential save/delete. Loads personal
+   * surfaces when identity appears; clears them when it disappears. Without an
+   * answer it is asked again: a server that restarts during boot is not an
+   * anonymous reader (GDK-2227).
    */
-  async refreshIdentity(): Promise<void> {
-    try {
-      await this.#fetchIdentity({ loadPersonal: true })
-    } catch (e) {
-      console.warn('[me] identity refresh failed', e)
-    }
-  }
+  refreshIdentity = untilAnswered(() => this.#fetchIdentity(), 'identity')
 
-  async #fetchIdentity(opts: { loadPersonal: boolean }): Promise<void> {
+  async #fetchIdentity(): Promise<void> {
     const res = await fetch(`${config().authBase}me/`, { credentials: 'same-origin' })
-    if (!res.ok) return
+    if (!res.ok) throw new Error(`auth/me: HTTP ${res.status}`)
     const data = (await res.json()) as {
       email: string | null
       account_id?: string | null
@@ -275,7 +267,7 @@ class MeStore {
     if (data.email || data.account_id) {
       const wasIdentified = this.identified
       this.#setUser(data.email || null, data.account_id ?? null, data.name ?? null, data.department ?? null)
-      if (opts.loadPersonal && !wasIdentified) {
+      if (!wasIdentified) {
         await Promise.all([watches.load(), this.loadFeed()])
         this.#startFeedPolling()
         // Read-state used to be reconciled by an App effect that re-ran when

@@ -8,6 +8,7 @@
    *  - Assign: local members with jira_account_id call write.assign() immediately; members
    *    without account_id (backend lag etc.) re-resolve via users/ by email/name.
    */
+  import { untrack } from 'svelte'
   import { t, collator } from '../../lib/i18n'
   import { EMPTY_VALUE } from '../../lib/chrome'
   import type { IssueLite, JiraUser } from '../../lib/types'
@@ -19,6 +20,7 @@
     type AssigneeCand,
   } from '../../lib/assignee-cands'
   import { createUserSearch } from '../../lib/user-search.svelte'
+  import { can, isHostedDemo } from '../../lib/config'
   import { issues } from '../../stores/issues.svelte'
   import { write } from '../../stores/write.svelte'
   import { me } from '../../stores/me.svelte'
@@ -33,6 +35,10 @@
   /** bare: no inline label — the caller's <dt> names the row (GDK-1337). */
   let { issue, bare = false }: { issue: IssueLite; bare?: boolean } = $props()
 
+  /** Mounted per issue ({#key} in IssueFields): a pick that has to look the
+   *  person up first still assigns the issue it was made on. */
+  const key = untrack(() => issue.issue_key)
+
   let open = $state(false)
   let query = $state('')
   let busy = $state(false)
@@ -40,7 +46,7 @@
   const userSearch = createUserSearch(() => query, {
     debounceMs: 250,
     minLength: 2,
-    search: (q) => searchUsersFor(issue.issue_key, q),
+    search: (q) => searchUsersFor(key, q),
     onError: (e) => {
       if (e instanceof ApiError && e.code === 'credential_required') {
         close()
@@ -106,7 +112,7 @@
   }
 
   async function openPicker() {
-    if (!(await write.ensureWritableFor(issue.issue_key))) return
+    if (!(await write.ensureWritableFor(key))) return
     open = true
     query = ''
     queueMicrotask(() => inputEl?.focus())
@@ -114,7 +120,7 @@
 
   async function doAssign(user: JiraUser | null) {
     busy = true
-    const ok = await write.assign(issue.issue_key, user)
+    const ok = await write.assign(key, user)
     busy = false
     if (ok) close()
   }
@@ -125,7 +131,7 @@
       busy = true
       let match: JiraUser | undefined
       try {
-        const res = await searchUsersFor(issue.issue_key, q)
+        const res = await searchUsersFor(key, q)
         match =
           res.users.find(
             (u) => u.email && c.email && u.email.toLowerCase() === c.email.toLowerCase(),
@@ -205,7 +211,7 @@
     use:asKeyTarget={DETAIL_TESTID.assignee}
     data-testid={DETAIL_TESTID.assignee}
     class="group flex items-center gap-1.5 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-bg-hover"
-    title={me.identified ? t('write.changeAssignee') : (issue.assignee ?? t('common.unassigned'))}
+    title={can('issueWrite') || isHostedDemo() ? t('write.changeAssignee') : (issue.assignee ?? t('common.unassigned'))}
     aria-expanded={open}
     disabled={busy}
   >

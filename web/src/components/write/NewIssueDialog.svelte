@@ -10,6 +10,8 @@
    *      Assignee = empty (no force)
    *  - Labels: autocomplete by project frequency in local pool + recent on top.
    *  - On success: close + selection.select(new key) → detail opens (recency via createIssue).
+   *  - What is typed lives in stores/new-issue-form: Esc, X and the backdrop close
+   *    the dialog and keep it; Cancel drops it.
    *  Entry: sidebar "+ New issue" / shortcut c (App.svelte).
    */
   import { t } from '../../lib/i18n'
@@ -19,6 +21,7 @@
   import { createUserSearch } from '../../lib/user-search.svelte'
   import { trapFocus } from '../../lib/focus-trap'
   import { ESC_TIER, isEscapeKey, onEscape } from '../../lib/dom-actions'
+  import { clearNewIssueForm, newIssueForm as form } from '../../stores/new-issue-form.svelte'
   import { write } from '../../stores/write.svelte'
   import { selection } from '../../stores/selection.svelte'
   import { issues } from '../../stores/issues.svelte'
@@ -79,18 +82,11 @@
    *  showing its wait once the grace elapses (GDK-1481). */
   const loadingGrace = createSkeletonGrace(() => writeState === 'loading')
 
-  let projectKey = $state('')
-  let issueTypeId = $state('')
-  let summary = $state('')
-  let description = $state('')
-  let priority = $state('')
   let priorities = $state<PriorityOption[]>([])
   let prioritiesError = $state<string | null>(null)
   let prioritiesLoading = $state(true)
-  let duedate = $state('')
 
   // Assignee (optional)
-  let assignee = $state<JiraUser | null>(null)
   let userQuery = $state('')
   let userMenuOpen = $state(false)
 
@@ -105,12 +101,8 @@
   const userSearching = $derived(userSearch.searching)
 
   // Labels (optional)
-  let labels = $state<string[]>([])
-  let labelInput = $state('')
   let labelMenuOpen = $state(false)
 
-  let submitting = $state(false)
-  let submitError = $state<string | null>(null)
   let summaryEl: HTMLInputElement | null = $state(null)
 
   // The project this dialog will actually create: the picked one while it is
@@ -119,7 +111,7 @@
   // until a pick overrides it, which is what the applyDefaults once-latch
   // $effect used to approximate before it folded (GDK-1133).
   const effectiveProjectKey = $derived(
-    projects.some((p) => p.key === projectKey) ? projectKey : inferProject(),
+    projects.some((p) => p.key === form.projectKey) ? form.projectKey : inferProject(),
   )
   const selectedProject = $derived(projects.find((p) => p.key === effectiveProjectKey))
   const issueTypes = $derived(selectedProject?.issue_types ?? [])
@@ -151,13 +143,13 @@
   // submit, create-fields, and the <select> itself.
   //
   // The <select> cannot `bind:` a $derived, so it takes value= plus onchange.
-  // Binding `issueTypeId` instead would put the old project's type id on a
+  // Binding `form.issueTypeId` instead would put the old project's type id on a
   // select that has no such option: the field renders blank while submit sends
   // the inferred type. One frame of that was the $effect this replaced
   // (GDK-692); a blank field that creates something is worse than a flicker.
   const effectiveTypeId = $derived(
-    selectedProject && issueTypes.some((t) => t.id === issueTypeId)
-      ? issueTypeId
+    selectedProject && issueTypes.some((t) => t.id === form.issueTypeId)
+      ? form.issueTypeId
       : inferType(effectiveProjectKey),
   )
 
@@ -178,11 +170,11 @@
 
   const sentCreateFieldIds = $derived.by(() => {
     const sent = new Set<string>(CREATE_DIALOG_ALWAYS_SENT)
-    if (description.trim()) sent.add('description')
-    if (assignee) sent.add('assignee')
-    if (priority) sent.add('priority')
-    if (labels.length) sent.add('labels')
-    if (duedate) sent.add('duedate')
+    if (form.description.trim()) sent.add('description')
+    if (form.assignee) sent.add('assignee')
+    if (form.priority) sent.add('priority')
+    if (form.labels.length) sent.add('labels')
+    if (form.duedate) sent.add('duedate')
     return sent
   })
 
@@ -205,14 +197,15 @@
 
   /** Raw editor values for required custom fields, keyed by field_id. The
    *  server resolves the kind and wraps the value — the client never shapes it. */
-  let customValues = $state<Record<string, string>>({})
-
-  // A different project/type can carry the same field id with different
-  // options; drafts never survive the switch.
-  $effect(() => {
-    void createFieldsKey(effectiveProjectKey, effectiveTypeId)
-    customValues = {}
-  })
+  const customValues = $derived(
+    form.custom[createFieldsKey(effectiveProjectKey, effectiveTypeId)] ?? {},
+  )
+  function setCustom(fieldId: string, value: string) {
+    form.custom[createFieldsKey(effectiveProjectKey, effectiveTypeId)] = {
+      ...customValues,
+      [fieldId]: value,
+    }
+  }
 
   function fieldRequired(id: string): boolean {
     return isCreateFieldRequired(currentCreateFields, id)
@@ -308,12 +301,12 @@
   }
 
   function pickUser(u: JiraUser) {
-    assignee = u
+    form.assignee = u
     userQuery = ''
     userMenuOpen = false
   }
   function clearUser() {
-    assignee = null
+    form.assignee = null
   }
 
   // ── Label autocomplete ── project frequency + recent on top.
@@ -326,11 +319,11 @@
     return freq
   })
   const labelSuggestions = $derived.by<string[]>(() => {
-    const q = labelInput.trim().toLowerCase()
+    const q = form.labelInput.trim().toLowerCase()
     const recent = recentOf('label')
     const all = new Set<string>([...recent, ...labelFreq.keys()])
     const arr = [...all].filter(
-      (l) => !labels.includes(l) && (!q || l.toLowerCase().includes(q)),
+      (l) => !form.labels.includes(l) && (!q || l.toLowerCase().includes(q)),
     )
     arr.sort((a, b) => {
       const ra = recent.indexOf(a)
@@ -345,31 +338,32 @@
 
   function addLabel(l: string) {
     const v = l.trim()
-    if (!v || labels.includes(v)) {
-      labelInput = ''
+    if (!v || form.labels.includes(v)) {
+      form.labelInput = ''
       return
     }
-    labels = [...labels, v]
-    labelInput = ''
+    form.labels = [...form.labels, v]
+    form.labelInput = ''
   }
   function removeLabel(l: string) {
-    labels = labels.filter((x) => x !== l)
+    form.labels = form.labels.filter((x) => x !== l)
   }
   function onLabelKeydown(e: KeyboardEvent) {
     if (e.key === 'Enter') {
       e.preventDefault()
-      addLabel(labelSuggestions[0] ?? labelInput)
-    } else if (e.key === 'Backspace' && !labelInput && labels.length) {
-      labels = labels.slice(0, -1)
+      addLabel(labelSuggestions[0] ?? form.labelInput)
+    } else if (e.key === 'Backspace' && !form.labelInput && form.labels.length) {
+      form.labels = form.labels.slice(0, -1)
     }
   }
 
   async function submit(e: Event) {
     e.preventDefault()
-    if (submitting || createBlocked) return
-    const s = summary.trim()
+    if (form.submitting || createBlocked) return
+    const { description, assignee, priority, labels, duedate } = form
+    const s = form.summary.trim()
     if (!effectiveProjectKey || !effectiveTypeId || !s) {
-      submitError = t('write.requiredFields')
+      form.submitError = t('write.requiredFields')
       return
     }
     const custom_fields: Record<string, string> = {}
@@ -377,8 +371,8 @@
       const v = (customValues[f.field_id] ?? '').trim()
       if (v) custom_fields[f.field_id] = v
     }
-    submitting = true
-    submitError = null
+    form.submitting = true
+    form.submitError = null
     const res = await write.createIssue({
       project_key: effectiveProjectKey,
       issue_type: effectiveTypeId,
@@ -390,16 +384,28 @@
       duedate: duedate || undefined,
       custom_fields: Object.keys(custom_fields).length ? custom_fields : undefined,
     })
-    submitting = false
+    form.submitting = false
     if (res.ok && res.key) {
+      clearNewIssueForm()
       write.closeNewIssue()
       selection.select(res.key, 'create')
     } else {
-      submitError = res.error ?? t('write.createFailed')
+      form.submitError = res.error ?? t('write.createFailed')
+      if (!write.newIssueOpen) write.toast(form.submitError, 'error')
     }
   }
 
   function close() {
+    // The suggestion follows the selected issue; a text already written stays
+    // with the project and type it was written under.
+    if (form.summary.trim() || form.description.trim()) {
+      form.projectKey = effectiveProjectKey
+      form.issueTypeId = effectiveTypeId
+    }
+    write.closeNewIssue()
+  }
+  function cancel() {
+    clearNewIssueForm()
     write.closeNewIssue()
   }
   // Dialog-tier claim on the Esc stack, acting-and-spending so the surface
@@ -427,16 +433,16 @@
   <div class="flex items-center justify-end gap-2">
     <button
       type="button"
-      onclick={close}
+      onclick={cancel}
       class="inline-flex h-control items-center rounded-md px-3 text-body text-text-secondary transition-colors hover:bg-bg-hover"
       >{t('common.cancel')}</button
     >
     <button
       type="submit"
-      disabled={submitting || createBlocked}
+      disabled={form.submitting || createBlocked}
       class="inline-flex h-control items-center rounded-md bg-accent px-3 text-body font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
     >
-      {submitting ? t('common.creating') : t('common.create')}
+      {form.submitting ? t('common.creating') : t('common.create')}
     </button>
   </div>
 {/snippet}
@@ -495,7 +501,7 @@
             <span class="relative flex">
               <select
                 value={effectiveProjectKey}
-                onchange={(e) => (projectKey = e.currentTarget.value)}
+                onchange={(e) => (form.projectKey = e.currentTarget.value)}
                 class={SELECT}
               >
                 {#each projects as p (p.key)}
@@ -513,7 +519,7 @@
             <span class="relative flex">
               <select
                 value={effectiveTypeId}
-                onchange={(e) => (issueTypeId = e.currentTarget.value)}
+                onchange={(e) => (form.issueTypeId = e.currentTarget.value)}
                 class={SELECT}
               >
                 {#each issueTypes as t (t.id)}
@@ -530,7 +536,7 @@
           <span class="text-micro text-text-secondary">{t('common.title')} <span class="text-status-reopen">*</span></span>
           <input
             bind:this={summaryEl}
-            bind:value={summary}
+            bind:value={form.summary}
             type="text"
             required
             maxlength="255"
@@ -546,7 +552,7 @@
               {' '}<span class="text-status-reopen">*</span>{/if}</span
           >
           <textarea
-            bind:value={description}
+            bind:value={form.description}
             rows="4"
             class="resize-y rounded-md border border-border-strong bg-bg-base px-2.5 py-1.5 text-body text-text-primary outline-none focus:border-accent"
             placeholder={t('write.descriptionPlain')}
@@ -560,9 +566,9 @@
               >{t('common.assignee')}{#if fieldRequired('assignee')}
                 {' '}<span class="text-status-reopen">*</span>{/if}</span
             >
-            {#if assignee}
+            {#if form.assignee}
               <div class="flex h-control items-center gap-2 rounded-md border border-border-strong bg-bg-base px-2 text-body">
-                <span class="min-w-0 flex-1 truncate text-text-primary">{assignee.display_name}</span>
+                <span class="min-w-0 flex-1 truncate text-text-primary">{form.assignee.display_name}</span>
                 <button type="button" onclick={clearUser} class="flex flex-none items-center text-text-muted hover:text-status-reopen"><Icon name="x" size={13} /></button>
               </div>
             {:else}
@@ -601,7 +607,7 @@
             >
             <span class="relative flex">
               <select
-                bind:value={priority}
+                bind:value={form.priority}
                 class={SELECT}
                 disabled={!!prioritiesError || prioritiesLoading}
                 data-testid="new-issue-priority"
@@ -625,7 +631,7 @@
               {' '}<span class="text-status-reopen">*</span>{/if}</span
           >
           <input
-            bind:value={duedate}
+            bind:value={form.duedate}
             type="date"
             data-testid="new-issue-duedate"
             class="h-control rounded-md border border-border-strong bg-bg-base px-2.5 text-body text-text-primary outline-none focus:border-accent"
@@ -649,8 +655,7 @@
               <span class="relative flex">
                 <select
                   value={customValues[f.field_id] ?? ''}
-                  onchange={(e) =>
-                    (customValues = { ...customValues, [f.field_id]: e.currentTarget.value })}
+                  onchange={(e) => setCustom(f.field_id, e.currentTarget.value)}
                   class={SELECT}
                   data-testid="create-custom-{f.field_id}"
                 >
@@ -664,8 +669,7 @@
             {:else}
               <input
                 value={customValues[f.field_id] ?? ''}
-                oninput={(e) =>
-                  (customValues = { ...customValues, [f.field_id]: e.currentTarget.value })}
+                oninput={(e) => setCustom(f.field_id, e.currentTarget.value)}
                 type={kind === 'date' ? 'date' : 'text'}
                 inputmode={kind === 'number' ? 'decimal' : undefined}
                 data-testid="create-custom-{f.field_id}"
@@ -682,19 +686,19 @@
               {' '}<span class="text-status-reopen">*</span>{/if}</span
           >
           <div class="flex min-h-control flex-wrap items-center gap-1 rounded-md border border-border-strong bg-bg-base px-2 py-1">
-            {#each labels as l (l)}
+            {#each form.labels as l (l)}
               <span class="inline-flex items-center gap-1 rounded bg-bg-elevated px-1.5 py-0.5 text-micro text-text-secondary">
                 {l}
                 <button type="button" onclick={() => removeLabel(l)} class="flex items-center text-text-muted hover:text-status-reopen"><Icon name="x" size={11} /></button>
               </span>
             {/each}
             <input
-              bind:value={labelInput}
+              bind:value={form.labelInput}
               onkeydown={onLabelKeydown}
               onfocus={() => (labelMenuOpen = true)}
               onblur={() => setTimeout(() => (labelMenuOpen = false), 120)}
               type="text"
-              placeholder={labels.length ? '' : t('write.addLabelOptional')}
+              placeholder={form.labels.length ? '' : t('write.addLabelOptional')}
               class="min-w-24 flex-1 bg-transparent text-body text-text-primary outline-none"
             />
           </div>
@@ -714,8 +718,8 @@
           {/if}
         </div>
 
-        {#if submitError}
-          <p class="whitespace-pre-wrap text-body text-status-reopen" data-testid="new-issue-error">{submitError}</p>
+        {#if form.submitError}
+          <p class="whitespace-pre-wrap text-body text-status-reopen" data-testid="new-issue-error">{form.submitError}</p>
         {/if}
         </div>
     {/if}

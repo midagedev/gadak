@@ -13,6 +13,7 @@
    */
   import { onMount, untrack } from 'svelte'
   import { startupViewTick } from '../../lib/startup-view'
+  import { visibleKeys } from '../../lib/visible-order'
   import { filters, type IssueGroup } from '../../stores/filters.svelte'
   import { selection } from '../../stores/selection.svelte'
   import { triage } from '../../stores/triage.svelte'
@@ -157,7 +158,7 @@
   // Follow the cursor: keep the row the keys moved onto inside the viewport.
   //  untrack the row map so a data delta cannot yank the scroll back on its own.
   $effect(() => {
-    const key = cursorKey
+    const key = triage.movedTo
     if (!key) return
     untrack(() => {
       const rowIdx = issueRowIndex.get(key)
@@ -201,6 +202,12 @@
     }
     lastHandledViewKey = vk
     triage.resetCursor()
+  })
+
+  // After the reset above: a new view has no cursor to keep.
+  $effect(() => {
+    const order = visibleKeys()
+    untrack(() => triage.keepCursor(order))
   })
 
   // ── GDK-1077: the option-column break ladder, regenerated for the enabled

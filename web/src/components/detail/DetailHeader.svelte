@@ -222,17 +222,25 @@
   <!-- Where the issue sits in its epic. Renders nothing when it has no ancestors. -->
   <IssueBreadcrumb {issue} />
 
+  <!-- The header outlives an issue switch, so everything here that holds an
+       edit, an open menu or a request is mounted per issue: its state and its
+       late answers end with the issue they were for (GDK-2216, GDK-2224). The
+       buttons above keep their focus, which is why the key is not wider. -->
   <!-- Title. Same type-subject line; click to rename. -->
-  <TitleEditor {issue} />
+  {#key issue.issue_key}
+    <TitleEditor {issue} />
+  {/key}
 
   <!-- Meta chip row -->
   <div class="flex flex-wrap items-center gap-2 text-micro">
     <!-- Status (click → transition dropdown) -->
-    <StatusTransition {issue} />
-    <!-- Type is a property, not a state: it lives in the list below (GDK-1337).
-         The row keeps what changes or alarms — status, priority, reopen — plus
-         the quiet derived chips. -->
-    <PriorityPicker {issue} />
+    {#key issue.issue_key}
+      <StatusTransition {issue} />
+      <!-- Type is a property, not a state: it lives in the list below (GDK-1337).
+           The row keeps what changes or alarms — status, priority, reopen — plus
+           the quiet derived chips. -->
+      <PriorityPicker {issue} />
+    {/key}
     {#if issue.severity}
       <span class="rounded-md bg-bg-elevated px-2 py-0.5 text-text-secondary">{t('detail.severityShort', { s: issue.severity })}</span>
     {/if}

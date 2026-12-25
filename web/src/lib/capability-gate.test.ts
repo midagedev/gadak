@@ -39,30 +39,20 @@ type AllowEntry = { hits: number; reason: string }
 
 // file (relative to web/src) → reviewed residual use.
 const ALLOWLIST: Record<string, AllowEntry> = {
-  'components/write/TitleEditor.svelte': {
-    hits: 1,
-    reason:
-      'title edit affordance still keyed on identity — same class DescriptionEditor/FieldEditor left; write/ is outside this round\'s file boundary',
-  },
-  'components/write/PriorityPicker.svelte': {
-    hits: 1,
-    reason:
-      'priority edit affordance still keyed on identity — same class; write/ is outside this round\'s file boundary',
-  },
   'components/write/StatusTransition.svelte': {
-    hits: 2,
+    hits: 1,
     reason:
-      'status edit affordance and its counter still keyed on identity — same class; write/ is outside this round\'s file boundary',
+      'the status counter reads whose issues are counted, not what the origin accepts',
   },
   'components/write/CommentComposer.svelte': {
-    hits: 2,
+    hits: 1,
     reason:
-      'issue-comment placeholder keeps an identity term beside the GDK-1148 originWritable() one, and the attach button disables on identity — write/ is outside this round\'s file boundary',
+      'issue-comment placeholder keeps an identity term beside the GDK-1148 originWritable() one',
   },
   'components/write/AssigneePicker.svelte': {
-    hits: 2,
+    hits: 1,
     reason:
-      'meMember resolves which member row is "me" (identity by definition — assignee search needs the email, not the origin), and the tooltip branches on the same identity to say whose reassignment it is',
+      'meMember resolves which member row is "me" (identity by definition — assignee search needs the email, not the origin)',
   },
   'components/palette/CommandPalette.svelte': {
     hits: 2,

@@ -24,6 +24,7 @@
   import type { PageLite } from '../../lib/types'
   import EmptyState from '../list/EmptyState.svelte'
   import DocsFilter from './DocsFilter.svelte'
+  import DocsLoadFailed from './DocsLoadFailed.svelte'
   import DocRow from './DocRow.svelte'
   import LoadingState from '../ui/LoadingState.svelte'
   import VirtualRows from '../ui/VirtualRows.svelte'
@@ -272,22 +273,7 @@
   </ColumnHeader>
 
   {#if pages.loadFailed}
-    <!-- Failure is not emptiness (GDK-1054): the request answered with an
-         error, so the error line replaces whatever the empty copy would say
-         about a mirror that may hold documents. Same shape as DetailPanel's
-         network branch. -->
-    <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-      <p class="text-body text-text-secondary" data-testid="docs-load-error">
-        {t('docs.loadFailed')}
-      </p>
-      <button
-        type="button"
-        onclick={() => void pages.reload()}
-        class="rounded-md border border-border-strong px-3 py-1.5 text-body font-medium text-text-secondary transition-colors hover:bg-bg-hover"
-      >
-        {t('common.retry')}
-      </button>
-    </div>
+    <DocsLoadFailed />
   {:else if !pages.loaded}
     {#if skeleton.visible}
       <div class="min-h-0 flex-1"><LoadingState label={t('common.loading')} /></div>

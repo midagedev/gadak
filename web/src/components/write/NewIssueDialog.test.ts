@@ -175,7 +175,7 @@ describe('NewIssueDialog create fields (GDK-254/GDK-533)', () => {
   })
 
   test('submit is disabled while a required field is unfilled or unfillable', () => {
-    expect(SRC).toMatch(/disabled=\{submitting \|\| createBlocked\}/)
+    expect(SRC).toMatch(/disabled=\{form\.submitting \|\| createBlocked\}/)
   })
 
   test('blocking requires the field list to have loaded — degradation stays', () => {

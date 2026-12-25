@@ -1,8 +1,10 @@
 /*
  * Issue Navigator — favorites store ([personal], contract §2)
  *
- * Favorites (mirror DB via GET/PUT/DELETE favorites/; localStorage fallback
- * for hosted demo which answers 501 demo_read_only on writes).
+ * Favorites (mirror DB via GET/PUT/DELETE favorites/). Only the hosted demo,
+ * which has no server to keep them, keeps them in localStorage; anywhere else a
+ * failed request is a failed request, never a change of where they live
+ * (GDK-2219).
  *
  * Favorites are an exception to credential gating: the loopback mirror is
  * single-user and never 401s them. Read-only features work with no credential.
@@ -12,8 +14,11 @@
 
 import { SvelteSet } from 'svelte/reactivity'
 import * as api from '../lib/api'
+import { isHostedDemo } from '../lib/config'
+import { t } from '../lib/i18n'
 import { stepTarget } from '../lib/reorder'
 import { STORAGE_KEYS } from '../lib/storage'
+import { untilAnswered } from '../lib/until-answered'
 
 function favoritesKey(): string {
   return STORAGE_KEYS.favorites
@@ -42,66 +47,45 @@ function saveArray(key: string, arr: string[]): void {
 }
 
 class FavoritesStore {
-  /* ── Favorites (server; localStorage only as hosted-demo / offline fallback) ── */
   keys = new SvelteSet<string>()
-  /**
-   * true while the favorites API is unreachable or read-only (hosted demo
-   * service worker returns 501 demo_read_only on writes). In that mode we
-   * persist to localStorage so the static demo keeps working.
-   */
-  #local = false
 
-  /**
-   * GET favorites/. On success, one-shot migrate any leftover localStorage
-   * keys into the mirror then drop the local key. On failure (hosted demo SW
-   * returns 404 for unknown GETs, or network down), load from localStorage so
-   * the static demo keeps working.
-   */
-  async load(): Promise<void> {
-    try {
-      const res = await api.getFavorites()
-      this.keys.clear()
-      // Server returns add-order only. Prefer user drag order when present, then
-      // append keys that exist only on the server (added in another window).
-      const wanted = new Set(res.keys)
-      for (const k of loadArray(favoritesOrderKey())) {
-        if (wanted.delete(k)) this.keys.add(k)
-      }
-      for (const k of res.keys) {
-        if (wanted.has(k)) this.keys.add(k)
-      }
-      this.#local = false
-      await this.#migrateLocalToServer()
-    } catch (e) {
-      // Hosted demo has no writable favorites API; fall back to localStorage.
-      console.warn('[me] 즐겨찾기 서버 로드 실패 — localStorage 폴백', e)
-      this.#local = true
-      this.keys.clear()
-      for (const key of loadArray(favoritesKey())) this.keys.add(key)
+  /** Read the set; asked again until the server answers. */
+  load = untilAnswered(() => this.#load(), 'favorites')
+
+  async #load(): Promise<void> {
+    if (isHostedDemo()) {
+      this.#show(loadArray(favoritesKey()))
+      return
     }
+    const res = await api.getFavorites()
+    // Server returns add-order only. Prefer user drag order when present, then
+    // append keys that exist only on the server (added in another window).
+    const wanted = new Set(res.keys)
+    const dragged = loadArray(favoritesOrderKey()).filter((k) => wanted.has(k))
+    this.#show([...dragged, ...res.keys])
+    await this.#migrateLocalToServer()
   }
 
-  /** One-shot: local gadak:favorites → server, then clear the local key. */
+  #show(keys: string[]): void {
+    this.keys.clear()
+    for (const k of keys) this.keys.add(k)
+  }
+
+  /** One-shot: local gadak:favorites → server. What the server has taken
+   *  leaves the local key; the rest waits for the next load. */
   async #migrateLocalToServer(): Promise<void> {
-    const local = loadArray(favoritesKey())
-    if (!local.length) return
-    for (const key of local) {
-      if (this.keys.has(key)) continue
-      try {
-        await api.addFavorite(key)
-        this.keys.add(key)
-      } catch (e) {
-        // Write rejected (e.g. 501 demo_read_only) — keep local path.
-        console.warn('[me] 즐겨찾기 이관 실패 — localStorage 유지', e)
-        this.#local = true
-        saveArray(favoritesKey(), [...new Set([...this.keys, ...local])])
-        return
-      }
-    }
+    const left = loadArray(favoritesKey())
+    if (!left.length) return
     try {
+      while (left.length) {
+        if (!this.keys.has(left[0])) await api.addFavorite(left[0])
+        this.keys.add(left[0])
+        left.shift()
+      }
       localStorage.removeItem(favoritesKey())
-    } catch {
-      /* private mode */
+    } catch (e) {
+      console.warn('[me] 즐겨찾기 이관 실패 — 나머지는 다음에', e)
+      saveArray(favoritesKey(), left)
     }
   }
 
@@ -109,18 +93,14 @@ class FavoritesStore {
     return this.keys.has(key)
   }
 
-  /**
-   * Optimistic toggle. Server write on success; on any write failure (501
-   * demo_read_only, network, …) do not roll back — persist to localStorage
-   * so the hosted demo keeps working. Only write localStorage when the
-   * server cannot own the set (avoids dual-source drift).
-   */
+  /** Optimistic toggle; a write the server did not take is undone and said. */
   async toggle(key: string): Promise<void> {
+    const before = [...this.keys]
     const wasFavorite = this.keys.has(key)
     if (wasFavorite) this.keys.delete(key)
     else this.keys.add(key)
 
-    if (this.#local) {
+    if (isHostedDemo()) {
       saveArray(favoritesKey(), [...this.keys])
       return
     }
@@ -129,10 +109,17 @@ class FavoritesStore {
       if (wasFavorite) await api.removeFavorite(key)
       else await api.addFavorite(key)
     } catch (e) {
-      // Hosted demo / offline: keep the optimistic state and store locally.
-      console.warn('[me] 즐겨찾기 서버 쓰기 실패 — localStorage 폴백', e)
-      this.#local = true
-      saveArray(favoritesKey(), [...this.keys])
+      console.warn('[me] 즐겨찾기 저장 실패(롤백)', e)
+      if (wasFavorite) {
+        // Back in its place, around whatever else changed meanwhile.
+        const now = new Set(this.keys).add(key)
+        this.#show([...before.filter((k) => now.has(k)), ...now])
+      } else {
+        this.keys.delete(key)
+      }
+      // write imports the store graph this module is part of.
+      const { write } = await import('./write.svelte')
+      write.toast(t('personal.favoriteFailed', { key }), 'error')
     }
   }
 
@@ -151,7 +138,7 @@ class FavoritesStore {
     // Always persist order locally — server favorites has no order column, and
     // session-only drag order reshuffles on every refresh (regression).
     saveArray(favoritesOrderKey(), ordered)
-    if (this.#local) saveArray(favoritesKey(), ordered)
+    if (isHostedDemo()) saveArray(favoritesKey(), ordered)
   }
 
   /**

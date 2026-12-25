@@ -6,18 +6,19 @@
    *      and record account_id in mentions (backend turns it into an ADF mention).
    *  - Attachments: button/paste/drop upload → preview chips → inline embed in body.
    *  - Reply: effect consumes write.replyRequest (insert author mention).
-   *  - Submit via write.submitComment() optimistic; clear on success, restore text on fail.
+   *  - Submit via write.submitComment() optimistic; the text itself, its mentions and
+   *      files belong to the issue's draft (stores/comment-draft), not to this component.
    */
   import { t } from '../../lib/i18n'
-  import { tick } from 'svelte'
+  import { onDestroy, onMount, tick } from 'svelte'
   import { ESC_TIER, isEscapeKey, onEscape } from '../../lib/dom-actions'
+  import { issueDraft } from '../../stores/comment-draft.svelte'
   import { write } from '../../stores/write.svelte'
   import { me } from '../../stores/me.svelte'
   import { createUserSearch } from '../../lib/user-search.svelte'
-  import type { CommentMention, CommentPostOptions, JiraUser, UploadedAttachment } from '../../lib/types'
-  import { config, isHostedDemo, originWritable } from '../../lib/config'
+  import type { CommentPostOptions, JiraUser } from '../../lib/types'
+  import { can, config, isHostedDemo, originWritable } from '../../lib/config'
   import { isJiraFamily } from '../../lib/workspace'
-  import { commentDraftKey } from '../../lib/storage'
   import { commentReady } from '../../lib/comment-ready'
   import { DETAIL_TESTID } from '../../lib/commands'
   import { asKeyTarget } from '../../lib/key-targets'
@@ -27,16 +28,17 @@
   import { previewMarkdown } from '../../lib/api'
   import type { AdfNode } from '../../lib/types'
 
-  /** onsubmitted fires after a comment commits — the quick-comment dialog closes on it. */
+  /** Mounted per issue ({#key} where the issue can change under it).
+   *  onsubmitted fires after a comment commits — the quick-comment dialog closes on it. */
   let { issueKey, onsubmitted }: { issueKey: string; onsubmitted?: () => void } = $props()
 
-  let text = $state('')
-  let mentions = $state<CommentMention[]>([])
-  let attachments = $state<UploadedAttachment[]>([])
-  let uploading = $state(0)
-  let busy = $state(false)
-  /** Skip persisting while swapping drafts between issues. */
-  let hydrating = $state(false)
+  const draft = $derived(issueDraft(issueKey))
+  const busy = $derived(draft.sending !== null)
+  $effect(() => draft.hold())
+  $effect(() => draft.save())
+  let mounted = true
+  onMount(autosize)
+  onDestroy(() => (mounted = false))
 
   /* ── Restriction (GDK-528) ──
    * Jira-family origins only: the built-in and Linear origins have no comment
@@ -45,14 +47,11 @@
    * control set is a public comment: submit then sends the exact pre-GDK-528
    * body (api.postComment omits unset keys). */
   const canRestrict = $derived(isJiraFamily(config().originType))
-  let visibilityKind = $state<'' | 'role' | 'group'>('')
-  let visibilityValue = $state('')
-  let internal = $state(false)
   /** A chosen kind with no name cannot be sent (the server refuses it) and
    *  must not be silently dropped either — dropping would post a comment the
    *  writer believes is restricted. Submit waits; the hint says why. */
   const restrictionIncomplete = $derived(
-    canRestrict && visibilityKind !== '' && !visibilityValue.trim(),
+    canRestrict && draft.visibilityKind !== '' && !draft.visibilityValue.trim(),
   )
 
   let ta: HTMLTextAreaElement | null = $state(null)
@@ -65,63 +64,6 @@
   let dragOver = $state(false)
   // GDK-462: one Esc already spent on this draft (blur, or unfocused consume).
   let escConsumed = $state(false)
-
-  function draftKey(key: string): string {
-    return commentDraftKey(key)
-  }
-
-  function loadDraft(key: string): string {
-    try {
-      return localStorage.getItem(draftKey(key)) ?? ''
-    } catch {
-      return ''
-    }
-  }
-
-  function saveDraft(key: string, body: string): void {
-    try {
-      if (body.trim()) localStorage.setItem(draftKey(key), body)
-      else localStorage.removeItem(draftKey(key))
-    } catch {
-      /* private mode / quota — draft is best-effort */
-    }
-  }
-
-  function clearDraft(key: string): void {
-    try {
-      localStorage.removeItem(draftKey(key))
-    } catch {
-      /* noop */
-    }
-  }
-
-  // Per-issue draft: load when the key changes; persist while typing. The
-  // restriction resets with the issue too — it is part of this thread's
-  // posture, sticky across submits on one issue (an internal triage run
-  // posts several internal comments) but never carried to the next one.
-  $effect(() => {
-    const key = issueKey
-    hydrating = true
-    text = loadDraft(key)
-    mentions = []
-    attachments = []
-    visibilityKind = ''
-    visibilityValue = ''
-    internal = false
-    escConsumed = false
-    closeMention()
-    queueMicrotask(() => {
-      hydrating = false
-      autosize()
-    })
-  })
-
-  $effect(() => {
-    const key = issueKey
-    const body = text
-    if (hydrating) return
-    saveDraft(key, body)
-  })
 
   /* ── Mention autocomplete ── */
   let mOpen = $state(false)
@@ -157,8 +99,8 @@
   /** Active '@token' relative to the caret; null if none. */
   function detectMention(): { start: number; query: string } | null {
     if (!ta) return null
-    const cur = ta.selectionStart ?? text.length
-    const before = text.slice(0, cur)
+    const cur = ta.selectionStart ?? draft.text.length
+    const before = draft.text.slice(0, cur)
     const at = before.lastIndexOf('@')
     if (at === -1) return null
     // '@' must be at start or after whitespace (avoid email a@b false positives).
@@ -185,11 +127,11 @@
       closeMention()
       return
     }
-    const cur = ta.selectionStart ?? text.length
+    const cur = ta.selectionStart ?? draft.text.length
     const insert = `@${u.display_name} `
-    text = text.slice(0, mStart) + insert + text.slice(cur)
-    if (!mentions.some((m) => m.account_id === u.account_id)) {
-      mentions = [...mentions, { account_id: u.account_id, display_name: u.display_name }]
+    draft.text = draft.text.slice(0, mStart) + insert + draft.text.slice(cur)
+    if (!draft.mentions.some((m) => m.account_id === u.account_id)) {
+      draft.mentions = [...draft.mentions, { account_id: u.account_id, display_name: u.display_name }]
     }
     const caret = mStart + insert.length
     closeMention()
@@ -205,18 +147,7 @@
 
   async function handleFiles(list: FileList | File[] | null | undefined) {
     const files = Array.from(list ?? [])
-    if (!files.length) return
-    await Promise.all(
-      files.map(async (f) => {
-        uploading++
-        try {
-          const res = await write.uploadAttachment(issueKey, f)
-          if (res) attachments = [...attachments, ...res]
-        } finally {
-          uploading--
-        }
-      }),
-    )
+    await Promise.all(files.map((f) => draft.attach(write.uploadAttachment(issueKey, f))))
   }
 
   function onPaste(e: ClipboardEvent) {
@@ -237,7 +168,7 @@
   }
 
   function removeAttachment(id: string) {
-    attachments = attachments.filter((a) => a.id !== id)
+    draft.attachments = draft.attachments.filter((a) => a.id !== id)
   }
 
   /* ── Preview (GDK-1385): the draft rendered the way a save stores it ── */
@@ -251,7 +182,7 @@
     }
     previewing = true
     try {
-      previewNode = (await previewMarkdown(text)).adf
+      previewNode = (await previewMarkdown(draft.text)).adf
     } catch {
       previewNode = null
     }
@@ -260,39 +191,32 @@
   /* ── Submit ── */
 
   async function submit() {
-    const body = text.trim()
+    const body = draft.text.trim()
     if (!canSubmit || busy) return
     if (restrictionIncomplete) return
-    busy = true
-    const prev = { text, mentions, attachments }
     // Only mentions still present in the body (user may have deleted them). Backend matches strings.
-    const used = mentions.filter((m) => body.includes(`@${m.display_name}`))
+    const used = draft.mentions.filter((m) => body.includes(`@${m.display_name}`))
+    const files = draft.attachments
     // The restriction rides only when it says something: unset controls stay
     // off the wire (byte-identical public body).
     let opts: CommentPostOptions | undefined
     if (canRestrict) {
-      const value = visibilityValue.trim()
-      if (visibilityKind !== '' && value) opts = { visibility: { type: visibilityKind, value } }
-      if (internal) opts = { ...opts, internal: true }
+      const value = draft.visibilityValue.trim()
+      if (draft.visibilityKind !== '' && value) {
+        opts = { visibility: { type: draft.visibilityKind, value } }
+      }
+      if (draft.internal) opts = { ...opts, internal: true }
     }
-    text = ''
-    mentions = []
-    attachments = []
     closeMention()
     queueMicrotask(autosize)
-    const ok = await write.submitComment(issueKey, body, used, prev.attachments, opts)
-    busy = false
-    if (!ok) {
-      text = prev.text
-      mentions = prev.mentions
-      attachments = prev.attachments
-      queueMicrotask(autosize)
-    } else {
-      clearDraft(issueKey)
-      previewing = false
-      previewNode = null
-      onsubmitted?.()
-    }
+    const ok = await draft.send(() => write.submitComment(issueKey, body, used, files, opts))
+    // The draft has settled itself; a box that left the screen has no say.
+    if (!mounted) return
+    queueMicrotask(autosize)
+    if (!ok) return
+    previewing = false
+    previewNode = null
+    onsubmitted?.()
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -341,9 +265,9 @@
     lastReplyNonce = req.nonce
     const insert = `@${req.user.display_name} `
     // Prefix the body with the mention (or leave if already there).
-    text = text.startsWith(insert) ? text : insert + text
-    if (!mentions.some((m) => m.account_id === req.user.account_id)) {
-      mentions = [...mentions, { ...req.user }]
+    draft.text = draft.text.startsWith(insert) ? draft.text : insert + draft.text
+    if (!draft.mentions.some((m) => m.account_id === req.user.account_id)) {
+      draft.mentions = [...draft.mentions, { ...req.user }]
     }
     void tick().then(() => {
       if (ta) {
@@ -360,7 +284,7 @@
    * a greyed-out button does not stop ⌘/Ctrl+Enter. Text is required: the
    * server refuses a blank body before it reads attachment_ids, so arming on
    * attachments alone offered a control whose only outcome was a toast. */
-  const canSubmit = $derived(commentReady(text, attachments.length, uploading))
+  const canSubmit = $derived(commentReady(draft.text, draft.attachments.length, draft.uploading))
 
   // A capture claim (draft tier, the lowest) so an unfocused non-empty draft
   // spends Esc before the shell keymap (registered on bubble at App mount)
@@ -369,7 +293,7 @@
   function onDraftEsc(e: KeyboardEvent) {
     if (!isEscapeKey(e) || e.defaultPrevented) return
     if (ta && document.activeElement === ta) return
-    if (!text.trim() || escConsumed) return
+    if (!draft.text.trim() || escConsumed) return
     e.preventDefault()
     escConsumed = true
   }
@@ -400,7 +324,7 @@
     {/if}
     <textarea
       bind:this={ta}
-      bind:value={text}
+      bind:value={draft.text}
       oninput={onInput}
       onfocus={() => (escConsumed = false)}
       onkeydown={onKeydown}
@@ -452,9 +376,9 @@
   </div>
 
   <!-- Attachment preview chips -->
-  {#if attachments.length || uploading > 0}
+  {#if draft.attachments.length || draft.uploading > 0}
     <div class="flex flex-wrap items-center gap-1.5">
-      {#each attachments as a (a.id)}
+      {#each draft.attachments as a (a.id)}
         <span
           class="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-bg-elevated py-0.5 pl-1 pr-1.5 text-micro text-text-secondary"
         >
@@ -472,8 +396,8 @@
           >
         </span>
       {/each}
-      {#if uploading > 0}
-        <span class="text-micro text-text-muted">{t('write.uploading', { n: uploading })}</span>
+      {#if draft.uploading > 0}
+        <span class="text-micro text-text-muted">{t('write.uploading', { n: draft.uploading })}</span>
       {/if}
     </div>
   {/if}
@@ -488,8 +412,8 @@
       <label class="inline-flex items-center gap-1.5 text-micro text-text-secondary">
         {t('write.commentVisibilityLabel')}
         <select
-          value={visibilityKind}
-          onchange={(e) => (visibilityKind = e.currentTarget.value as '' | 'role' | 'group')}
+          value={draft.visibilityKind}
+          onchange={(e) => (draft.visibilityKind = e.currentTarget.value as '' | 'role' | 'group')}
           data-testid="comment-visibility-kind"
           class="h-control rounded-md border border-border-strong bg-bg-base px-2 text-body text-text-primary outline-none focus:border-accent"
         >
@@ -498,10 +422,10 @@
           <option value="group">{t('write.commentVisibilityGroup')}</option>
         </select>
       </label>
-      {#if visibilityKind !== ''}
+      {#if draft.visibilityKind !== ''}
         <input
-          value={visibilityValue}
-          oninput={(e) => (visibilityValue = e.currentTarget.value)}
+          value={draft.visibilityValue}
+          oninput={(e) => (draft.visibilityValue = e.currentTarget.value)}
           placeholder={t('write.commentVisibilityPlaceholder')}
           data-testid="comment-visibility-value"
           class="h-control w-40 rounded-md border bg-bg-base px-2.5 text-body text-text-primary outline-none transition-colors focus:border-accent {restrictionIncomplete
@@ -515,8 +439,8 @@
       >
         <input
           type="checkbox"
-          checked={internal}
-          onchange={(e) => (internal = e.currentTarget.checked)}
+          checked={draft.internal}
+          onchange={(e) => (draft.internal = e.currentTarget.checked)}
           data-testid="comment-internal"
           class="flex-none accent-[var(--color-accent,#3b82f6)]"
         />
@@ -549,7 +473,7 @@
       <button
         type="button"
         onclick={() => fileInput?.click()}
-        disabled={!me.identified || busy}
+        disabled={!can('issueWrite') || busy}
         class="mr-auto inline-flex h-control items-center gap-1.5 rounded-md border border-border-strong px-2 text-body text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-40"
         title={t('write.attachFile')}
       >

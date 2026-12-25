@@ -82,9 +82,9 @@ export const settings = {
     ja: 'このワークスペースが何を同期するか、その頻度、オンにする機能を選びます。保存するとこのウィンドウを再読み込みします。',
   },
   'settings.loadFailed': {
-    en: 'Could not load settings. Close and reopen.',
-    ko: '설정을 불러오지 못했습니다. 닫은 뒤 다시 여세요.',
-    ja: '設定を読み込めませんでした。閉じて開き直してください。',
+    en: 'Could not load settings',
+    ko: '설정을 불러오지 못했습니다',
+    ja: '設定を読み込めませんでした',
   },
   'settings.saveFailed': {
     en: 'Could not save settings. Try Save again.',

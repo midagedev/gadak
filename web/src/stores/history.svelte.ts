@@ -40,7 +40,11 @@ class HistoryStore {
   /** Local text narrowing — not a recorded search. */
   filterText = $state('')
 
+  /** The request whose answer is wanted; an earlier filter's is not (GDK-2221). */
+  #latest = 0
+
   async reload(): Promise<void> {
+    const mine = ++this.#latest
     this.loading = true
     this.loadFailed = false
     try {
@@ -48,19 +52,22 @@ class HistoryStore {
         kind: this.kind || undefined,
         limit: PAGE_LIMIT,
       })
+      if (mine !== this.#latest) return
       this.items = page.items ?? []
       this.nextCursor = page.next_cursor ?? ''
       this.loaded = true
     } catch (e) {
+      if (mine !== this.#latest) return
       console.debug('[history] load failed', e)
       this.loadFailed = true
     } finally {
-      this.loading = false
+      if (mine === this.#latest) this.loading = false
     }
   }
 
   async loadMore(): Promise<void> {
     if (!this.nextCursor || this.loading) return
+    const mine = ++this.#latest
     this.loading = true
     try {
       const page = await api.getHistory({
@@ -68,12 +75,13 @@ class HistoryStore {
         limit: PAGE_LIMIT,
         cursor: this.nextCursor,
       })
+      if (mine !== this.#latest) return
       this.items = [...this.items, ...(page.items ?? [])]
       this.nextCursor = page.next_cursor ?? ''
     } catch (e) {
       console.debug('[history] load more failed', e)
     } finally {
-      this.loading = false
+      if (mine === this.#latest) this.loading = false
     }
   }
 

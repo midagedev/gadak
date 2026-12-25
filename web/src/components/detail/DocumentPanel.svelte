@@ -13,8 +13,6 @@
    */
   import { t, relativeTime, absTime } from '../../lib/i18n'
   import { pages } from '../../stores/pages.svelte'
-  import { write } from '../../stores/write.svelte'
-  import { can, isHostedDemo } from '../../lib/config'
   import { openOriginUrl } from '../../lib/desktop-links'
   import { createResource } from '../../lib/resource.svelte'
   import { createSkeletonGrace } from '../../lib/skeleton-grace.svelte'
@@ -25,7 +23,7 @@
   import Section from './Section.svelte'
   import Icon from '../ui/Icon.svelte'
   import EmptyState from '../list/EmptyState.svelte'
-  import CommentSubmitFooter from '../write/CommentSubmitFooter.svelte'
+  import PageCommentComposer from '../write/PageCommentComposer.svelte'
 
   const key = $derived(pages.selectedKey)
   // The overlay way back (GDK-729): panels open and close symmetrically, so
@@ -83,26 +81,6 @@
 
   // Both directions of the text-derived issue references, counted once — the
   // section renders them as one list (see RelatedIssues).
-  // Page comment composer (GDK-381) — POST + error UX live on the write
-  // store so a failure cannot skip formatWriteRejection (GDK-637).
-  let draft = $state('')
-  let posting = $state(false)
-  async function postPageComment(): Promise<void> {
-    const text = draft.trim()
-    if (!key || !text || posting) return
-    posting = true
-    try {
-      const res = await write.submitPageComment(key, text)
-      if (!res.ok) return
-      draft = ''
-      if (res.page) {
-        pages.adoptDetail(res.page)
-      }
-    } finally {
-      posting = false
-    }
-  }
-
   const relatedIssueCount = $derived.by(() => {
     const keys = new Set<string>()
     for (const k of detailForKey?.ref_issue_keys ?? []) keys.add(k)
@@ -311,40 +289,7 @@
               </ol>
             {/if}
 
-            <form
-              class="mt-3 flex flex-col gap-2"
-              onsubmit={(e) => {
-                e.preventDefault()
-                void postPageComment()
-              }}
-            >
-              <!-- GDK-1148/GDK-1152: page comments are issue comments'
-                   sibling — the composer asks the origin's wikiWrite axis,
-                   which is exactly the write path postPageComment takes
-                   (origin.Wiki). Identity was the old, wrong proxy: it is
-                   empty on the built-in/paired workspaces that post fine. -->
-              <textarea
-                bind:value={draft}
-                rows="2"
-                placeholder={can('wikiWrite') || isHostedDemo()
-                  ? t('doc.commentPlaceholder')
-                  : t('doc.commentNeedCredentials')}
-                data-testid="doc-comment-composer"
-                class="w-full resize-y rounded-md border border-border-subtle bg-bg-elevated px-2.5 py-1.5 text-body text-text-primary placeholder:text-text-muted focus:border-border-strong focus:outline-none"
-                onkeydown={(e) => {
-                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault()
-                    void postPageComment()
-                  }
-                }}
-              ></textarea>
-              <CommentSubmitFooter
-                busy={posting}
-                disabled={posting || !draft.trim()}
-                buttonType="submit"
-                submitTestId="doc-comment-submit"
-              />
-            </form>
+            <PageCommentComposer pageKey={key} />
           </Section>
         </div>
       {/if}

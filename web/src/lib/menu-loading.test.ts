@@ -260,7 +260,7 @@ describe('detail picker timeout fallback (moved from e2e menu-loading case 2)', 
   test('the per-key load runs under the shared cap and only the timeout degrades', () => {
     // Blocks: the picker waiting past the cap, or treating every failure as
     // "use the cache" — a credential refusal must still throw.
-    expect(picker).toMatch(/withMenuTimeout\(write\.loadPrioritiesFor\(issue\.issue_key\)\)/)
+    expect(picker).toMatch(/withMenuTimeout\(write\.loadPrioritiesFor\(key\)\)/)
     expect(picker).toMatch(/if \(!\(e instanceof MenuOriginTimeout\)\) throw e/)
   })
 
@@ -274,7 +274,7 @@ describe('detail picker timeout fallback (moved from e2e menu-loading case 2)', 
     // Blocks: the note naming a cache the user is not looking at. The note
     // renders only while the rows are the site catalog standing in for the
     // per-key answer the origin never gave.
-    expect(picker).toMatch(/load === 'cached' && !write\.hasPrioritiesFor\(issue\.issue_key\)/)
+    expect(picker).toMatch(/load === 'cached' && !write\.hasPrioritiesFor\(key\)/)
     expect(picker).toMatch(/data-testid="menu-cached-note"[\s\S]{0,120}\{t\('app\.offlineBanner'\)\}/)
     expect(en['app.offlineBanner'], 'the note is real copy, not an empty key').toBeTruthy()
   })

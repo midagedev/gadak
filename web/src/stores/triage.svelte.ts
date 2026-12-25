@@ -29,6 +29,11 @@ export type TriageMenu = 'status' | 'assignee' | 'labels' | 'priority'
 class TriageStore {
   /** Row under the keyboard cursor. */
   cursorKey = $state<string | null>(null)
+  /** The row the keys last moved onto — what the list scrolls to. keepCursor
+   *  leaves it alone, so data arriving never moves the scroll. */
+  movedTo = $state<string | null>(null)
+  /** The order keepCursor saw last. */
+  #order: string[] = []
   /** IssueList is on screen. */
   listActive = $state(false)
   /**
@@ -46,6 +51,25 @@ class TriageStore {
 
   setCursor(key: string | null): void {
     this.cursorKey = key
+    this.movedTo = key
+  }
+
+  /**
+   * The list changed under the cursor. If the cursor row left it (closed, or
+   * moved out by a sync), the row that stood after it takes the cursor, or the
+   * one before it at the end of the list (GDK-2225).
+   */
+  keepCursor(order: string[]): void {
+    const was = this.#order
+    this.#order = order
+    if (!this.cursorKey) return
+    const at = was.indexOf(this.cursorKey)
+    const here = new Set(order)
+    if (at === -1 || here.has(this.cursorKey)) return
+    this.cursorKey =
+      was.slice(at + 1).find((k) => here.has(k)) ??
+      was.slice(0, at).reverse().find((k) => here.has(k)) ??
+      null
   }
 
   /**
@@ -59,7 +83,7 @@ class TriageStore {
     const at = this.cursorKey ? order.indexOf(this.cursorKey) : -1
     let idx = at === -1 ? (delta > 0 ? 0 : order.length - 1) : at + delta
     idx = Math.max(0, Math.min(order.length - 1, idx))
-    this.cursorKey = order[idx]
+    this.setCursor(order[idx])
     return this.cursorKey
   }
 
@@ -92,7 +116,7 @@ class TriageStore {
 
   /** View change (filter/sort/group): the old cursor row may be gone. */
   resetCursor(): void {
-    this.cursorKey = null
+    this.setCursor(null)
   }
 
   /** Call once the startup view decision has been applied (or kept). */

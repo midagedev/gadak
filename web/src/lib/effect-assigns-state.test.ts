@@ -129,18 +129,9 @@ const ALLOWED: Exception[] = [
   },
   ...shared(
     'components/write/CommentComposer.svelte',
-    'per-issue draft hydration: the body, its mentions and its attachments are read from localStorage when the issue key changes, so these are IO results and the guards around them',
-    'hydrating',
-    'text',
-    'mentions',
-    'attachments',
-    'escConsumed',
-  ),
-  ...shared(
-    'components/write/CommentComposer.svelte',
-    'the reply request prefixes a mention into text a person is editing — an edit to their draft, which no derivation may own',
-    'text',
-    'mentions',
+    'the reply request prefixes a mention into text a person is editing — an edit to their draft, which no derivation may own — and sizes the box in the .then',
+    'draft',
+    'autosize',
   ),
   ...shared(
     'lib/resource.svelte.ts',
@@ -225,36 +216,9 @@ const ALLOWED: Exception[] = [
     why: 'rAF/resize measurement: capPx is the measured height clamp written on each layout pass — a clock-shaped output, not a derivation',
   },
   {
-    file: 'components/write/CommentComposer.svelte',
-    name: 'autosize',
-    why: 'textarea autosize on the microtask after draft hydration — ta.style.height is a DOM measurement applied; the $state is only the element handle',
-  },
-  {
-    file: 'components/write/CommentComposer.svelte',
-    name: 'closeMention',
-    why: 'per-key draft hydration resets the mention popup beside text/mentions — the same IO-reset reason as the entries above',
-  },
-  ...shared(
-    'components/write/CommentComposer.svelte',
-    'per-key draft hydration resets the restriction beside the draft it belongs to: the visibility choice and the internal flag are this thread’s posture, sticky across submits on one issue and never carried to the next (GDK-528, comment at the effect)',
-    'visibilityKind',
-    'visibilityValue',
-    'internal',
-  ),
-  {
-    file: 'components/write/CommentComposer.svelte',
-    name: 'autosize',
-    why: 'the reply request prefixes a mention into the draft and autosizes in the .then — an edit to the person’s text, which no derivation may own',
-  },
-  {
     file: 'components/write/NewIssueDialog.svelte',
     name: 'beginCreateFieldsLoad',
     why: 'create-meta fetch per (project,type): the site comment already owns the split — “I/O stays an $effect; writes live in beginCreateFieldsLoad”',
-  },
-  {
-    file: 'components/write/NewIssueDialog.svelte',
-    name: 'customValues',
-    why: 'a different project/type can carry the same field id with different options, so the custom-field drafts reset on the switch (GDK-533, comment at the effect) — the reset-a-new-key-demands shape',
   },
   {
     file: 'components/write/StatusTransition.svelte',
@@ -767,16 +731,17 @@ describe('GDK-692 no $effect writes $state/$derived in scanned files', () => {
     expect(dead, `stale exemptions — the effect is gone, delete the entry:\n${dead.join('\n')}`).toEqual([])
   })
 
-  /* Capacity equals the number of entries. CommentComposer has two effects
-   * writing `text` for two different reasons and both are listed, so two
-   * findings must clear and a third must not (GDK-1464). */
-  test('two entries for one file+name suppress two findings and no more', () => {
-    const dup = ALLOWED.filter((a) => a.file.endsWith('CommentComposer.svelte') && a.name === 'text')
-    expect(dup).toHaveLength(2)
+  /* Capacity equals the number of entries: a name listed twice clears two
+   * findings and not a third (GDK-1464). Skipped while nothing is listed
+   * twice — CommentComposer's `text` was, until its draft left the component. */
+  const twice = ALLOWED.find(
+    (a, i) => ALLOWED.findIndex((b) => b.file === a.file && b.name === a.name) !== i,
+  )
+  test.skipIf(!twice)('two entries for one file+name suppress two findings and no more', () => {
     const three: Finding[] = [10, 20, 30].map((line) => ({
-      file: `web/src/${dup[0]!.file}`,
+      file: `web/src/${twice!.file}`,
       line,
-      name: 'text',
+      name: twice!.name,
     }))
     expect(withoutAllowed(three)).toHaveLength(1)
   })

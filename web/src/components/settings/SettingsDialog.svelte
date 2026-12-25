@@ -61,6 +61,7 @@
   import { ESC_TIER, isEscapeKey, onEscape } from '../../lib/dom-actions'
   import Icon from '../ui/Icon.svelte'
   import DialogShell from '../ui/DialogShell.svelte'
+  import EmptyState from '../list/EmptyState.svelte'
   import LoadingState from '../ui/LoadingState.svelte'
   import { createSkeletonGrace } from '../../lib/skeleton-grace.svelte'
 
@@ -195,14 +196,22 @@
     return toSettings(draft, projectsPickerReady, actorEditable)
   }
 
-  onMount(async () => {
+  /** The document this form edits has arrived. A save replaces it whole, so
+   *  without it there is no form and nothing to save (GDK-2213). */
+  let loaded = $state(false)
+
+  async function loadSettings() {
+    loading = true
+    error = null
     try {
       load(await api.getSettings())
+      loaded = true
     } catch (e) {
-      error = e instanceof Error ? e.message : t('settings.loadFailed')
+      console.warn('[settings] load failed', e) // the panel says it to the reader
     }
     loading = false
-  })
+  }
+  onMount(loadSettings)
 
   /*
    * Jira-unreachable holds these until the site TCP gives up, which left the
@@ -311,7 +320,7 @@
   }
 
   $effect(() => {
-    if (tab === 'sources' && !loading) loadSources()
+    if (tab === 'sources' && loaded) loadSources()
   })
 
   function refreshJson() {
@@ -330,7 +339,7 @@
   }
 
   async function save() {
-    if (saving || jsonError) return
+    if (!loaded || saving || jsonError) return
     saving = true
     error = null
     try {
@@ -350,7 +359,7 @@
    *  throw away unsaved edits sitting in other tabs. The draft's kind is
    *  corrected in place so a later footer Save sends the same verb. */
   async function saveIdentity() {
-    if (identitySaving) return
+    if (!loaded || identitySaving) return
     identitySaving = true
     error = null
     try {
@@ -472,6 +481,15 @@
         <div class="h-full" data-skeleton={loadingGrace.attr}>
           {#if loadingGrace.visible}<LoadingState />{/if}
         </div>
+      {:else if !loaded}
+        <div class="h-full" data-testid="settings-load-error">
+          <EmptyState
+            icon=""
+            title={t('settings.loadFailed')}
+            actionLabel={t('common.retry')}
+            onAction={loadSettings}
+          />
+        </div>
       {:else}
         <!-- The runtime mirror (read-only instance facts) is the Sync tab's
              own footer now, not a block above every tab: repeated on all seven
@@ -592,7 +610,7 @@
     <button
       type="button"
       onclick={save}
-      disabled={loading || saving || !!jsonError}
+      disabled={!loaded || saving || !!jsonError}
       class="inline-flex h-control items-center rounded-md bg-accent px-3 text-body font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
     >
       {saving ? t('common.saving') : t('common.save')}

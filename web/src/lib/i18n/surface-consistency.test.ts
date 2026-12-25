@@ -80,7 +80,7 @@ describe('GDK-621 keycap notation: the cheat sheet is the owner', () => {
     const ownerBase = owners[0].slice(owners[0].lastIndexOf('/') + 1)
     const composers = [
       join(WEB_SRC, 'components/write/CommentComposer.svelte'),
-      join(WEB_SRC, 'components/detail/DocumentPanel.svelte'),
+      join(WEB_SRC, 'components/write/PageCommentComposer.svelte'),
     ]
     for (const c of composers) {
       if (c === owners[0]) continue

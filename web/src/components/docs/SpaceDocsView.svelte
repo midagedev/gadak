@@ -18,6 +18,7 @@
   import { pageMatches } from '../../lib/doc-search'
   import EmptyState from '../list/EmptyState.svelte'
   import DocsFilter from './DocsFilter.svelte'
+  import DocsLoadFailed from './DocsLoadFailed.svelte'
   import DocRow from './DocRow.svelte'
   import VirtualRows from '../ui/VirtualRows.svelte'
   import { onRowMetricsInvalidated, rowMetrics } from '../../lib/row-metrics'
@@ -297,7 +298,9 @@
     {/snippet}
   </ColumnHeader>
 
-  {#if docs.length === 0}
+  {#if pages.loadFailed}
+    <DocsLoadFailed />
+  {:else if docs.length === 0}
     <div
       class="min-h-0 flex-1 overflow-y-auto"
       data-docs-empty-state={filtering ? undefined : docsEmpty.state}

@@ -1023,4 +1023,17 @@ test.describe('docs load failure (GDK-1054)', () => {
       `console errors:\n${errors.join('\n')}`,
     ).toEqual([])
   })
+
+  test('a space whose list failed says so and offers Retry (GDK-2228)', async ({ page }) => {
+    await page.route('**/api/v1/issues/pages/', (route) => route.fulfill({ status: 503, json: {} }))
+    await gotoApp(page)
+    await page.goto('/#/?space=ENG')
+    const view = page.getByTestId('space-docs-view')
+    await expect(view.getByTestId('docs-load-error')).toBeVisible()
+    await expect(view.getByText(en['docs.recentEmpty'])).toHaveCount(0)
+
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await view.getByRole('button', { name: en['common.retry'] }).click()
+    await expect(view.getByTestId('doc-row').first()).toBeVisible()
+  })
 })

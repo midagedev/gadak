@@ -1,6 +1,7 @@
 import { type Page, type Route } from '@playwright/test'
 import { expect, test } from './helpers'
 import { attachConsoleErrors, gotoApp, searchInput } from './helpers'
+import { en } from '../web/src/lib/i18n/en'
 
 /**
  * GDK-322: field editors are gated by editmeta, not feature('qa').
@@ -172,6 +173,103 @@ test.describe('edit-fields', () => {
     await expect(page.getByTestId('toast').and(page.getByRole('status'))).toHaveCount(0)
 
     expect(errors, `console errors:\n${errors.join('\n')}`).toEqual([])
+  })
+
+  // GDK-2215: Chromium calls the date changed as soon as month, day and one
+  // digit of the year make a date, so the due date used to be 0002-12-30.
+  // Typed key by key on purpose: fill() sets the whole value at once.
+  test('a due date typed on the keyboard is saved whole, and Escape saves nothing', async ({
+    page,
+  }) => {
+    const issue = await bootWithEditors(page, (it) => {
+      it.duedate = '2026-10-05'
+    })
+    const panel = await openIssue(page)
+    const row = panel.getByTestId('field-row-duedate')
+    const puts: (string | null)[] = []
+    await page.route(`**/api/v1/issues/${KEY}/duedate/`, async (route) => {
+      const { duedate } = route.request().postDataJSON() as { duedate: string | null }
+      puts.push(duedate)
+      await fulfillJSON(route, { issue: { ...issue, duedate } })
+    })
+    const input = page.getByTestId('field-editor-date')
+
+    await row.getByTestId('field-editor-trigger').click()
+    await expect(input).toBeFocused()
+    await page.keyboard.type('12302', { delay: 20 })
+    await page.keyboard.press('Escape')
+    await expect(input).toHaveCount(0)
+    await expect(row).toContainText('2026-10-05')
+    expect(puts).toEqual([])
+
+    await row.getByTestId('field-editor-trigger').click()
+    await expect(input).toBeFocused()
+    await page.keyboard.type('12302027', { delay: 20 })
+    await page.keyboard.press('Enter')
+    await expect(row).toContainText('2027-12-30')
+    expect(puts).toEqual(['2027-12-30'])
+
+    // Leaving saves too, as it does for text; half a year is not a date.
+    await row.getByTestId('field-editor-trigger').click()
+    await expect(input).toBeFocused()
+    await page.keyboard.type('11152028', { delay: 20 })
+    await panel.getByTestId('comment-composer').click()
+    await expect(row).toContainText('2028-11-15')
+    await row.getByTestId('field-editor-trigger').click()
+    await expect(input).toBeFocused()
+    await page.keyboard.type('010220', { delay: 20 })
+    await panel.getByTestId('comment-composer').click()
+    await expect(input).toHaveCount(0)
+    await expect(page.getByTestId('toast')).toContainText(en['fieldEditor.notSaved'])
+    await expect(row).toContainText('2028-11-15')
+    expect(puts).toEqual(['2027-12-30', '2028-11-15'])
+
+    // The same in a field that had no date: '' is what it reads either way.
+    await row.getByTestId('field-editor-trigger').click()
+    await page.getByTestId('field-editor-date-clear').click()
+    await expect(input).toHaveCount(0)
+    await expect(page.getByTestId('toast')).toHaveCount(0)
+    await row.getByTestId('field-editor-trigger').click()
+    await expect(input).toBeFocused()
+    await page.keyboard.type('1230', { delay: 20 })
+    await panel.getByTestId('comment-composer').click()
+    await expect(page.getByTestId('toast')).toContainText(en['fieldEditor.notSaved'])
+    expect(puts).toEqual(['2027-12-30', '2028-11-15', null])
+  })
+
+  test('Escape leaves a text field as it was; leaving the issue saves it there', async ({ page }) => {
+    const NOTE = { alias: 'note', label: 'Note', role: 'facet', kind: 'text' }
+    FIELD_SPECS.push(NOTE)
+    const issue = await bootWithEditors(page, (it) => {
+      it.note = 'as it was'
+    })
+    FIELD_SPECS.pop()
+    await page.route('**/editmeta/', (route) =>
+      fulfillJSON(route, { fields: { note: { kind: 'text', editable: true, options: [] } } }),
+    )
+    const patches: string[] = []
+    await page.route('**/fields/', async (route) => {
+      const { value } = route.request().postDataJSON() as { value: string }
+      patches.push(`${/issues\/([A-Z]+-\d+)/.exec(route.request().url())![1]}: ${value}`)
+      await fulfillJSON(route, { issue: { ...issue, note: value } })
+    })
+    await page.goto(`/#/?issue=NMB-112`)
+    await expect(page.getByTestId('comment-composer')).toBeVisible()
+    await page.evaluate((k) => (location.hash = `#/?issue=${k}`), KEY)
+    const row = page.getByTestId('field-row-note')
+    const input = page.getByTestId('field-editor-text')
+
+    await row.getByTestId('field-editor-trigger').click()
+    await input.fill('not meant')
+    await input.press('Escape')
+    await expect(input).toHaveCount(0)
+    await expect(row).toContainText('as it was')
+    expect(patches).toEqual([])
+
+    await row.getByTestId('field-editor-trigger').click()
+    await input.fill('meant for this issue')
+    await page.goBack()
+    await expect.poll(() => patches).toEqual([`${KEY}: meant for this issue`])
   })
 
   // GitHub #117: Jira lets two accounts share a display name, so a field can

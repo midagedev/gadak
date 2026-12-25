@@ -98,6 +98,11 @@ export function commentDraftKey(issueKey: string): string {
   return composeCommentDraftKey(workspaceName(), config().jiraBaseUrl, issueKey)
 }
 
+/** What goes with a drafted text: mentions, files, restriction (JSON). */
+export function commentDraftExtrasKey(issueKey: string): string {
+  return commentDraftKey(issueKey).replace('gadak:comment-draft:', 'gadak:comment-draft-extras:')
+}
+
 /** Migration only — runtime reads/writes all use gadak:. */
 const LEGACY = {
   favorites: 'issue-nav:favorites',

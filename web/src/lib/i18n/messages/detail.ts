@@ -972,6 +972,11 @@ export const detail = {
     ko: '검색',
     ja: '検索',
   },
+  'fieldEditor.notSaved': {
+    en: 'That is not a complete value, so it was not saved.',
+    ko: '값이 완성되지 않아 저장하지 않았습니다.',
+    ja: '値が完成していないため、保存しませんでした。',
+  },
   'fieldEditor.parentSelf': {
     en: 'An issue cannot be its own parent.',
     ko: '이슈는 자기 자신을 상위 항목으로 둘 수 없습니다.',

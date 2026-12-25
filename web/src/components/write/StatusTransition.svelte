@@ -9,10 +9,12 @@
    *  - On pick: required fields → inline form; else write.transition() optimistic.
    *    Local fail (stale map) → remote refresh.
    */
+  import { onDestroy, untrack } from 'svelte'
   import { t } from '../../lib/i18n'
   import type { IssueLite, Transition, TransitionsResponse } from '../../lib/types'
   import * as api from '../../lib/api'
   import { ApiError } from '../../lib/api'
+  import { can, isHostedDemo } from '../../lib/config'
   import { write } from '../../stores/write.svelte'
   import { me } from '../../stores/me.svelte'
   import { issues } from '../../stores/issues.svelte'
@@ -26,7 +28,12 @@
   import { asKeyTarget } from '../../lib/key-targets'
   import LoadingState from '../ui/LoadingState.svelte'
 
+  /** Mounted per issue ({#key} in DetailHeader): `key` holds for its lifetime. */
   let { issue }: { issue: IssueLite } = $props()
+  const key = untrack(() => issue.issue_key)
+  /** A menu whose issue is gone asks nothing more and opens no dialog. */
+  let mounted = true
+  onDestroy(() => (mounted = false))
 
   let open = $state(false)
   let loading = $state(false)
@@ -35,10 +42,10 @@
   // with the failure sentence + Retry instead of a bare "Loading…" for its
   // whole upstream timeout (measured 15 s). Transitions have no cached
   // stand-in: the local map was already empty when this GET started.
-  const loadGrace = createSkeletonGrace(() => loading, () => issue.issue_key)
+  const loadGrace = createSkeletonGrace(() => loading)
   const answers = new LateAnswer<TransitionsResponse>()
   /** Transitions are valid for one issue in one status. */
-  const askFor = () => `${issue.issue_key}\n${issue.status}`
+  const askFor = () => `${key}\n${issue.status}`
   let remote = $state<Transition[] | null>(null) // fallback GET result
   let source = $state<'local' | 'remote'>('local')
   let loadError = $state<string | null>(null)
@@ -132,19 +139,21 @@
 
   async function loadRemote() {
     // Remote GET needs auth → gate first.
-    if (!(await write.ensureWritableFor(issue.issue_key))) {
+    if (!(await write.ensureWritableFor(key))) {
       closeMenu()
       return
     }
+    if (!mounted) return
     open = true
     loading = true
     source = 'remote'
     loadError = null
     try {
-      const res = await answers.ask(askFor(), () => api.getTransitions(issue.issue_key))
+      const res = await answers.ask(askFor(), () => api.getTransitions(key))
       remote = res.transitions
       focusFirst()
     } catch (e) {
+      if (!mounted) return
       if (
         e instanceof ApiError &&
         (e.code === 'credential_required' || e.code === 'credential_rejected')
@@ -197,8 +206,9 @@
   async function send(t: Transition, fields?: Record<string, unknown>) {
     busyId = t.id
     const wasLocal = source === 'local'
-    const ok = await write.transition(issue.issue_key, t, fields)
+    const ok = await write.transition(key, t, fields)
     busyId = null
+    if (!mounted) return
     if (ok) {
       closeMenu()
       remote = null // status changed — refetch next time
@@ -223,7 +233,7 @@
     await send(collecting, buildFields(collecting))
   }
 
-  const canEdit = $derived(me.identified)
+  const canEdit = $derived(can('issueWrite') || isHostedDemo())
 
   /* ── Coaching, M3 (G6) ──
      A transition into in-progress carries the reader's other in-progress
@@ -238,7 +248,7 @@
     if (!me.identified) return 0
     let n = 0
     for (const it of issues.pool.values()) {
-      if (it.issue_key === issue.issue_key) continue
+      if (it.issue_key === key) continue
       if (effectiveCategory(it) === 'inprogress' && assignedTo(it, meRef)) n++
     }
     return n
@@ -255,7 +265,7 @@
   let lastMenuNonce = 0
   $effect(() => {
     const req = write.transitionMenuRequest
-    if (!req || req.key !== issue.issue_key || req.n === lastMenuNonce) return
+    if (!req || req.key !== key || req.n === lastMenuNonce) return
     lastMenuNonce = req.n
     write.transitionMenuRequest = null
     if (!open) void toggle()

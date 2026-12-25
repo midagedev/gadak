@@ -203,6 +203,39 @@ test.describe('keyboard triage', () => {
     await expect(page.getByTestId('bulk-status-menu')).toBeVisible()
   })
 
+  // GDK-2225: closing the row under the cursor used to lose the cursor, and
+  // the next j started again at row 0.
+  test('closing the cursor row leaves the cursor at its place in the list', async ({ page }) => {
+    await gotoApp(page)
+    for (let i = 0; i < 3; i++) await pressUntilCursor(page, 'j')
+    const closing = await cursorKey(page)
+    const next = await pressUntilCursor(page, 'j')
+    const afterNext = await pressUntilCursor(page, 'j')
+    await page.keyboard.press('k')
+    await page.keyboard.press('k')
+    expect(await cursorKey(page)).toEqual(closing)
+
+    await page.route('**/transitions/', async (route) => {
+      if (route.request().method() === 'GET') {
+        const done = { id: '31', name: 'Done', to_status: 'Done', to_category: 'done' }
+        return route.fulfill({ json: { transitions: [done] } })
+      }
+      const doc = await (await page.request.get('/api/v1/issues/bootstrap/')).json()
+      const issue = doc.issues.find((r: { issue_key: string }) => r.issue_key === closing)
+      return route.fulfill({ json: { issue: { ...issue, status: 'Done', status_category: 'done' } } })
+    })
+    await page.keyboard.press('Enter')
+    await page.getByTestId('issue-detail-panel').getByTestId('status-transition').click()
+    await page.getByRole('option', { name: 'Done' }).click()
+    await expect(
+      page.getByTestId('issue-list-scroller').locator(`[data-issue-key="${closing}"]`),
+    ).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    expect(await cursorKey(page)).toEqual(next)
+    expect(await pressUntilCursor(page, 'j')).toEqual(afterNext)
+  })
+
   // GDK-826: the cheat-sheet content test that lived here (the six triage
   // labels re-asserted through an open sheet) moved down — commands.test.ts
   // owns "ShortcutsDialog renders helpSections()" and pins the list-section

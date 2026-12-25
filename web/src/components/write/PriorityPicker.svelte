@@ -4,12 +4,13 @@
    * shows the same chevron as status. The list is the site catalog (id +
    * localized name), most urgent first, plus "none" to clear.
    */
+  import { onDestroy, untrack } from 'svelte'
   import { t } from '../../lib/i18n'
   import { EMPTY_VALUE } from '../../lib/chrome'
   import MeterBar from '../ui/MeterBar.svelte'
   import type { IssueLite, PriorityOption } from '../../lib/types'
+  import { can, isHostedDemo } from '../../lib/config'
   import { write } from '../../stores/write.svelte'
-  import { me } from '../../stores/me.svelte'
   import { filters } from '../../stores/filters.svelte'
   import { priorityMeta } from '../../lib/format'
   import { effectiveCategory } from '../../lib/view-config'
@@ -20,7 +21,11 @@
   import { asKeyTarget } from '../../lib/key-targets'
   import LoadingState from '../ui/LoadingState.svelte'
 
+  /** Mounted per issue ({#key} in DetailHeader): `key` holds for its lifetime. */
   let { issue }: { issue: IssueLite } = $props()
+  const key = untrack(() => issue.issue_key)
+  let mounted = true
+  onDestroy(() => (mounted = false))
 
   let open = $state(false)
   let busy = $state(false)
@@ -38,15 +43,15 @@
      success still lands in the store; `options` flips to it and the note
      drops on its own. */
   let load = $state<'idle' | 'loading' | 'cached' | 'error'>('idle')
-  const loadGrace = createSkeletonGrace(() => load === 'loading', () => issue.issue_key)
+  const loadGrace = createSkeletonGrace(() => load === 'loading')
 
   const meta = $derived(priorityMeta(issue.priority_rank, issue.priority))
-  const canEdit = $derived(me.identified)
+  const canEdit = $derived(can('issueWrite') || isHostedDemo())
   // Cached fallback = site rows while the per-key answer is missing.
   const options = $derived(
-    load === 'cached' && !write.hasPrioritiesFor(issue.issue_key)
+    load === 'cached' && !write.hasPrioritiesFor(key)
       ? write.priorities
-      : write.prioritiesFor(issue.issue_key),
+      : write.prioritiesFor(key),
   )
 
   /* ── Coaching, M4 (G4) ──
@@ -108,7 +113,7 @@
   async function loadOptions(): Promise<void> {
     load = 'loading'
     try {
-      const ok = await withMenuTimeout(write.loadPrioritiesFor(issue.issue_key))
+      const ok = await withMenuTimeout(write.loadPrioritiesFor(key))
       if (!ok) {
         // Gate refusal or a refused GET — the store already dialoged/toasted
         // it; the old behavior on this path was to close, and still is.
@@ -127,9 +132,9 @@
       close()
       return
     }
-    if (!(await write.ensureWritableFor(issue.issue_key))) return
+    if (!(await write.ensureWritableFor(key)) || !mounted) return
     open = true
-    if (!write.hasPrioritiesFor(issue.issue_key)) await loadOptions()
+    if (!write.hasPrioritiesFor(key)) await loadOptions()
     queueMicrotask(() => listEl?.querySelector('button')?.focus())
   }
 
@@ -143,7 +148,7 @@
       return
     }
     busy = true
-    const ok = await write.setPriority(issue.issue_key, p)
+    const ok = await write.setPriority(key, p)
     busy = false
     if (ok) close()
   }
@@ -267,7 +272,7 @@
         {#if options.length === 0}
           <div class="px-3 py-2 text-micro text-text-muted">{t('write.noPriorities')}</div>
         {/if}
-        {#if load === 'cached' && !write.hasPrioritiesFor(issue.issue_key)}
+        {#if load === 'cached' && !write.hasPrioritiesFor(key)}
           <!-- The rows above are the site catalog standing in for the
                per-key answer the origin never gave (GDK-1566). -->
           <div
