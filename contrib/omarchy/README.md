@@ -60,7 +60,7 @@ warning goes to stderr; the widget parses stdout only.
 | success | `12·3` | `12 open · 3 stuck >7d` |
 
 Left click opens `http://127.0.0.1:7777`. That is the default `--addr` of
-`gadak serve` (`cmd/gadak/serve.go:41`). Right click re-runs the query.
+`gadak serve` (`cmd/gadak/serve.go#parseServeOpts`). Right click re-runs the query.
 
 `gadak://` is not the click target. `gadak views open` prints a
 `gadak://view/…` deeplink (`cmd/gadak/views.go` `deepLinkURL`) that needs

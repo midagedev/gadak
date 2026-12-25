@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -82,7 +84,7 @@ func TestCitedExists(t *testing.T) {
 		{"internal/retro/retro.go", true},
 		{"internal/retro/parse.go", false}, // dead file — the GDK-1569 class
 		{"internal/pairing.Offer", true},   // pkg.Symbol: dir exists
-		{"internal/pairing.Gone", true},    // symbol existence is out of scope: the package is there
+		{"internal/pairing.Gone", true},    // pkg.Symbol is checked to the package; path#Symbol is the form that checks further
 		{"web/src/lib/view-config", true},  // extensionless: +.ts exists
 		{"web/src/lib/absent", false},      // no +.ts/.js/.svelte
 		{"internal/jql/jql.go", false},     // .go means file: never symbol-stripped
@@ -128,69 +130,67 @@ func citedExists(root, cite string) bool {
 	return false
 }
 
-// crossRepo holds citations of another repository's internal/ tree. These
-// are real pointers — issuetap's and wails' own files — that this tree's
-// existence check cannot see. New entries need the same one-line reason;
+// crossRepo holds paths this tree rightly does not have: another repository's
+// internal/ tree, or a path named to say that it is gone. New entries need the same one-line reason;
 // anything else must exist here or the gate is red.
 var crossRepo = map[string]string{
+	"internal/selfupdate":                         "a package that is gone; FACT_LEDGER.md names it to say so",
+	"internal/validators/registries/mcpb.go":      "modelcontextprotocol/registry's file (tools/mcpb/build.sh)",
 	"internal/fixtures.Doc":                       "issuetap's package (internal/migrate cites issuetap's YAML contract)",
 	"internal/jql/jql.go":                         "issuetap's file (internal/sync watermark test cites issuetap's jql.go; gadak's internal/jql has no jql.go)",
 	"internal/webview2":                           "wails/v3's package (desktop/main.go: unexported wails errors)",
 	"internal/assetserver/assetserver_webview.go": "wails/v3's file (desktop/main.go: the synthetic TEST-NET peer)",
 }
 
-// TestCitedRepoPathsExist is the gate: every code-comment citation of a
-// cmd/, internal/ or web/src/ path names a path that exists in this tree.
-// Go comments are read through go/parser, so strings never match; web,
-// e2e and mobile sources are read line-by-line, a comment being a line
-// whose trimmed form starts with //, * or /*.
-//
-// FAIL-first note, stated rather than shown: this gate's red state is the
-// renamed-or-deleted-file class, which the tree currently has none of —
-// the four dead citations of GDK-1569 pointed at files that still exist
-// and were fixed as part of that issue. TestCitedExists's false rows are
-// the demonstration that the checker flags the class it claims to.
-func TestCitedRepoPathsExist(t *testing.T) {
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller: no file")
-	}
-	root := filepath.Dir(filepath.Dir(filepath.Dir(thisFile))) // internal/archcite → repo root
+// citingLine is one line that may hold citations: a code comment's, or a
+// living document's.
+type citingLine struct {
+	rel  string // the citing file, slash-separated from the root
+	line int
+	text string
+	doc  bool
+}
 
-	skip := map[string]bool{
-		".git": true, ".claude": true, ".tmp": true, "vendor": true,
-		"node_modules": true, "dist": true, "build": true, "testdata": true,
-		"scratch": true, "coverage": true, "playwright-report": true, "test-results": true,
+func (l citingLine) at() string { return fmt.Sprintf("%s:%d", l.rel, l.line) }
+
+var skipDirs = map[string]bool{
+	".git": true, ".claude": true, ".tmp": true, "vendor": true,
+	"node_modules": true, "dist": true, "build": true, "testdata": true,
+	"scratch": true, "coverage": true, "playwright-report": true, "test-results": true,
+}
+
+func repoRoot() string {
+	_, thisFile, _, _ := runtime.Caller(0)
+	return filepath.Dir(filepath.Dir(filepath.Dir(thisFile))) // internal/archcite → repo root
+}
+
+// readCitingLines reads the whole tree. Go comments come through go/parser,
+// so strings never match; the other languages are read line by line, a
+// comment being a line whose trimmed form starts with the language's marker.
+// Living documents are read whole.
+func readCitingLines(root string) ([]citingLine, error) {
+	slashes, hash := []string{"//", "*", "/*"}, []string{"#"}
+	markers := map[string][]string{
+		".ts": slashes, ".js": slashes, ".mjs": slashes, ".svelte": slashes, ".rs": slashes,
+		".sh": hash, ".py": hash, ".yml": hash,
 	}
-	var missing []string
-	visit := func(path string, line int, text string) {
-		for _, c := range citations(text, line) {
-			if citedExists(root, c.Path) {
-				continue
-			}
-			if _, ok := crossRepo[c.Path]; ok {
-				continue
-			}
-			rel, err := filepath.Rel(root, path)
-			if err != nil {
-				rel = path
-			}
-			missing = append(missing, fmt.Sprintf("%s:%d: cites %s — %s", filepath.ToSlash(rel), c.Line, c.Path, c.Text))
-		}
-	}
+	var out []citingLine
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if skip[d.Name()] {
+			if skipDirs[d.Name()] {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		name := d.Name()
-		switch {
-		case strings.HasSuffix(name, ".go"):
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if filepath.Ext(rel) == ".go" {
 			fset := token.NewFileSet()
 			f, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
 			if err != nil {
@@ -198,28 +198,104 @@ func TestCitedRepoPathsExist(t *testing.T) {
 			}
 			for _, group := range f.Comments {
 				for _, cm := range group.List {
-					visit(path, fset.Position(cm.Pos()).Line, cm.Text)
+					first := fset.Position(cm.Pos()).Line
+					for i, l := range strings.Split(cm.Text, "\n") {
+						out = append(out, citingLine{rel: rel, line: first + i, text: l})
+					}
 				}
 			}
-		case strings.HasSuffix(name, ".ts") || strings.HasSuffix(name, ".js") || strings.HasSuffix(name, ".svelte"):
-			data, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			for i, l := range strings.Split(string(data), "\n") {
-				trimmed := strings.TrimSpace(l)
-				if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "*") || strings.HasPrefix(trimmed, "/*") {
-					visit(path, i+1, l)
-				}
+			return nil
+		}
+		doc, marks := livingDoc(rel), markers[filepath.Ext(rel)]
+		if !doc && marks == nil {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, l := range strings.Split(string(data), "\n") {
+			trimmed := strings.TrimSpace(l)
+			if doc || slices.ContainsFunc(marks, func(m string) bool { return strings.HasPrefix(trimmed, m) }) {
+				out = append(out, citingLine{rel: rel, line: i + 1, text: l, doc: doc})
 			}
 		}
 		return nil
 	})
+	return out, err
+}
+
+// treeLines is readCitingLines of this repository, once for the gates below.
+var treeLines = sync.OnceValues(func() ([]citingLine, error) {
+	return readCitingLines(repoRoot())
+})
+
+func citingLines(t *testing.T) []citingLine {
+	t.Helper()
+	lines, err := treeLines()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return lines
+}
+
+// TestCitedRepoPathsExist is the gate on paths: every citation of a cmd/,
+// internal/ or web/src/ path, in a comment or a living document, names a path
+// that exists in this tree.
+//
+// FAIL-first note, stated rather than shown: this gate's red state is the
+// renamed-or-deleted-file class, which the tree currently has none of —
+// the four dead citations of GDK-1569 pointed at files that still exist
+// and were fixed as part of that issue. TestCitedExists's false rows are
+// the demonstration that the checker flags the class it claims to.
+func TestCitedRepoPathsExist(t *testing.T) {
+	root := repoRoot()
+	var missing []string
+	for _, l := range citingLines(t) {
+		for _, c := range citations(l.text, l.line) {
+			if _, other := crossRepo[c.Path]; !other && !citedExists(root, c.Path) {
+				missing = append(missing, fmt.Sprintf("%s: cites %s — %s", l.at(), c.Path, c.Text))
+			}
+		}
+	}
 	if len(missing) > 0 {
-		t.Fatalf("dead repo-path citations in code comments (fix the comment, or add a crossRepo entry with a reason):\n%s",
+		t.Fatalf("dead repo-path citations (fix the sentence, or add a crossRepo entry with a reason):\n%s",
 			strings.Join(missing, "\n"))
+	}
+}
+
+// TestCitedSymbolsExist is the gate on symbols: path#Symbol names something
+// the file declares, and path#"text" something it contains (GDK-2239).
+func TestCitedSymbolsExist(t *testing.T) {
+	ck := newChecker(repoRoot())
+	var bad []string
+	for _, l := range citingLines(t) {
+		for _, c := range symbolCitations(l.text) {
+			if why := ck.check(l.rel, c); why != "" {
+				bad = append(bad, fmt.Sprintf("%s: %s — %s", l.at(), c.Path, why))
+			}
+		}
+	}
+	if len(bad) > 0 {
+		t.Fatalf("citations of a symbol that is not there (read the sentence against the code of today, then cite what makes it true):\n%s",
+			strings.Join(bad, "\n"))
+	}
+}
+
+// TestLivingDocsCiteNoLines: a line number is wrong after the next commit to
+// the file and nothing can tell, which is how over 100 of them came to point
+// at something else (GDK-2239).
+func TestLivingDocsCiteNoLines(t *testing.T) {
+	var bad []string
+	for _, l := range citingLines(t) {
+		if l.doc {
+			for _, m := range lineCiteRe.FindAllString(l.text, -1) {
+				bad = append(bad, l.at()+": "+m)
+			}
+		}
+	}
+	if len(bad) > 0 {
+		t.Fatalf("living documents cite path#Symbol, or path#\"text\" where a file has no symbols, never path:line:\n%s",
+			strings.Join(bad, "\n"))
 	}
 }

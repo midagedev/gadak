@@ -30,7 +30,7 @@ var desktopPlatforms = []desktopPlatform{
 	{GOOS: "darwin", PackScript: "build-app.sh", EventOnURLArg: true, ArgvOnURLArg: false},
 	{GOOS: "windows", PackScript: "build-windows.ps1", EventOnURLArg: true, ArgvOnURLArg: false},
 	// linux EventOnURLArg was false under v3.0.0-beta.9 (GTK4 did not emit).
-	// wailsapp/wails#6000 landed in beta.10; this module pins v3.0.0-beta.22.
+	// wailsapp/wails#6000 landed in beta.10.
 	{GOOS: "linux", PackScript: "build-linux.sh", EventOnURLArg: true, ArgvOnURLArg: false},
 }
 
@@ -57,10 +57,8 @@ func TestDesktopPlatformsMatchColdStartOwner(t *testing.T) {
 	}
 }
 
-// pinnedWailsVersion is the require line in this module's go.mod. A bump
-// that forgets to re-check the comments that name the pin fails
-// TestPinnedWailsVersionIsNamed, which is the point: those comments are
-// beliefs about upstream, and they rot the way GDK-296 already closed.
+// pinnedWailsVersion is the require line in this module's go.mod, the one
+// place that states the version.
 func pinnedWailsVersion(t *testing.T) string {
 	t.Helper()
 	body, err := os.ReadFile("go.mod")
@@ -80,23 +78,6 @@ func pinnedWailsVersion(t *testing.T) string {
 	}
 	t.Fatal("go.mod has no github.com/wailsapp/wails/v3 require")
 	return ""
-}
-
-func TestPinnedWailsVersionIsNamed(t *testing.T) {
-	ver := pinnedWailsVersion(t)
-	// Every tracked file in desktop/ that states a belief about upstream
-	// behaviour. A bump that left build-windows.ps1 naming an older pin
-	// (beta.6 after the beta.9 bump) is the rot GDK-296 closed, so it is
-	// in the list. Current pin is v3.0.0-beta.22 (#6000 inboard since beta.10).
-	for _, path := range []string{"main.go", "README.md", "build-windows.ps1"} {
-		body, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(body), ver) {
-			t.Errorf("%s does not name the pinned wails version %q — re-read the pin's launch-event and lock behaviour before landing a bump", path, ver)
-		}
-	}
 }
 
 // replacedWailsVersion is the version go.mod redirects the wails module to,

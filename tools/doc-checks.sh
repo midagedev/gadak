@@ -2321,10 +2321,11 @@ ok "MCP tool description enums name values the Go source emits"
 # Server column landed 2026-09-09 with GDK-1634), every data row carries
 # exactly four cells of ✅/◐/— each with a footnote marker, every used
 # marker has exactly one definition, and both READMEs link here instead of
-# carrying a second table. Whether a
-# cell still tells the truth is review's job — the doc's own "How this
-# file is maintained" section names the files whose commits must update
-# it; generating cells from refusal code instead of review is GDK-1301.
+# carrying a second table. That a symbol a footnote cites (`path#Symbol`)
+# still exists is internal/archcite's check; whether a cell still tells the
+# truth is review's job — the doc's own "How this file is maintained"
+# section names the files whose commits must update it; generating cells
+# from refusal code instead of review is GDK-1301.
 # Per-cell refusal mapping is deliberately absent.
 #
 # FAIL-first 2026-09-02, recorded against this branch's tree:
@@ -3377,151 +3378,8 @@ sys.exit(1 if bad else 0)
 PY59
 ok "the release footer makes no update-check claim"
 
-# ── 60. docs/ path:line citations name a file that exists and a line in it ──
-# Attribution: the 2026-09-15 citation-audit round. Three times now a
-# hand-kept `path:line` anchor has drifted while every gate stayed green:
-# 19 of SUPPORT_MATRIX.md's 22 footnotes, the same
-# family again on 2026-09-15, and ten anchors in FACT_LEDGER.md pointing at
-# `}` or an unrelated comment after the code moved (found by re-opening every
-# citation; scratch/audit-citations.py is that audit, kept for re-runs).
-# Line-level citations are the only "checkable" promise the ledger makes that
-# no script checked.
-#
-# Contract (minimum, from the audit round):
-#   ① a cited file that does not resolve → FAIL
-#   ② a line number past the cited file's end → FAIL
-#   ③ a cited line that is empty or nothing but a closing brace → warn
-#     (exactly the shape both FACT_LEDGER drifts had: `config.go:382` `}`)
-#   ④ a cited line that is nothing but a comment → warn
-#     (2026-09-15, F11 round: two anchors the 2026-09-15 rewrite left behind
-#     pointed mid-comment in internal/sync/confluence.go — comments move with
-#     refactors yet read like sentences, and a comment by definition carries
-#     no claim, so it is never the code that makes a footnote true. Catches
-#     `//`-only lines in go/ts/js/mjs/svelte/rs and `#`-only lines in py/sh;
-#     still blind to an unrelated *code* line — that stays review's job.)
-# Resolution: repo root, then the doc's own directory, then — for a bare
-# filename — the unique census file with that basename; `issuetap/...` cites
-# resolve against the sibling checkout (../issuetap) when present and are
-# counted as out-of-repo otherwise, so CI (no sibling) is green by policy,
-# not by luck.
-# Exempt: docs/decisions/ (immutable by repo rule — addenda only),
-# docs/research/ and docs/audits/ (point-in-time records whose citations are
-# as-of-date snapshots, not living promises). Their citation counts print in
-# the summary so the exemption stays visible.
-# FAIL-first that day against the pre-baseline tree: nine
-# `cmd/gadak/agent.go:NNNN` footnotes in SUPPORT_MATRIX.md — agent.go was
-# split (GDK-1771) and the file no longer exists. Those nine were pinned in
-# KNOWN_STALE with that attribution until the F10 round rewrote the
-# footnotes (2026-09-15); the baseline is empty again.
-# An entry in KNOWN_STALE that no longer matches anything FAILS — an
-# exemption list that only grows is how a guard rots into decoration.
-python3 - "$FILE_CENSUS" <<'PY60' || fail "a docs/ path:line citation does not resolve"
-import re, sys
-from pathlib import Path
-
-CITE = re.compile(
-    r"(?<![\w/])([A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)*\."
-    r"(?:go|ts|js|mjs|py|sh|svelte|rs|md|json|css|html|sql|txt))"
-    r"[:：](\d+)(?:[–-](\d+))?")
-POINT_IN_TIME = ("docs/decisions/", "docs/research/", "docs/audits/")
-ISSUETAP = Path("..") / "issuetap"
-
-# Bare-name resolution: exactly one census file with that basename wins;
-# more than one is ambiguity (warned, not failed — the citation is still
-# findable by a human, the check just cannot pick for it).
-basenames = {}
-with open(sys.argv[1], encoding="utf-8") as fh:
-    for row in fh:
-        name = row.rstrip("\n").rsplit("/", 1)[-1]
-        if name:
-            basenames.setdefault(name, []).append(row.rstrip("\n"))
-
-KNOWN_STALE = {}
-
-fails, warns, stale_hit = [], [], set()
-skipped_hist = skipped_issuetap = 0
-
-def resolve(doc, rel):
-    """Path for rel from doc's citation, or None. issuetap/ needs the sibling."""
-    if rel.startswith("issuetap/"):
-        if not ISSUETAP.is_dir():
-            return "SKIP_OOR"
-        p = ISSUETAP / rel[len("issuetap/"):]
-        return p if p.is_file() else None
-    p = Path(rel)
-    if p.is_file():
-        return p
-    p = Path(doc).parent / rel
-    if p.is_file():
-        return p
-    if "/" not in rel:
-        cands = basenames.get(rel, [])
-        if len(cands) == 1:
-            return Path(cands[0])
-        if len(cands) > 1:
-            return "AMBIG"
-    return None
-
-for doc in sorted(Path("docs").rglob("*.md")):
-    dstr = doc.as_posix()
-    historical = dstr.startswith(POINT_IN_TIME)
-    for ln, line in enumerate(doc.read_text(errors="replace").splitlines(), 1):
-        for m in CITE.finditer(line):
-            if "://" in line[max(0, m.start() - 15):m.start() + 1]:
-                continue  # URL context, not a citation
-            if historical:
-                skipped_hist += 1
-                continue
-            rel, lo, hi = m.group(1), int(m.group(2)), m.group(3)
-            hi = int(hi) if hi else lo
-            where = resolve(dstr, rel)
-            if where == "SKIP_OOR":
-                skipped_issuetap += 1
-                continue
-            if where == "AMBIG":
-                warns.append(f"{dstr}:{ln} {m.group(0)} — basename matches "
-                             f"{len(basenames[rel])} files, not resolved")
-                continue
-            if where is None:
-                if m.group(0) in KNOWN_STALE.get(dstr, ()):
-                    stale_hit.add((dstr, m.group(0)))
-                    continue
-                fails.append(f"{dstr}:{ln} {m.group(0)} — no such file")
-                continue
-            n = len(where.read_text(errors="replace").splitlines())
-            if hi > n or lo > n:
-                if m.group(0) in KNOWN_STALE.get(dstr, ()):
-                    stale_hit.add((dstr, m.group(0)))
-                    continue
-                fails.append(f"{dstr}:{ln} {m.group(0)} — {where} has {n} lines")
-                continue
-            first = where.read_text(errors="replace").splitlines()[lo - 1].strip()
-            # ④ (2026-09-15): a comment-only line never carries the claim.
-            cmt = (first.startswith("//") and where.suffix in
-                   (".go", ".ts", ".js", ".mjs", ".svelte", ".rs")) or \
-                  (first.startswith("#") and where.suffix in (".py", ".sh"))
-            if not first or first.strip("}()") == "":
-                warns.append(f"{dstr}:{ln} {m.group(0)} — cited line is "
-                             f"{first!r} (anchor drift smell)")
-            elif cmt:
-                warns.append(f"{dstr}:{ln} {m.group(0)} — cited line is a "
-                             f"comment, not code: {first[:60]!r}")
-
-for doc, cites in KNOWN_STALE.items():
-    for cite in cites - {c for d, c in stale_hit}:
-        fails.append(f"KNOWN_STALE entry {doc} :: {cite} matches nothing — "
-                     "the citation was fixed, shrink the baseline")
-
-for w in warns:
-    print("warn: " + w, file=sys.stderr)
-print(f"citations: historical(skipped)={skipped_hist} "
-      f"out-of-repo issuetap(skipped)={skipped_issuetap} "
-      f"known-stale baseline={len(stale_hit)} warn={len(warns)}")
-for f in fails:
-    print("  " + f)
-sys.exit(1 if fails else 0)
-PY60
-ok "docs/ path:line citations resolve to a real file and line"
+# ── 60. (moved) citations in documents: internal/archcite is the owner ──
+# Living documents cite `path#Symbol` and never a line number (GDK-2239).
 
 # ── 61. the site and llms.txt carry the ledger's bench figures, not their own ──
 # (Attribution: the 2026-09-15 citation-audit round.) site/ and llms.txt print

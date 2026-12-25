@@ -13,8 +13,8 @@ both so the rest of the tree can point here instead of restating either.
 | GOOS | Pack | Shipped on tag | `ApplicationLaunchedWithUrl` |
 | --- | --- | --- | --- |
 | darwin | `desktop/build-app.sh` → `Gadak-<ver>-arm64.dmg` (signed/notarized) | yes | yes (Apple Event; argv is not applied) |
-| windows | `desktop/build-windows.ps1` → `Gadak-<ver>-windows-<x64\|arm64>.zip` (unsigned; [GDK-211]); `--msix` → `.msix` for the Microsoft Store (unsigned upload, Store re-signs; [GDK-1380]) | yes (from 0.16); the msix is a workflow artifact, not a Release asset | yes when argv is exactly one `://` argument (wails `pkg/application/application_windows.go`); otherwise argv |
-| linux | `desktop/build-linux.sh` → AppDir / AppImage | no — from-source only | yes when argv is exactly one `://` argument (wails `pkg/application/application_linux.go`; wailsapp/wails#6000 landed in beta.10); otherwise argv |
+| windows | `desktop/build-windows.ps1` → `Gadak-<ver>-windows-<x64\|arm64>.zip` (unsigned; [GDK-211]); `--msix` → `.msix` for the Microsoft Store (unsigned upload, Store re-signs; [GDK-1380]) | yes (from 0.16); the msix is a workflow artifact, not a Release asset | yes when argv is exactly one `://` argument (`wails/v3/pkg/application/application_windows.go`); otherwise argv |
+| linux | `desktop/build-linux.sh` → AppDir / AppImage | no — from-source only | yes when argv is exactly one `://` argument (`wails/v3/pkg/application/application_linux.go`; wailsapp/wails#6000 landed in beta.10); otherwise argv |
 
 The in-app Jira/Confluence browse pane is still darwin-only (`embed_darwin.go`; other GOOS use the stub in `embed_other.go`).
 
@@ -100,17 +100,16 @@ exe path changes. To remove it: `gadak-desktop.exe --unregister-gadak-protocol`.
 
 ### Linux build prerequisites
 
-wails v3 (`v3.0.0-beta.22`, `desktop/go.mod`) compiles the Linux host with
+wails v3 (the version `desktop/go.mod` pins) compiles the Linux host with
 `#cgo pkg-config: gtk4 webkitgtk-6.0`
-(`pkg/application/linux_cgo.go:17`). `CGO_ENABLED=0` does not compile (see
+(`wails/v3/pkg/application/linux_cgo.go#"gtk4 webkitgtk-6.0"`). `CGO_ENABLED=0` does not compile (see
 the comment on the desktop job in `.github/workflows/ci.yml`). Do not pass
 `-tags gtk3`: that is the webkit2gtk 4.1 legacy stack
-(`pkg/application/linux_cgo_gtk3.go:19`,
-`pkg-config: gtk+-3.0 webkit2gtk-4.1`), which wails has said it will remove
-in v3.1 — the removal plan is not restated anywhere in the beta.22 source
-tree, so the legacy-stack fact, not the date, is the reason. GTK4
+(`wails/v3/pkg/application/linux_cgo_gtk3.go#"webkit2gtk-4.1"`), which
+wails keeps only until v3.1
+(`wails/v3/release_notes.md#"until v3.1"`). GTK4
 `gtk_application_new` uses `G_APPLICATION_NON_UNIQUE`
-(`pkg/application/linux_cgo.h:22`, applied at `linux_cgo.go:152`);
+(`wails/v3/pkg/application/linux_cgo.h#APPLICATION_DEFAULT_FLAGS`);
 second-launch focusing is wails `SingleInstanceOptions` (session-bus name
 on Linux), not GTK uniqueness.
 
@@ -135,7 +134,7 @@ only the directory tree for the same reason.
 
 ### Windows build prerequisites
 
-wails v3 (`v3.0.0-beta.22`, `desktop/go.mod`) talks to WebView2 over COM. The
+wails v3 (the version `desktop/go.mod` pins) talks to WebView2 over COM. The
 pack script sets `CGO_ENABLED=0`. This script has not been executed on a
 Windows machine in this repository (the authoring runner is darwin).
 
@@ -157,20 +156,18 @@ includes the Evergreen runtime and that many Windows 10 machines already
 have it via Edge; **this repository has not checked either claim on a
 Windows machine.**
 
-What happens if the runtime is missing is taken from the wails v3.0.0-beta.22
-source this module links, **not from launching `gadak-desktop.exe` on a
+What happens if the runtime is missing is taken from the wails source
+this module links, **not from launching `gadak-desktop.exe` on a
 machine without WebView2** (that has not been done):
 
 - `webviewloader` reports `no webview2 found`
-  (`internal/webview2/webviewloader/find_dll.go:16`).
-- `Chromium.Embed` waits at most 60s for the controller (`embedTimeout` /
-  `pumpUntilInited` in `internal/webview2/pkg/edge/chromium.go:237`; 60s
-  in every beta in the local module cache — 15, 17, 22 — so the 30s this
-  README used to name was stale). A controller that never becomes ready
-  calls `errorCallback` with a timeout instead of blocking forever on
-  `GetMessageW`.
+  (`wails/v3/internal/webview2/webviewloader/find_dll.go#errNoClientDLLFound`).
+- `Chromium.Embed` waits at most 60s for the controller
+  (`wails/v3/internal/webview2/pkg/edge/chromium.go#embedTimeout`). A
+  controller that never becomes ready calls `errorCallback` with a timeout
+  instead of blocking forever on `GetMessageW`.
 - `Chromium.errorCallback` still calls `os.Exit(1)` after the handler
-  (`internal/webview2/pkg/edge/chromium.go`).
+  (`wails/v3/internal/webview2/pkg/edge/chromium.go#Chromium.errorCallback`).
 - `gadak-desktop` sets an `ErrorHandler` that runs `desktopFatal`
   (`main.go`): it first runs the same `shutdown` a clean exit runs — wails
   `os.Exit(1)`s past every defer, so this is the only place the terminals

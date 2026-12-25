@@ -41,7 +41,8 @@ and common flags is a small, self-contained UX win.
 
 - Command list / usage: `cmd/gadak/main.go` (`usage` string and the `switch` on
   `args[0]`)
-- Agent subcommands: `cmd/gadak/agent.go`
+- Agent subcommands: `cmd/gadak/agent_issue.go`, `agent_search.go`,
+  `agent_write.go`
 - No completion package exists today — add something like `gadak completion bash`
   (and zsh/fish) that prints a script to stdout, documented in `README` or
   `CONTRIBUTING`

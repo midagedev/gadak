@@ -12,10 +12,10 @@ Gadak contract fields are the `issues` / `items` columns in
 `specs/000-product/data-model.md`. The rules that constrain any mapping:
 
 - status/priority/type logic keys on **ids or categories, never display
-  names** (CLAUDE.md; the same hazard `internal/store/derive.go:9` records
+  names** (CLAUDE.md; the same hazard `internal/store/derive.go#CategoryDone` records
   for Jira status names).
 - `priority_rank` is the 1-based position in the source's most-urgent-first
-  priority list; 0 = unset (`internal/store/derive.go:134`).
+  priority list; 0 = unset (`internal/store/derive.go#priorityRank`).
 - `time-in-status` is computed from `status_changed_at`, never stored
   (CLAUDE.md; data-model.md "deliberately absent").
 - The mirror holds no gadak-only original data; anything not present in the
@@ -66,8 +66,8 @@ tolerate unknown values.
 Linear: `0 = No priority, 1 = Urgent, 2 = High, 3 = Normal/Medium, 4 = Low`
 (0/"No priority" verified live; 1–4 from Linear's documented scale).
 Gadak: rank 1 = most urgent first, 0 = unset, "unset rank 0 sorts after
-Highest when sorting by priority asc" (`e2e/identity-web.spec.ts:51`,
-`internal/store/derive.go:134`, `web/src/lib/format.ts:148`).
+Highest when sorting by priority asc" (`web/src/lib/view-config.test.ts#"rank 0 (unset) sorts below Highest"`,
+`internal/store/derive.go#priorityRank`, `web/src/lib/format.ts#priorityMeta`).
 
 - **Decision: identity mapping.** Linear's integer already *is* a
   most-urgent-first 1-based rank with 0 = unset: 1→1, 2→2, 3→3, 4→4, 0→0.
@@ -116,7 +116,7 @@ the full field list). Two derivable sources, both verified live:
 - `Issue.history` → `IssueHistory { createdAt, actor, fromState, toState,
   fromPriority, toPriority, … }`: maps 1:1 onto gadak's `changelog` rows
   (`field='status'`, `from_id`/`to_id` = state ids, `at` = createdAt), and
-  `store.Derive` (`internal/store/derive.go:64`) then computes
+  `store.Derive` (`internal/store/derive.go#Derive`) then computes
   `status_changed_at`, `resolved_at`, `reopen_count` the same way it does for
   Jira — no Linear-specific derivation code needed.
 
@@ -162,13 +162,11 @@ workspace (the issue's state history in Linear's own UI against
 `started_at`) before comparing per-issue numbers across origins.
 
 **Fill timing on an existing mirror.** The hints ride the normal upsert,
-whose change detector skips a row whose `updated_at` is unchanged — even on
-`gadak sync --full` (measured on a seeded mirror: a full pass over an
-unchanged issue reports `changed = 0` and leaves `started_at` NULL;
-`Batch.Force` is set by write-through, never by a Linear sync pass). A row
+whose change detector skips a row whose `updated_at` is unchanged. A row
 fills the next time its Linear `updated_at` moves (any upstream edit), on a
-write-through from gadak, or on a mirror rebuild — the mirror holds no raw
-stamps to backfill from.
+write-through from gadak, or on `gadak sync --full`, which rewrites unchanged
+rows too (`Batch.Force`, set in `internal/sync/linear.go#runLinearPass`,
+GDK-1457) — the mirror holds no raw stamps to backfill from.
 
 ### `parent_key` / `epic_key` ← `Issue.parent`; Project ← **unmapped**; Cycle → the sprint columns (GDK-1667)
 
@@ -286,7 +284,7 @@ exposed via `HasNextPage`, never silent).
 | `assignee` / `assignee_id` / `assignee_email` | `Issue.assignee` | NULL assignee is common |
 | `labels` | `labels.nodes[].name` | Jira labels are name-keyed too; a renamed Linear label re-keys, same as Jira |
 | `duedate` | `Issue.dueDate` | field exists; no value in the capture workspace, so the exact wire format (date-only vs datetime) is **unverified** — check before wiring |
-| `project_key` | `team.key` | **proposal**: team is Linear's scope unit (the connector's `Teams` are what a Jira project maps to); `identifier`'s prefix is the team key, matching how `build()` falls back to the key prefix (`internal/sync/sync.go:623`). False-mapping case: a workspace using Linear *Projects* as the project axis — then team-key-as-project lies. Revisit when Project mapping is decided. |
+| `project_key` | `team.key` | **proposal**: team is Linear's scope unit (the connector's `Teams` are what a Jira project maps to); `identifier`'s prefix is the team key, matching how `build()` falls back to the key prefix (`internal/sync/sync.go#build`). False-mapping case: a workspace using Linear *Projects* as the project axis — then team-key-as-project lies. Revisit when Project mapping is decided. |
 | `resolution` | (nothing) | Linear has no resolution field; `completedAt`/`canceledAt` are instants, not resolutions. Leave empty. |
 | `changelog` | `Issue.history` | see status_changed_at above — the rows land in the existing table unchanged |
 
@@ -300,7 +298,7 @@ exposed via `HasNextPage`, never silent).
   they disappear from the default listing. Trashing could not be exercised
   live (no mutations allowed), so **whether trashed rows ever appear in any
   listing mode is unverified**; the safe reconcile rule is the Jira one —
-  absence from a full listing is deletion (`internal/sync/sync.go:527`
+  absence from a full listing is deletion (`internal/sync/sync.go#reconcile`
   documents the same proof-by-absence).
 
 ## What GDK-262 must provide before any of this syncs
@@ -319,10 +317,11 @@ exposed via `HasNextPage`, never silent).
    the surfaces do not.
 4. **Watermark format**: `sync_state.watermark` = Linear `updatedAt`
    string (ISO-8601 UTC ms, verbatim); incremental pass = `Issues(
-   UpdatedAfter: watermark)` with the same minute-buffer the Jira path
-   applies (`internal/sync/sync.go:35` drops same-minute updates; Linear's
-   ms precision narrows but does not remove that hazard — `gte` re-reads the
-   boundary row, which is cheap and idempotent).
+   UpdatedAfter: watermark)`, without the overlap window the Jira path
+   applies (`internal/sync/sync.go#overlap`, for JQL's minute floor):
+   Linear's timestamps carry milliseconds, and `gte` re-reads the boundary
+   row, which is cheap and idempotent
+   (`internal/sync/linear.go#listLinearScope`).
 5. **History fetch design** for `status_changed_at` / reopen fields (see
    above), or an explicit decision to ship Linear without time-in-status.
 6. **A display story for markdown** bodies (comments, descriptions) —

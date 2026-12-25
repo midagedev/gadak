@@ -98,13 +98,13 @@ type coldStartDecision struct {
 //   - darwin: event only. LaunchServices delivers the URL as an Apple Event;
 //     applying argv as well would navigate twice.
 //   - windows: event when wails will emit ApplicationLaunchedWithUrl — that
-//     is len(args)==2 and args[1] contains "://" (wails v3.0.0-beta.22
-//     pkg/application/application_windows.go:160-170). Every other argv
-//     shape is ignored by wails, so argv is the fallback.
-//   - linux: same as windows. GTK4 run() in this pin
-//     (application_linux.go:91-99) emits the event for that argv shape
-//     (wailsapp/wails#6000, landed in beta.10). Every other argv shape is
-//     the argv fallback. Unknown GOOS stays argv.
+//     is len(args)==2 and args[1] contains "://"
+//     (wails/v3/pkg/application/application_windows.go#windowsApp.run). Every
+//     other argv shape is ignored by wails, so argv is the fallback.
+//   - linux: same as windows. GTK4 run() in the pinned version
+//     (wails/v3/pkg/application/application_linux.go#linuxApp.run) emits the
+//     event for that argv shape (wailsapp/wails#6000, landed in beta.10). Every
+//     other argv shape is the argv fallback. Unknown GOOS stays argv.
 func coldStartDecisionFor(goos string, args []string) coldStartDecision {
 	switch goos {
 	case "darwin":
@@ -124,11 +124,10 @@ func coldStartDecisionFor(goos string, args []string) coldStartDecision {
 	}
 }
 
-// wailsEmitsLaunchURL is the argv shape wails v3.0.0-beta.22 special-cases
-// on Windows (application_windows.go:160-170) and on GTK4 Linux
-// (application_linux.go:91-99; wailsapp/wails#6000 landed in beta.10).
-// GTK3 carries the same check in its own file, application_linux_gtk3.go:142-152
-// (behind the gtk3 build tag); this pin compiles GTK4 (the !gtk3 file).
+// wailsEmitsLaunchURL is the argv shape the pinned wails special-cases on
+// Windows and on GTK4 Linux (the two run() methods named above).
+// GTK3 carries the same check in its own file, application_linux_gtk3.go
+// (behind the gtk3 build tag); this app compiles GTK4 (the !gtk3 file).
 func wailsEmitsLaunchURL(args []string) bool {
 	return len(args) == 2 && strings.Contains(args[1], "://")
 }
@@ -447,13 +446,13 @@ func run() error {
 	})
 	showDeepLinkRefusal = func(text string) {
 		// Show dispatches through InvokeSync; off the caller's goroutine so
-		// a delivery on the main thread cannot wait on itself. Re-checked
-		// against the v3.0.0-beta.22 source (GDK-1229): #6026 changed
-		// dispatchOnMainThread to schedule the callback on the run loop
-		// (mainthread_darwin.go:13-24) so queued work is delivered even
-		// while a modal runs — but InvokeSync still waits on a WaitGroup
-		// (mainthread.go:23-32), and a main thread parked in wg.Wait()
-		// services no run loop. The wrapper stays load-bearing.
+		// a delivery on the main thread cannot wait on itself. In the
+		// pinned wails (GDK-1229; #6026) dispatchOnMainThread schedules
+		// the callback on the run loop
+		// (wails/v3/pkg/application/mainthread_darwin.go) so queued work is
+		// delivered even while a modal runs — but InvokeSync still waits on a
+		// WaitGroup (wails/v3/pkg/application/mainthread.go#InvokeSync), and
+		// a main thread parked in wg.Wait() services no run loop. The wrapper stays load-bearing.
 		go app.Dialog.Warning().SetTitle("Gadak").SetMessage(text).AttachToWindow(window).Show()
 	}
 	// ApplicationLaunchedWithUrl: macOS Apple Event (first launch and
@@ -732,7 +731,7 @@ func mainWindowOptions() application.WebviewWindowOptions {
 
 		// Windows creates the HWND with an empty HMENU unless this is set
 		// or a per-window Windows.Menu is supplied
-		// (wails v3.0.0-beta.22, webview_window_windows.go:487-505), so
+		// (wails/v3/pkg/application/webview_window_windows.go), so
 		// without it the app menu we build above never reaches the window.
 		// Linux is documented the same way and already falls back on its
 		// own; darwin ignores the flag, since its app menu is always

@@ -131,30 +131,31 @@ gadak init && gadak serve
   (`https://id.atlassian.com/manage-profile/security/api-tokens`); it covers
   Jira and Confluence on the same site. It is a **user token created with no
   scopes** (`ATATT…`); a scoped token or an org key from admin.atlassian.com
-  (`ATCTT…`) cannot sign in to a site URL, and the server rejects the `ATCTT`
-  prefix before trying (`internal/server/onboarding.go:137`). gadak adds no
+  (`ATCTT…`) cannot sign in to a site URL. Jira is asked either way; when it
+  refuses an `ATCTT` token the setup screen names that mistake
+  (`internal/server/onboarding.go#rejectedCredentialCode`). gadak adds no
   elevation and no service account — the mirror sees what the account sees
   (`SECURITY.md`, "Permissions and scope"). Do not write "read-only token" or
   name scopes: there are none.
 - **The reader picks the scope**: `--projects` for Jira, `--spaces` for the
-  wiki (both comma-separated; `cmd/gadak/init.go:154,157`). **The wiki stays
-  off until spaces are named** (`cmd/gadak/init.go:412`). `gadak init` prompts
+  wiki (both comma-separated; `cmd/gadak/init.go#cmdInit`). **The wiki stays
+  off until spaces are named**. `gadak init` prompts
   for projects only when stdin is a terminal and none were given; it never
   prompts for spaces. A scoped first run, verified against `gadak init --help`
-  (`cmd/gadak/help.go:117`):
+  (`cmd/gadak/help.go#helps`):
 
 ```bash
 gadak init --projects ENG,PROD --spaces ENG
 ```
 
 - **What keeps the mirror fresh**: `gadak serve` runs the incremental sync
-  loop by default when a credential is configured (`cmd/gadak/serve.go:305`;
-  `--no-sync` opts out). The default interval is **60 seconds**
-  (`internal/config/config.go:423`, `DefaultSyncIntervalSec`; floor 15 s;
+  loop by default when a credential is configured
+  (`internal/apprun/watch.go#Runtime.StartWatch`; `--no-sync` opts out). The default interval is **60 seconds**
+  (`internal/config/config.go#DefaultSyncIntervalSec`; floor 15 s;
   `syncIntervalSec` in Settings → Sync or `gadak config`), plus an **hourly
   reconcile pass** that proves absence: an issue the account can no longer
   see, or that was deleted, is removed from the mirror on the next reconcile
-  (`internal/sync/sync.go:1070-1140`; a scan that returns zero keys refuses to
+  (`internal/sync/sync.go#reconcile`; a scan that returns zero keys refuses to
   empty the mirror). Without `serve`, `gadak sync --watch` runs the same loop;
   there is no `gadak watch` verb.
 - **The first full sync is the slow part**: 3.7 minutes for the benchmark
@@ -244,11 +245,11 @@ gadak sql "select epic_key, count(*) from issues_full where resolved_at is null
 - `gadak skill install` — Claude Code by default; `codex`, `agents`, `cursor`,
   `gemini`, `opencode`, `grok` install the same file elsewhere. It copies one
   `SKILL.md`; **no process is started** — the agent runs short-lived `gadak`
-  commands (`cmd/gadak/skill.go:165`).
+  commands (`cmd/gadak/skill.go#installSkill`).
 - **Two MCP registration commands, and they are not interchangeable**
   (GDK-1633, 2026-09-08):
   - `gadak mcp install claude` execs **Claude Code's** `claude mcp add gadak --
-    <absolute exe> [--profile p] mcp` (`cmd/gadak/mcp_install.go:47`). It
+    <absolute exe> [--profile p] mcp` (`cmd/gadak/mcp_install.go#claudeMCPAddArgv`). It
     registers with Claude Code, which reads `~/.claude.json`. Claude Desktop
     never sees it.
   - `gadak mcp install claude-desktop` writes the `gadak` entry into Claude
@@ -272,7 +273,7 @@ gadak sql "select epic_key, count(*) from issues_full where resolved_at is null
 - Writes (`create`, `edit`, `comment`, `transition`, `claim`, `link`, and the
   wiki `page` verbs) go through the origin before the mirror refreshes.
 - **Attribution — say exactly this much and no more** (`internal/origin/trailer.go`,
-  `internal/origin/transport.go:94`): on the **built-in tracker** the agent is
+  `internal/origin/transport.go#handlerTransport.RoundTrip`): on the **built-in tracker** the agent is
   recorded as the write's author. On **Jira Cloud and Linear** the identity
   travels inside the body as one trailing line — `— via gadak · Claude Code
   (claude:…)` — on **three shapes only**: a comment, a transition's comment when
@@ -346,8 +347,8 @@ first question (review round 2026-09-08). Confluence Server has no client
   destination. `docs/NETWORK.md` walks every connection and its off switch.
 - Reads do not open a connection. The exceptions are four origin-asking verbs:
   `gadak issue --editmeta`, `gadak fields`, `gadak api` (a passthrough), and
-  viewing an attachment (`docs/NETWORK.md:21`).
-- **gadak never queues a write in the mirror** (`docs/NETWORK.md:28`): a write
+  viewing an attachment (`docs/NETWORK.md#"viewing an attachment fetches its bytes"`).
+- **gadak never queues a write in the mirror** (`docs/NETWORK.md#"gadak never queues a write in the mirror"`): a write
   the origin did not accept fails then and there.
 - `SECURITY.md` cites **file paths**, not `path:line`. An edition must not
   claim line-level citations.
@@ -356,10 +357,10 @@ first question (review round 2026-09-08). Confluence Server has no client
   `~/.gadak/profiles/<name>/config.json`) — **the same path on every OS**
   (`%USERPROFILE%\.gadak` on Windows); there is **no OS keychain** on the
   desktop (the phone app is the only Keychain user). It is written atomically
-  with mode `0600` (`internal/atomicfile`, `internal/config/config.go:894`) in a
+  with mode `0600` (`internal/atomicfile`, `internal/config/config.go#Config.writeTo`) in a
   `0700` directory, and sent only as the `Authorization` header to the reader's
   own site — the transport rejects any other host
-  (`internal/atlhttp/transport.go:173`). Gates: `docs/PROMISES.md` promise 2
+  (`internal/atlhttp/transport.go#resolveURL`). Gates: `docs/PROMISES.md` promise 2
   (snapshot scan), `TestCredentialLifecycle`, `TestExportWhitelistCoversAllConfigFields`.
 - **"gadak only talks to what you configured" is true** (GDK-1626,
   2026-09-08). It was not before: gadak used to look for a new version on

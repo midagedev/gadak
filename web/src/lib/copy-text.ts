@@ -5,7 +5,7 @@
  * on the installed build (wails v3.0.0-beta.15; the build also confirmed
  * `navigator.clipboard` itself exists and isSecureContext is true, so the
  * rejection is the webview's pasteboard bridge, not a secure-context gap).
- * desktop/go.mod has since moved to beta.17; whether writeText lives there
+ * desktop/go.mod has since moved on; whether writeText lives there
  * is unmeasured, and the branch below does not depend on the answer. The
  * pasteboard is reached through wails' own
  * runtime binding instead (GDK-1470). The app injects /wails/runtime.js into

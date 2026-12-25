@@ -64,7 +64,7 @@ no nested stacks.
 
 The desktop already works this way: its main column has one owner at a
 time — a view, a filter, a space, a dashboard, a shell — and the palette is
-the device that changes the owner (`web/src/lib/commands.ts:140`). The phone
+the device that changes the owner (`web/src/lib/commands.ts#COMMANDS`). The phone
 is a device whose whole screen is that one column, so it adopts the model
 rather than inventing one. Tabs were wrong for a specific reason, not for
 taste: a tab bar is a *fixed* set of owners, and gadak's owners are made by

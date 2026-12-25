@@ -82,7 +82,7 @@ for f in surfaces:
 # embeds its target URL as https%3A%2F%2F…, so raw-line matching counted
 # the published demo db URL zero times while five surfaces carried it.
 # Decode each line the way doc-checks check 61 decodes the Datasette URL
-# (tools/doc-checks.sh:3496) and match both spellings.
+# and match both spellings.
 dlines = {f: [unquote(ln) for ln in lns] for f, lns in lines.items()}
 
 guard_text = open(GUARD, encoding='utf-8').read()

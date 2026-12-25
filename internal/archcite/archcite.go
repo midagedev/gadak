@@ -1,13 +1,16 @@
-// Package archcite extracts repo-path citations from code comments. It is
-// the checker behind the gate test beside it: a comment that names a path
-// under cmd/, internal/ or web/src/ must name a path that exists. Dead
-// citations — the audit's GDK-1569 found four pointing at a file that no
-// longer owned what the comment described — are otherwise invisible: no
-// gate reads comments, and the reader trusts the pointer until it lies.
+// Package archcite extracts citations of code from comments and from living
+// documents. It is the checker behind the gate tests beside it: a path under
+// cmd/, internal/ or web/src/ must exist, and path#Symbol must name something
+// the file declares. Dead citations are otherwise invisible: no other gate
+// reads prose, and the reader trusts the pointer until it lies.
 //
-// The check is path-existence only. A citation of an existing file whose
-// symbol moved (this round's four: the file was there, the rule was not)
-// still needs eyes; symbol resolution is deliberately not attempted.
+// How to cite: path#Symbol, path#Type.Member, path#"text on one line" where
+// the file has no useful symbol, or the bare path. The path is written in
+// full, from the repo root or from the citing file's directory. A living
+// document never cites path:line (GDK-2239).
+//
+// That the symbol exists does not make the sentence true; that part still
+// needs eyes.
 package archcite
 
 import (
