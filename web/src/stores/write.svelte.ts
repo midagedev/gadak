@@ -419,8 +419,7 @@ class WriteStore {
 
   #applyIssue(issue: IssueLite | null | undefined): void {
     if (!issue || !issue.issue_key) return
-    issues.pool.set(issue.issue_key, issue)
-    void db.putIssues([issue]).catch(() => {})
+    issues.land(issue)
   }
 
   /* ── Shared optimistic issue write ──

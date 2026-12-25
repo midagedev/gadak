@@ -273,7 +273,31 @@ class IssuesStore {
     this.lastSessionEndedAt = at
   }
 
+  /** Reads begun so far, and the rows that writes brought back with the newest
+   *  read begun by then: that read and the ones before it may carry the row as
+   *  it was. */
+  #reads = 0
+  #landed = new Map<string, { row: IssueLite; read: number }>()
+
+  /** Takes the row a write (or a re-read after one) brought back. */
+  land(row: IssueLite): void {
+    this.#landed.set(row.issue_key, { row, read: this.#reads })
+    this.pool.set(row.issue_key, row)
+    void db.putIssues([row]).catch(() => {})
+  }
+
+  /** The rows of a read, without what they would undo of a later write. */
+  #withLanded(rows: IssueLite[], read: number): IssueLite[] {
+    for (const [key, w] of this.#landed) if (w.read < read) this.#landed.delete(key)
+    if (this.#landed.size === 0) return rows
+    return rows.map((row) => {
+      const w = this.#landed.get(row.issue_key)
+      return w && (row.updated_at ?? '') <= (w.row.updated_at ?? '') ? w.row : row
+    })
+  }
+
   async #bootstrap(): Promise<void> {
+    const read = ++this.#reads
     const res = await api.getBootstrap(this.#etag)
     if (res.status === 'not_modified') {
       // The whole point of the header: a 304 has no body to read it from.
@@ -282,6 +306,9 @@ class IssuesStore {
       return
     }
     const { data, etag } = res
+    data.issues = this.#withLanded(data.issues, read)
+    const listed = new Set(data.issues.map((it) => it.issue_key))
+    for (const [key, w] of this.#landed) if (!listed.has(key)) data.issues.push(w.row)
 
     // Full replace (drop stale tombstone leftovers)
     this.pool.clear()
@@ -315,6 +342,7 @@ class IssuesStore {
 
   async #deltaSync(): Promise<void> {
     if (!this.lastSync) return this.#bootstrap()
+    const read = ++this.#reads
     const { data: delta, sessionBoundary } = await api.getDelta(this.lastSync, this.#membersVersion)
     // A warm tab hydrates from IndexedDB and syncs by delta from then on, so
     // this is the only door the boundary comes through for a returning
@@ -329,7 +357,7 @@ class IssuesStore {
     // one poll.
     this.flow = delta.flow ?? null
     await this.applyDelta(
-      delta.upserted,
+      this.#withLanded(delta.upserted, read),
       delta.deleted_keys,
       delta.server_time,
       delta.members,

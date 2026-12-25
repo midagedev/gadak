@@ -26,7 +26,6 @@
  */
 
 import * as api from './api'
-import * as db from './db'
 import { config, isDesktop } from './config'
 import { browseLabelParts, classifyAtlassianLink, githubTabLabel } from './browse-classify'
 import { invalidate } from './detail-cache.svelte'
@@ -381,8 +380,7 @@ class BrowseStore {
    */
   #applyIssue(issue: IssueLite | null | undefined): void {
     if (!issue || !issue.issue_key) return
-    issues.pool.set(issue.issue_key, issue)
-    void db.putIssues([issue]).catch(() => {})
+    issues.land(issue)
     invalidate(issue.issue_key)
     write.bumpDetail()
   }

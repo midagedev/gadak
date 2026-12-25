@@ -541,11 +541,20 @@ func (db *DB) ReplaceProjectVersions(ctx context.Context, projectKey string, row
 	}
 	return db.mutate(ctx, func(tx *sql.Tx) ([]string, error) {
 		keep := make([]string, 0, len(rows))
+		renamed := map[string]string{} // old name → new name
 		for _, r := range rows {
 			if r.ID == "" {
 				continue
 			}
 			keep = append(keep, r.ID)
+			var old string
+			err := tx.QueryRow(`SELECT name FROM versions WHERE id = ? AND project_key = ?`, r.ID, projectKey).Scan(&old)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			if old != "" && r.Name != "" && old != r.Name {
+				renamed[old] = r.Name
+			}
 			if _, err := tx.Exec(`
 				INSERT INTO versions (id, project_key, name, released, archived, release_date)
 				VALUES (?,?,?,?,?,?)
@@ -572,7 +581,12 @@ func (db *DB) ReplaceProjectVersions(ctx context.Context, projectKey string, row
 			projectKey, string(keepJSON)); err != nil {
 			return nil, err
 		}
-		return refreshFixVersionNames(tx, projectKey)
+		moved, err := refreshFixVersionNames(tx, projectKey)
+		if err != nil {
+			return nil, err
+		}
+		also, err := renameAffectsVersions(tx, projectKey, renamed)
+		return append(moved, also...), err
 	})
 }
 

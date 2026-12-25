@@ -98,3 +98,29 @@ test('a cache that was cut off half way is replaced, not added to', async () => 
   down = true
   expect(shown(await openTab())).toEqual({ 'A-1': 'A-1', 'A-2': 'A-2' })
 })
+
+test('a delta that was asked for before a save does not undo it on screen (GDK-2254)', async () => {
+  const tab = await openTab()
+  const quiet = { upserted: [], deleted_keys: [], sync_health: health }
+  const at = (summary: string, updated_at: string) => ({ ...row('A-1', summary), updated_at }) as never
+  let answer = () => {}
+  const held = new Promise<void>((r) => (answer = r))
+  const fetchNow = fetch
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.includes('delta/')) await held
+    return fetchNow(url)
+  })
+  deltas = [{ ...quiet, server_time: 'T2', upserted: [at('before', '2026-01-02T00:00:00Z'), row('A-2', 'theirs')] }]
+  const late = tab.refresh()
+  await new Promise((r) => setImmediate(r))
+  tab.land(at('saved', '2026-01-03T00:00:00Z'))
+  answer()
+  await late
+  expect(shown(tab)).toEqual({ 'A-1': 'saved', 'A-2': 'theirs' })
+
+  // The next one was asked for after the save: what it says is newer, also
+  // when the clock of the origin says otherwise.
+  deltas = [{ ...quiet, server_time: 'T3', upserted: [at('restored', '2026-01-01T00:00:00Z')] }]
+  await tab.refresh()
+  expect(shown(tab)['A-1']).toBe('restored')
+})

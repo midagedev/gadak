@@ -105,6 +105,7 @@ func TestRenamedVersionReachesItsIssues(t *testing.T) {
 	// The names carry what encoding/json escapes and SQLite does not.
 	r := epicIssue("1", "NMB-1", "a", "", 0)
 	r.Issue.FixVersions, r.Issue.FixVersionIDs = []string{"R&D <1>", "2.0"}, []string{"10", "20"}
+	r.Issue.AffectsVersions = []string{"2.0", "R&D <1>"}
 	other := epicIssue("2", "NMB-2", "b", "", 0)
 	other.Issue.FixVersions, other.Issue.FixVersionIDs = []string{"R&D <1>"}, []string{"10"}
 	// One id for two names: which name it is of cannot be told.
@@ -122,6 +123,13 @@ func TestRenamedVersionReachesItsIssues(t *testing.T) {
 		t.Fatal(err)
 	}
 	moved(t, db, catalog("2.0 GA"), "NMB-1")
+	var affects string
+	if err := db.sql.QueryRow(`SELECT affects_versions FROM issues_raw WHERE key = 'NMB-1'`).Scan(&affects); err != nil {
+		t.Fatal(err)
+	}
+	if affects != `["2.0 GA","R&D <1>"]` {
+		t.Errorf("affects versions = %s, want the new name in place of the old", affects)
+	}
 	rows, err := db.IssueLitesByKeys(ctx, []string{"NMB-1"})
 	if err != nil {
 		t.Fatal(err)

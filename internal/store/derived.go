@@ -165,3 +165,25 @@ func refreshFixVersionNames(tx *sql.Tx, projectKey string) ([]string, error) {
 		  AND EXISTS (SELECT 1`+pairs+` WHERE v.name != n.value)
 		RETURNING item_id`, projectKey)
 }
+
+// renameAffectsVersions follows a rename in affects_versions, which has names
+// and no ids. A name that another version of the project has by now is left
+// alone: whose it is cannot be told.
+func renameAffectsVersions(tx *sql.Tx, projectKey string, renamed map[string]string) ([]string, error) {
+	if len(renamed) == 0 {
+		return nil, nil
+	}
+	names, err := json.Marshal(renamed)
+	if err != nil {
+		return nil, err
+	}
+	const pairs = `
+		FROM json_each(issues_raw.affects_versions) n
+		LEFT JOIN json_each(?1) r ON r.key = n.value
+			AND NOT EXISTS (SELECT 1 FROM versions v WHERE v.project_key = ?2 AND v.name = n.value)`
+	return updateDerived(tx, `
+		UPDATE issues_raw SET affects_versions = (
+			SELECT json_group_array(COALESCE(r.value, n.value) ORDER BY n.key)`+pairs+`)
+		WHERE project_key = ?2 AND EXISTS (SELECT 1`+pairs+` WHERE r.value IS NOT NULL)
+		RETURNING item_id`, string(names), projectKey)
+}
