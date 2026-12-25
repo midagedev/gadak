@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -127,6 +126,9 @@ func cmdCreate(args []string) error {
 			return nil
 		}
 		if err != nil {
+			if key != "" {
+				recordPartialWrite(ctx, cfg, db, src, key, "create")
+			}
 			return err
 		}
 		recordAgentWrite(ctx, db, key, "create")
@@ -170,6 +172,35 @@ type createBatchLine struct {
 	Fields      map[string]json.RawMessage `json:"fields"`
 }
 
+// createBatchFields adds to createBatchLine's names the two the sibling
+// batches use for the same thing: edit's label and comment's body.
+var createBatchFields = []string{"summary", "type", "project", "labels", "label", "description", "body", "attach", "priority", "parent", "due", "fields"}
+
+func parseCreateBatchLine(raw string) (rec createBatchLine, err error) {
+	obj, err := decodeBatchObject(raw, createBatchFields)
+	if err != nil {
+		return rec, err
+	}
+	if err := foldBatchSingulars(obj); err != nil {
+		return rec, err
+	}
+	if body, ok := obj["body"]; ok {
+		if _, both := obj["description"]; both {
+			return rec, errors.New("body and description name the same thing — send one")
+		}
+		obj["description"] = body
+		delete(obj, "body")
+	}
+	line, err := json.Marshal(obj)
+	if err != nil {
+		return rec, err
+	}
+	if err := json.Unmarshal(line, &rec); err != nil {
+		return rec, fmt.Errorf("invalid JSON: %w", err)
+	}
+	return rec, nil
+}
+
 func cmdCreateBatch(projectFlag, typeFlag, defaultBody, defaultPriority, defaultParent, defaultDue string, defaultLabels, defaultAttach []string, defaultFields map[string]json.RawMessage, asJSON, dryRun bool) error {
 	return withCreateSession(projectFlag, func(ctx context.Context, cfg *config.Config, db *store.DB, c origin.Writer, src string) error {
 		if !asJSON {
@@ -179,7 +210,7 @@ func cmdCreateBatch(projectFlag, typeFlag, defaultBody, defaultPriority, default
 			// (GDK-1487).
 			fmt.Println("key\tsummary")
 		}
-		sc := bufio.NewScanner(os.Stdin)
+		sc := newBatchScanner(os.Stdin)
 		lineNo := 0
 		for sc.Scan() {
 			lineNo++
@@ -187,9 +218,9 @@ func cmdCreateBatch(projectFlag, typeFlag, defaultBody, defaultPriority, default
 			if raw == "" {
 				continue
 			}
-			var rec createBatchLine
-			if err := json.Unmarshal([]byte(raw), &rec); err != nil {
-				return fmt.Errorf("line %d: invalid JSON: %v\nexpected %s", lineNo, err, createBatchShape)
+			rec, err := parseCreateBatchLine(raw)
+			if err != nil {
+				return fmt.Errorf("line %d: %w\nexpected %s", lineNo, err, createBatchShape)
 			}
 			summary := strings.TrimSpace(rec.Summary)
 			if summary == "" {
@@ -245,6 +276,9 @@ func cmdCreateBatch(projectFlag, typeFlag, defaultBody, defaultPriority, default
 				continue
 			}
 			if err != nil {
+				if key != "" {
+					recordPartialWrite(ctx, cfg, db, lineSrc, key, "create")
+				}
 				return fmt.Errorf("line %d: %w", lineNo, err)
 			}
 			recordAgentWrite(ctx, db, key, "create")
@@ -253,7 +287,7 @@ func cmdCreateBatch(projectFlag, typeFlag, defaultBody, defaultPriority, default
 			}
 		}
 		if err := sc.Err(); err != nil {
-			return fmt.Errorf("reading --batch stdin: %w", err)
+			return batchReadError(lineNo+1, err)
 		}
 		return nil
 	})
@@ -503,11 +537,7 @@ func finishCreate(ctx context.Context, c origin.Writer, fields map[string]any, p
 	if len(attach) > 0 {
 		attached, err := uploadAttachPaths(attach, issueUpload(ctx, c, key))
 		if err != nil {
-			var p *attachPartialError
-			if errors.As(err, &p) {
-				return key, extra, fmt.Errorf("created %s, but attaching %s failed: %w", key, p.failed, p.err)
-			}
-			return key, extra, fmt.Errorf("created %s, but attaching failed: %w", key, err)
+			return key, extra, fmt.Errorf("created %s, but %w", key, err)
 		}
 		extra["attached"] = attached
 	}

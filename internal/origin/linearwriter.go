@@ -608,13 +608,26 @@ func (w *linearWriter) MoveToSprint(ctx context.Context, sprintID int64, keys []
 	if err != nil {
 		return err
 	}
+	return w.moveCycle(ctx, keys, linear.IssueUpdate{CycleID: &cy.ID})
+}
+
+// moveCycle resolves every key before the first update, so a key that does
+// not exist moves nothing (GDK-2169).
+func (w *linearWriter) moveCycle(ctx context.Context, keys []string, to linear.IssueUpdate) error {
+	ids := make([]string, 0, len(keys))
 	for _, key := range keys {
 		iss, err := w.resolve(ctx, key)
 		if err != nil {
 			return err
 		}
-		if _, err := w.c.UpdateIssue(ctx, iss.ID, linear.IssueUpdate{CycleID: &cy.ID}); err != nil {
-			return err
+		ids = append(ids, iss.ID)
+	}
+	for i, id := range ids {
+		if _, err := w.c.UpdateIssue(ctx, id, to); err != nil {
+			if i == 0 {
+				return err
+			}
+			return &SprintMoveError{Moved: keys[:i], NotMoved: keys[i:], Err: err}
 		}
 	}
 	return nil
@@ -624,16 +637,7 @@ func (w *linearWriter) MoveToSprint(ctx context.Context, sprintID int64, keys []
 // null, the explicit un-membership (write.go's ClearCycle), not an omitted
 // field — omitted is unchanged.
 func (w *linearWriter) MoveToBacklog(ctx context.Context, keys []string) error {
-	for _, key := range keys {
-		iss, err := w.resolve(ctx, key)
-		if err != nil {
-			return err
-		}
-		if _, err := w.c.UpdateIssue(ctx, iss.ID, linear.IssueUpdate{ClearCycle: true}); err != nil {
-			return err
-		}
-	}
-	return nil
+	return w.moveCycle(ctx, keys, linear.IssueUpdate{ClearCycle: true})
 }
 
 // CreateSprint files a cycle on the team whose derived board id boardID is.

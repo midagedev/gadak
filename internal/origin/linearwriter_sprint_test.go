@@ -4,10 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/fnv"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/midagedev/gadak/internal/jira"
 )
 
 // A linearWriter carries the SprintBoard face (GDK-1667): Linear cycles are
@@ -273,5 +280,76 @@ func TestLinearCreateSprintTranslatesTheCadenceRefusal(t *testing.T) {
 	_, err = w.CreateSprint(context.Background(), fnvSprintID(linearFixtureTeam), "Cycle 13", "")
 	if errors.Is(err, ErrLinearCycleCadence) {
 		t.Errorf("err = %v, want an unrelated refusal to stay unrelated", err)
+	}
+}
+
+// GDK-2169: every key is resolved before the first move, and a move that stops
+// in the middle says which issues it had moved.
+func TestLinearMovePartWay(t *testing.T) {
+	for name, tc := range map[string]struct {
+		keys        []string
+		failUpdate  int // 1-based
+		updates     int
+		moved, left []string
+	}{
+		"unknown second key moves nothing": {keys: []string{"FIX-1", "FIX-404"}},
+		"first update refused":             {keys: []string{"FIX-1", "FIX-2"}, failUpdate: 1, updates: 1},
+		"second update refused":            {keys: []string{"FIX-1", "FIX-2", "FIX-3"}, failUpdate: 2, updates: 2, moved: []string{"FIX-1"}, left: []string{"FIX-2", "FIX-3"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, rec := testLinearWriter(t)
+			next, updates := linearGQL(t, rec), 0
+			srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				// The fixture knows FIX-1 only; FIX-404 stays unknown.
+				r.Body = io.NopCloser(strings.NewReader(strings.NewReplacer(`"FIX-2"`, `"FIX-1"`, `"FIX-3"`, `"FIX-1"`).Replace(string(body))))
+				switch {
+				case strings.Contains(string(body), "mutation IssueUpdate"):
+					if updates++; updates == tc.failUpdate {
+						_, _ = rw.Write([]byte(`{"errors":[{"message":"refused"}]}`))
+						return
+					}
+				}
+				next.ServeHTTP(rw, r)
+			}))
+			defer srv.Close()
+			w.c.Endpoint = srv.URL
+			err := w.MoveToSprint(context.Background(), fnvSprintID(linearActiveCycle), tc.keys)
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if updates != tc.updates {
+				t.Errorf("updates = %d, want %d", updates, tc.updates)
+			}
+			var part *SprintMoveError
+			if errors.As(err, &part) != (tc.moved != nil) {
+				t.Fatalf("err = %v (%T)", err, err)
+			}
+			if part != nil && (!slices.Equal(part.Moved, tc.moved) || !slices.Equal(part.NotMoved, tc.left)) {
+				t.Errorf("moved %v, not moved %v", part.Moved, part.NotMoved)
+			}
+		})
+	}
+}
+
+// Jira takes 50 keys in one call, so 51 can stop in the middle too.
+func TestJiraMoveNamesWhatTheEarlierCallsMoved(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		if calls++; calls == 2 {
+			rw.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		rw.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	keys := make([]string, 51)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("NMB-%d", i+1)
+	}
+	err := newJiraWriter(jira.New(srv.URL, "a@example.com", "not-a-token")).MoveToBacklog(context.Background(), keys)
+	var part *SprintMoveError
+	if !errors.As(err, &part) || len(part.Moved) != 50 || !slices.Equal(part.NotMoved, []string{"NMB-51"}) {
+		t.Fatalf("err = %v, want 50 moved and NMB-51 not", err)
 	}
 }

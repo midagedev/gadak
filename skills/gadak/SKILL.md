@@ -598,8 +598,11 @@ in (no new workspace; `gadak sync` fills its mirror afterwards).
 `status_category` picks the workflow state by type, `priority_rank` becomes
 0-4, issue types and labels become team labels, parents and links become
 sub-issues and relations, comments carry `author · time` in the body.
-Re-running is safe: every created issue ends with a `gadak-migrate: <KEY>`
-footer and a match is skipped. Not migrated, and said so in the report:
+Re-running finishes a run that was cut off: every created issue ends with a
+`gadak-migrate: <KEY>` footer, a match is not created again, and what Linear
+does not have of its comments, attachments, parent and relations is sent.
+A refused item is listed under `failed:` with its key, the rest goes on, and
+the exit code is non-zero. Not migrated, and said so in the report:
 history (Linear has no changelog write API), wiki pages, attachment bytes
 (linked by URL), real authorship. `--dry-run` prints the mapping and counts
 with no network call; `--limit N` takes the first N issues.
@@ -613,7 +616,9 @@ them. `status_category` picks one transition into a status of the same
 category (names are never matched), `priority_rank` indexes the target
 site's priority catalog, the issue type is matched by name against the
 project's own types, and attachment bytes are uploaded. The same
-`gadak-migrate: <KEY>` footer makes a re-run idempotent, and `--dry-run`,
+`gadak-migrate: <KEY>` footer makes a re-run finish a cut-off run (comments,
+attachments, links, parent and status are compared with the target, and only
+what is missing is sent), failures are listed the same way, and `--dry-run`,
 `--limit N` and `--skip-attachments` work as they do for Linear. Change
 history, wiki pages, real authorship and assignees stay behind; the report
 lists them.
@@ -756,7 +761,7 @@ gadak transition NMB-140 done                 # status category: new | inprogres
 # Prefer the name or the category token over a number: on the built-in tracker
 # transition ids (1..n) and status ids (3, 10000, …) overlap, so a bare number
 # is refused as ambiguous — the refusal names both readings.
-# A category token folds destinations you could not have told apart: two
+# A name or category token folds destinations you could not have told apart: two
 # statuses with the same display name in the same category count as one, and
 # the one the project actually uses wins. Two destinations with *different*
 # names still refuse and name every reading, including the folded ones —
@@ -798,7 +803,7 @@ gadak transition NMB-140 done --field environment=staging
 gadak search NMB-140 --explain                # why each hit ranked: key-exact, key-prefix, or fts
 ```
 
-`--batch -` on comment, transition, assign, and edit reads one JSON object per stdin line (at most 50). A line that fails does not stop the rest; stdout is one envelope row per line (`key`, `ok`, `changed`, `error`; `--json` is JSON lines). `create --batch -` still stops at the first failure.
+`--batch -` on comment, transition, assign, and edit reads one JSON object per stdin line (at most 50). A line that fails does not stop the rest; stdout is one envelope row per line (`key`, `ok`, `changed`, `error`; `--json` is JSON lines). `--json` adds `mirror_stale: true` when the write landed but was not read back (`ok` is true — do not send it again), and `comment_not_posted: true` when the issue was already in the target status, so its comment was not sent (single-key `transition --json` says it too). `create --batch -` still stops at the first failure and names the line. Its fields: `summary`, `type`, `project`, `labels`, `description`, `attach`, `priority`, `parent`, `due`, `fields` (`label` and `body` are accepted for `labels` and `description`); any other name is refused.
 
 `--dry-run` (create, edit, comment and comment edit/rm, transition, close, assign, claim, link, unlink) prints the request the write would send — `{"dry_run":true,"verb":…,"key":…,"request":{…}}` on stdout, "nothing was sent" on stderr — and exits 0 without touching the origin. Resolutions run first, so the plan carries ids, not typed names, and a write that would refuse refuses in dry run too. `create --json` carries the new key at the top level (`key` and `created.key`), plus `resolved` saying which default chose each field (`source`: flag, config, sole, alias, parent, catalog, mirror).
 

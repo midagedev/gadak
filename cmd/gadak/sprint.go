@@ -115,22 +115,16 @@ func sprintAdd(args []string) error {
 		return usageError("sprint", fmt.Sprintf("sprint id must be a number, got %q — `gadak sprint list` has the ids", args[0]))
 	}
 	keys := normalizeKeys(args[1:])
+	if len(keys) == 0 {
+		return usageError("sprint", "usage: gadak sprint add <sprint-id> <KEY>...")
+	}
 	return withKeyWriteSession(keys[0], func(ctx context.Context, cfg *config.Config, db *store.DB, c origin.Writer, src string) error {
 		sb, err := sprintBoardFor(c)
 		if err != nil {
 			return err
 		}
-		if err := sb.MoveToSprint(ctx, id, keys); err != nil {
-			return err
-		}
-		for _, k := range keys {
-			recordAgentWrite(ctx, db, k, "sprint add")
-		}
-		fmt.Fprintf(os.Stdout, "%s\tmoved to sprint %d\n", strings.Join(keys, ","), id)
-		if err := syncer.RefreshAgile(ctx, cfg, db, src); err != nil {
-			return err
-		}
-		return refreshKeys(ctx, cfg, db, keys, src)
+		err = sb.MoveToSprint(ctx, id, keys)
+		return afterSprintMove(ctx, cfg, db, src, "sprint add", keys, fmt.Sprintf("moved to sprint %d", id), err)
 	})
 }
 
@@ -139,23 +133,36 @@ func sprintRemove(args []string) error {
 		return usageError("sprint", "usage: gadak sprint remove <KEY>...")
 	}
 	keys := normalizeKeys(args)
+	if len(keys) == 0 {
+		return usageError("sprint", "usage: gadak sprint remove <KEY>...")
+	}
 	return withKeyWriteSession(keys[0], func(ctx context.Context, cfg *config.Config, db *store.DB, c origin.Writer, src string) error {
 		sb, err := sprintBoardFor(c)
 		if err != nil {
 			return err
 		}
-		if err := sb.MoveToBacklog(ctx, keys); err != nil {
-			return err
-		}
-		for _, k := range keys {
-			recordAgentWrite(ctx, db, k, "sprint remove")
-		}
-		fmt.Fprintf(os.Stdout, "%s\tmoved to the backlog\n", strings.Join(keys, ","))
-		if err := syncer.RefreshAgile(ctx, cfg, db, src); err != nil {
-			return err
-		}
-		return refreshKeys(ctx, cfg, db, keys, src)
+		err = sb.MoveToBacklog(ctx, keys)
+		return afterSprintMove(ctx, cfg, db, src, "sprint remove", keys, "moved to the backlog", err)
 	})
+}
+
+// afterSprintMove is the tail of both moves: the issues that moved — all of
+// them, or those a move that stopped in the middle names — are recorded,
+// printed and re-read, and moveErr is returned.
+func afterSprintMove(ctx context.Context, cfg *config.Config, db *store.DB, src, verb string, keys []string, done string, moveErr error) error {
+	if moveErr != nil {
+		var part *origin.SprintMoveError
+		if !errors.As(moveErr, &part) {
+			return moveErr
+		}
+		keys = part.Moved
+	}
+	for _, k := range keys {
+		recordAgentWrite(ctx, db, k, verb)
+	}
+	fmt.Fprintf(os.Stdout, "%s\t%s\n", strings.Join(keys, ","), done)
+	refreshSprintWrite(ctx, cfg, db, src, keys)
+	return moveErr
 }
 
 func sprintCreate(args []string) error {
@@ -186,7 +193,8 @@ func sprintCreate(args []string) error {
 		// write addressed (an issue key would be a different verb).
 		recordAgentWrite(ctx, db, strconv.FormatInt(s.ID, 10), "sprint create")
 		fmt.Fprintf(os.Stdout, "%d\t%s\t%s\n", s.ID, s.State, s.Name)
-		return syncer.RefreshAgile(ctx, cfg, db, src)
+		refreshSprintWrite(ctx, cfg, db, src, nil)
+		return nil
 	})
 }
 
@@ -225,10 +233,8 @@ func sprintSetState(args []string, state string) error {
 		}
 		recordAgentWrite(ctx, db, strconv.FormatInt(id, 10), "sprint "+stateVerb(state))
 		fmt.Fprintf(os.Stdout, "%d\t%s\t%s\n", s.ID, s.State, s.Name)
-		if err := syncer.RefreshAgile(ctx, cfg, db, src); err != nil {
-			return err
-		}
-		return refreshKeys(ctx, cfg, db, keys, src)
+		refreshSprintWrite(ctx, cfg, db, src, keys)
+		return nil
 	})
 }
 
@@ -251,13 +257,18 @@ func normalizeKeys(in []string) []string {
 	return out
 }
 
-func refreshKeys(ctx context.Context, cfg *config.Config, db *store.DB, keys []string, src string) error {
+// refreshSprintWrite re-reads the sprints and the issues a landed sprint write
+// touched. As for every other verb, a read that fails is a stale cache, not a
+// failed write.
+func refreshSprintWrite(ctx context.Context, cfg *config.Config, db *store.DB, src string, keys []string) {
+	if err := syncer.RefreshAgile(ctx, cfg, db, src); err != nil {
+		warnWriteAppliedMirrorStale("the sprint", err)
+	}
 	for _, k := range keys {
 		if err := syncer.RefreshIssue(ctx, cfg, db, k, src); err != nil {
-			return err
+			warnWriteAppliedMirrorStale(k, err)
 		}
 	}
-	return nil
 }
 
 // sprintShow prints the sprint's daily burn-up, the same series the board

@@ -1,6 +1,7 @@
 package migrate
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -142,9 +143,9 @@ type fakeJira struct {
 	comments    map[string][]json.RawMessage
 	links       []map[string]any
 	transitions map[string]string
-	uploads     map[string][]string
-	// preexisting seeds the scan: target key → description ADF.
-	preexisting map[string]string
+	uploads     map[string][]jira.Attachment
+	// refuse answers a write itself; true means it did.
+	refuse func(w http.ResponseWriter, r *http.Request, body []byte) bool
 	// linkTypes is the site catalog; a test can shorten it.
 	linkTypes string
 	// priorities is the site catalog, most urgent first.
@@ -155,10 +156,9 @@ type fakeJira struct {
 func newFakeJira() *fakeJira {
 	return &fakeJira{
 		created: map[string]map[string]any{}, comments: map[string][]json.RawMessage{},
-		transitions: map[string]string{}, uploads: map[string][]string{},
-		preexisting: map[string]string{},
-		linkTypes:   `{"id":"lt-1","name":"Blocks"},{"id":"lt-2","name":"Relates"}`,
-		priorities:  `{"id":"p1","name":"Highest"},{"id":"p2","name":"High"},{"id":"p3","name":"Medium"},{"id":"p4","name":"Low"},{"id":"p5","name":"Lowest"}`,
+		transitions: map[string]string{}, uploads: map[string][]jira.Attachment{},
+		linkTypes:  `{"id":"lt-1","name":"Blocks"},{"id":"lt-2","name":"Relates"}`,
+		priorities: `{"id":"p1","name":"Highest"},{"id":"p2","name":"High"},{"id":"p3","name":"Medium"},{"id":"p4","name":"Low"},{"id":"p5","name":"Lowest"}`,
 	}
 }
 
@@ -171,6 +171,31 @@ func (f *fakeJira) start(t *testing.T) *jira.Client {
 	return c
 }
 
+// issueJSON is GET /issue/{key}: what the run so far has put there.
+func (f *fakeJira) issueJSON(key string) string {
+	fields := map[string]any{"attachment": f.uploads[key], "labels": f.created[key]["labels"], "parent": f.created[key]["parent"]}
+	category, histories := "new", []any{}
+	if id := f.transitions[key]; id != "" {
+		category = map[string]string{"21": "indeterminate", "31": "done"}[id]
+		histories = append(histories, map[string]any{"items": []any{map[string]any{"fieldId": "status"}}})
+	}
+	fields["status"] = map[string]any{"statusCategory": map[string]any{"key": category}}
+	links := []any{}
+	for _, l := range f.links {
+		in, out := l["inwardIssue"].(map[string]any)["key"], l["outwardIssue"].(map[string]any)["key"]
+		switch key {
+		case in:
+			links = append(links, map[string]any{"type": l["type"], "outwardIssue": l["outwardIssue"]})
+		case out:
+			links = append(links, map[string]any{"type": l["type"], "inwardIssue": l["inwardIssue"]})
+		}
+	}
+	fields["issuelinks"] = links
+	b, _ := json.Marshal(map[string]any{"key": key, "fields": fields,
+		"changelog": map[string]any{"total": len(histories), "histories": histories}})
+	return string(b)
+}
+
 func (f *fakeJira) serve(t *testing.T) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -178,6 +203,9 @@ func (f *fakeJira) serve(t *testing.T) http.HandlerFunc {
 		defer f.mu.Unlock()
 		p := r.URL.Path
 		w.Header().Set("Content-Type", "application/json")
+		if f.refuse != nil && f.refuse(w, r, body) {
+			return
+		}
 		switch {
 		case r.Method == "GET" && strings.HasSuffix(p, "/issue/createmeta"):
 			// Sub-task first on purpose: the default type must skip it.
@@ -197,7 +225,8 @@ func (f *fakeJira) serve(t *testing.T) http.HandlerFunc {
 				t.Errorf("the idempotency scan must ask for the footer marker: %q", q.JQL)
 			}
 			rows := []string{}
-			for key, desc := range f.preexisting {
+			for _, key := range f.order {
+				desc, _ := json.Marshal(f.created[key]["description"])
 				rows = append(rows, fmt.Sprintf(`{"key":%q,"fields":{"description":%s}}`, key, desc))
 			}
 			fmt.Fprintf(w, `{"issues":[%s],"isLast":true}`, strings.Join(rows, ","))
@@ -243,8 +272,32 @@ func (f *fakeJira) serve(t *testing.T) http.HandlerFunc {
 			w.WriteHeader(http.StatusCreated)
 		case r.Method == "POST" && strings.HasSuffix(p, "/attachments"):
 			key := issueKeyOf(p, "/attachments")
-			f.uploads[key] = append(f.uploads[key], "1")
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			file, head, err := r.FormFile("file")
+			if err != nil {
+				t.Errorf("upload body: %v", err)
+				return
+			}
+			_ = file.Close()
+			f.uploads[key] = append(f.uploads[key], jira.Attachment{Filename: head.Filename, Size: head.Size})
 			fmt.Fprint(w, `[{"id":"att-1","filename":"notes.txt"}]`)
+		case r.Method == "GET" && strings.HasSuffix(p, "/comment"):
+			rows := []any{}
+			for _, b := range f.comments[issueKeyOf(p, "/comment")] {
+				rows = append(rows, map[string]any{"body": b})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"comments": rows, "total": len(rows)})
+		case r.Method == "GET" && f.created[issueKeyOf(p, "")] != nil:
+			fmt.Fprint(w, f.issueJSON(issueKeyOf(p, "")))
+		case r.Method == "PUT" && f.created[issueKeyOf(p, "")] != nil:
+			var in struct {
+				Fields map[string]any `json:"fields"`
+			}
+			_ = json.Unmarshal(body, &in)
+			for k, v := range in.Fields {
+				f.created[issueKeyOf(p, "")][k] = v
+			}
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected request: %s %s", r.Method, p)
 			w.WriteHeader(http.StatusBadRequest)
@@ -326,15 +379,17 @@ func TestToJiraCreatesIssuesCommentsLinksAndParent(t *testing.T) {
 	if !strings.HasPrefix(text, "Ada · 2026-01-01T01:00:00.000Z") || !strings.Contains(text, "first") {
 		t.Errorf("comment body = %q, want the author·time header then the body", text)
 	}
-	// One link, of the site's Blocks type, in the source's direction.
+	// One link, of the site's Blocks type, in the source's direction: the
+	// child blocks the parent, so the child is the link's inward end
+	// (origin.ResolveLinkType; TestToJiraKeepsLinkDirection reads it back).
 	if len(f.links) != 1 {
 		t.Fatalf("links = %+v, want 1", f.links)
 	}
 	l := f.links[0]
 	if l["type"].(map[string]any)["id"] != "lt-1" ||
-		l["outwardIssue"].(map[string]any)["key"] != childKey ||
-		l["inwardIssue"].(map[string]any)["key"] != parentKey {
-		t.Errorf("link = %+v, want lt-1 %s → %s", l, childKey, parentKey)
+		l["inwardIssue"].(map[string]any)["key"] != childKey ||
+		l["outwardIssue"].(map[string]any)["key"] != parentKey {
+		t.Errorf("link = %+v, want lt-1, inward end %s, outward end %s", l, childKey, parentKey)
 	}
 	byMetric := map[string]VerifyRow{}
 	for _, r := range rep.Counts {
@@ -370,26 +425,22 @@ func TestToJiraTransitionsByCategoryNotName(t *testing.T) {
 }
 
 // Re-running over a project that already holds the run's output writes
-// nothing: the footer scan matches every issue and the report counts them
-// as already there.
+// nothing: every issue and every child is found at the target and counted as
+// already there.
 func TestToJiraReRunSkipsEverything(t *testing.T) {
 	f := newFakeJira()
 	c := f.start(t)
 	if _, err := ToJira(context.Background(), c, fixtureDoc(), nil, JiraOptions{ProjectKey: "ENG"}); err != nil {
 		t.Fatal(err)
 	}
-	// Feed the first run's descriptions back as the site's existing rows.
-	for key, fields := range f.created {
-		desc, err := json.Marshal(fields["description"])
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.preexisting[key] = string(desc)
-	}
 	before := len(f.created)
-	f.comments = map[string][]json.RawMessage{}
-	f.links = nil
-	f.transitions = map[string]string{}
+	f.refuse = func(w http.ResponseWriter, r *http.Request, _ []byte) bool {
+		if r.Method == "GET" || strings.HasSuffix(r.URL.Path, "/search/jql") {
+			return false
+		}
+		t.Errorf("the re-run wrote: %s %s", r.Method, r.URL.Path)
+		return false
+	}
 
 	rep, err := ToJira(context.Background(), c, fixtureDoc(), nil, JiraOptions{ProjectKey: "ENG"})
 	if err != nil {
@@ -398,14 +449,11 @@ func TestToJiraReRunSkipsEverything(t *testing.T) {
 	if len(f.created) != before {
 		t.Fatalf("the re-run created %d more issues", len(f.created)-before)
 	}
-	if len(f.comments) != 0 || len(f.links) != 0 || len(f.transitions) != 0 {
-		t.Fatalf("the re-run wrote children: comments %v links %v transitions %v", f.comments, f.links, f.transitions)
-	}
 	byMetric := map[string]VerifyRow{}
 	for _, r := range rep.Counts {
 		byMetric[r.Metric] = r
 	}
-	for _, m := range []string{"issues", "comments", "parents", "links"} {
+	for _, m := range []string{"issues", "statuses", "comments", "parents", "links", "labels"} {
 		r := byMetric[m]
 		if r.Skipped != r.Source || r.Migrated != r.Source {
 			t.Errorf("%s row %+v, want everything counted as already there", m, r)

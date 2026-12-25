@@ -3,8 +3,10 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/midagedev/gadak/internal/fields"
+	"io"
 	"os"
 	"sort"
 	"strconv"
@@ -32,6 +34,27 @@ type batchResult struct {
 	Error        string `json:"error"`
 	TransitionID string `json:"transition_id,omitempty"`
 	MirrorStale  bool   `json:"mirror_stale,omitempty"`
+	// CommentNotPosted: a transition line whose issue was already there, so
+	// nothing was sent, its comment included (GDK-2167).
+	CommentNotPosted bool `json:"comment_not_posted,omitempty"`
+}
+
+// batchLineBytes is the longest --batch line. A body of 32,767 characters,
+// Jira's own limit, is about 100 KB in Korean and twice that when the line
+// escapes it.
+const batchLineBytes = 16 << 20
+
+func newBatchScanner(r io.Reader) *bufio.Scanner {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(nil, batchLineBytes)
+	return sc
+}
+
+func batchReadError(line int, err error) error {
+	if errors.Is(err, bufio.ErrTooLong) {
+		return fmt.Errorf("line %d: longer than %d MB", line, batchLineBytes>>20)
+	}
+	return fmt.Errorf("line %d: reading --batch stdin: %w", line, err)
 }
 
 // rejectBatchFlag is the create.go --batch idiom: only `-` (stdin JSON
@@ -102,10 +125,11 @@ func runWriteBatch(verb string, asJSON, dryRunPlan bool, apply func(raw string) 
 }
 
 func readBatchLines() ([]string, error) {
-	sc := bufio.NewScanner(os.Stdin)
+	sc := newBatchScanner(os.Stdin)
 	var lines []string
-	n := 0
+	n, lineNo := 0, 0
 	for sc.Scan() {
+		lineNo++
 		raw := strings.TrimSpace(sc.Text())
 		if raw == "" {
 			continue
@@ -116,7 +140,7 @@ func readBatchLines() ([]string, error) {
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("reading --batch stdin: %w", err)
+		return nil, batchReadError(lineNo+1, err)
 	}
 	if n > batchLineLimit {
 		return nil, fmt.Errorf("--batch accepts at most %d lines (an origin API courtesy, not a gadak database limit); got %d", batchLineLimit, n)
@@ -188,9 +212,8 @@ func parseBatchLine(raw string, accepted []string) (obj map[string]json.RawMessa
 }
 
 func decodeBatchObject(raw string, accepted []string) (map[string]json.RawMessage, error) {
-	dec := json.NewDecoder(strings.NewReader(raw))
 	var obj map[string]json.RawMessage
-	if err := dec.Decode(&obj); err != nil {
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
 		return nil, fmt.Errorf("invalid JSON: %w", err)
 	}
 	if obj == nil {

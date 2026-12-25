@@ -3698,3 +3698,13 @@ func TestWebCommentCarriesNoActorTrailer(t *testing.T) {
 		t.Fatalf("comment text missing: %s", sent)
 	}
 }
+
+// A Jira Server takes a string where Cloud takes a document (GDK-2160).
+func TestTransitionCommentOnServerIsAString(t *testing.T) {
+	f, h, cfg := writable(t)
+	cfg.Kind, cfg.Email, cfg.AccountID = config.OriginJiraServer, "", ""
+	rec := send(t, h, http.MethodPost, apiBase+"NMB-1/transition/", `{"transition_id":"31","comment":"closing *out*"}`)
+	if raw := string(f.bodies["POST /issue/NMB-1/transitions"]); !strings.Contains(raw, `"body":"closing *out*"`) {
+		t.Errorf("transition sent %s, want the comment as a string (%s)", raw, rec.Body.String())
+	}
+}

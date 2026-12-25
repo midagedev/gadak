@@ -270,3 +270,41 @@ func TestPickPrecedenceUnchangedByFold(t *testing.T) {
 		}
 	}
 }
+
+// GDK-2163: a transition named after another one's status, and one name on two
+// transitions that lead to different places. Both used to take the first.
+func TestPickNameWithSeveralDestinationsIsRefused(t *testing.T) {
+	for name, list := range map[string][]jira.Transition{
+		"transition name and status name": {
+			tr("1", "Done", "6", "Rejected", "done"),
+			tr("2", "Finish", "5", "Done", "done"),
+		},
+		"one transition name twice": {
+			tr("1", "Done", "6", "Rejected", "done"),
+			tr("2", "Done", "5", "Finished", "done"),
+		},
+	} {
+		_, err := PickTransition("GDK-1", "Done", list)
+		var amb *AmbiguousTransitionError
+		if !errors.As(err, &amb) || !IsRefused(err) || len(amb.Candidates) != 2 {
+			t.Errorf("%s: err = %v, want a refusal with both", name, err)
+		}
+	}
+}
+
+// Several ways to one destination are one answer, and so are two statuses
+// that look the same, as for a category (GDK-1356).
+func TestPickNameWithOneDestinationWorks(t *testing.T) {
+	list := []jira.Transition{
+		tr("1", "Reopen", "10", "To Do", "new"),
+		tr("2", "Back", "10", "To Do", "new"),
+		tr("4", "In Progress", "3", "In Progress", "indeterminate"),
+		tr("5", "In Progress", "10001", "In Progress", "indeterminate"),
+	}
+	use := PickOptions{StatusUse: func(id string) int { return map[string]int{"10001": 8}[id] }}
+	for want, id := range map[string]string{"to do": "1", "Back": "2", "In Progress": "5"} {
+		if got, err := PickTransitionWith("GDK-1", want, list, use); err != nil || got != id {
+			t.Errorf("%q → %q (%v), want %q", want, got, err, id)
+		}
+	}
+}

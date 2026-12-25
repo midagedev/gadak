@@ -50,7 +50,10 @@ type Request struct {
 	TransitionID string
 	Resolution   string
 	Fields       map[string]any
-	Comment      string
+	// Comment is the finished body for this origin (origin.TextBody), nil for
+	// none: a Jira Server takes a string where the others take a document, and
+	// only package origin decides that (GDK-2160).
+	Comment json.RawMessage
 	// StatusUse is an optional read of the local mirror: how many issues sit
 	// in statusID right now. It is consulted only to break a tie between two
 	// destination statuses that display the same name in the same category
@@ -64,6 +67,8 @@ type Request struct {
 // comment). A named or id miss is still an error, not a no-op.
 type Result struct {
 	Changed bool `json:"changed"`
+	// To is the status the fired transition leads to; zero when none fired.
+	To jira.Status `json:"-"`
 }
 
 // issueStatusReader is GET /issue/{key}?fields=status,assignee — the origin
@@ -112,71 +117,66 @@ func IsRefused(err error) bool {
 // origin already reports is a no-op success (Changed=false). It does not
 // refresh the mirror — that tail is mutate.
 func Apply(ctx context.Context, o Origin, cfg *config.Config, req Request) (Result, error) {
-	list, err := o.Transitions(ctx, req.Key)
+	selected, assembled, err := plan(ctx, o, cfg, req)
 	if err != nil {
 		return Result{}, err
 	}
-	id, noop, pickErr, err := resolveTransition(ctx, o, req.Key, req.Target, req.TransitionID, list, req.StatusUse)
-	if err != nil {
-		return Result{}, err
-	}
-	if noop {
+	if selected == nil {
 		return Result{Changed: false}, nil
 	}
-	if pickErr != nil {
-		// Pick misses are already *Refused (pick.go) — pass through verbatim.
-		return Result{}, pickErr
-	}
-	selected := byID(list, id)
-	assembled, err := assembleFields(ctx, o, cfg, selected, req.Resolution, req.Fields)
-	if err != nil {
-		return Result{}, err
-	}
-	if missing := missingRequired(selected, assembled); len(missing) > 0 {
-		parts := make([]string, 0, len(missing))
-		for _, k := range missing {
-			parts = append(parts, formatField(k, selected.Fields[k]))
-		}
-		return Result{}, &RequiredFieldsError{Key: req.Key, TransitionName: selected.Name, FormattedFields: parts}
-	}
-	var comment json.RawMessage
-	if strings.TrimSpace(req.Comment) != "" {
-		comment = jira.Doc(req.Comment, nil)
-	}
-	if err := o.Transition(ctx, req.Key, id, assembled, comment); err != nil {
-		if hint := describeFields(selected); hint != "" {
+	if err := o.Transition(ctx, req.Key, selected.ID, assembled, req.Comment); err != nil {
+		if hint := describeFields(*selected); hint != "" {
 			return Result{}, fmt.Errorf("%w\n%s", err, hint)
 		}
 		return Result{}, err
 	}
-	return Result{Changed: true}, nil
+	return Result{Changed: true, To: selected.To}, nil
 }
 
 // Preview answers what Apply would do without writing: the resolved
 // transition id when one would fire (changed=true), or the category no-op
 // (changed=false, empty id). It exists so a dry-run cannot drift from the
-// real write — both run resolveTransition. A pick miss that is not a no-op
-// returns the pick error. statusUse is Request.StatusUse: a dry run that
-// skipped it could name a different transition id than the write, which is
-// the one thing a dry run must not do.
-func Preview(ctx context.Context, o Origin, key, target string, statusUse func(statusID string) int) (id string, changed bool, err error) {
-	list, err := o.Transitions(ctx, key)
-	if err != nil {
+// real write: both run plan, so whatever plan refuses is refused here with
+// the same error (GDK-2164).
+func Preview(ctx context.Context, o Origin, cfg *config.Config, req Request) (id string, changed bool, err error) {
+	selected, _, err := plan(ctx, o, cfg, req)
+	if err != nil || selected == nil {
 		return "", false, err
 	}
-	// Preview is the CLI dry-run, whose target is human vocabulary; the
-	// machine path (TransitionID) has nothing to preview.
-	id, noop, pickErr, err := resolveTransition(ctx, o, key, target, "", list, statusUse)
+	return selected.ID, true, nil
+}
+
+// plan is everything Apply decides before it writes: which transition, and
+// the fields that go with it. selected is nil when there is nothing to do.
+func plan(ctx context.Context, o Origin, cfg *config.Config, req Request) (selected *jira.Transition, assembled map[string]any, err error) {
+	list, err := o.Transitions(ctx, req.Key)
 	if err != nil {
-		return "", false, err
+		return nil, nil, err
+	}
+	id, noop, pickErr, err := resolveTransition(ctx, o, req.Key, req.Target, req.TransitionID, list, req.StatusUse)
+	if err != nil {
+		return nil, nil, err
 	}
 	if noop {
-		return "", false, nil
+		return nil, nil, nil
 	}
 	if pickErr != nil {
-		return "", false, pickErr
+		// Pick misses are already *Refused (pick.go) — pass through verbatim.
+		return nil, nil, pickErr
 	}
-	return id, true, nil
+	t := byID(list, id)
+	assembled, err = assembleFields(ctx, o, cfg, t, req.Resolution, req.Fields)
+	if err != nil {
+		return nil, nil, err
+	}
+	if missing := missingRequired(t, assembled); len(missing) > 0 {
+		parts := make([]string, 0, len(missing))
+		for _, k := range missing {
+			parts = append(parts, formatField(k, t.Fields[k]))
+		}
+		return nil, nil, &RequiredFieldsError{Key: req.Key, TransitionName: t.Name, FormattedFields: parts}
+	}
+	return &t, assembled, nil
 }
 
 // resolveTransition is the one owner of "what does this target mean right

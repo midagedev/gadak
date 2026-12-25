@@ -496,7 +496,7 @@ func runEditBatch(asJSON, dryRun bool, base editChange) error {
 			return verifyEditLanded(pre, lookupOne(db, key), ch)
 		})
 		if err != nil {
-			return batchErr(key, wrote, err)
+			return batchAfterWrite(key, wrote, err)
 		}
 		return batchOK(key, true)
 	})

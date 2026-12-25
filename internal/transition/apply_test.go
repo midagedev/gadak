@@ -227,7 +227,7 @@ func TestApplyNoCatalogOriginRefusesName(t *testing.T) {
 
 func TestApplyCommentSendsADF(t *testing.T) {
 	s := &stubOrigin{list: []jira.Transition{doneClose()}}
-	if _, err := Apply(context.Background(), s, nil, Request{Key: "NMB-1", Target: "done", Comment: "closing out"}); err != nil {
+	if _, err := Apply(context.Background(), s, nil, Request{Key: "NMB-1", Target: "done", Comment: jira.Doc("closing out", nil)}); err != nil {
 		t.Fatal(err)
 	}
 	want := string(jira.Doc("closing out", nil))
@@ -301,7 +301,7 @@ func TestApplyDoesNotMutateCallerFields(t *testing.T) {
 // must not POST, including a -m comment that would otherwise duplicate.
 func TestApplyCategoryTokenAlreadyThereIsNoop(t *testing.T) {
 	s := &stubOrigin{list: nil, status: doneStatus()}
-	res, err := Apply(context.Background(), s, nil, Request{Key: "NMB-1", Target: "done", Comment: "retry"})
+	res, err := Apply(context.Background(), s, nil, Request{Key: "NMB-1", Target: "done", Comment: jira.Doc("retry", nil)})
 	if err != nil {
 		t.Fatalf("already in target category must succeed, got %v", err)
 	}
@@ -387,7 +387,7 @@ func TestApplyIssueStatusErrorSurfaces(t *testing.T) {
 // comment. The category gate must hold on both pick outcomes.
 func TestApplyCategorySelfLoopIsNoop(t *testing.T) {
 	s := &stubOrigin{list: []jira.Transition{doneClose()}, status: doneStatus()}
-	res, err := Apply(context.Background(), s, nil, Request{Key: "NMB-1", Target: "done", Comment: "retry"})
+	res, err := Apply(context.Background(), s, nil, Request{Key: "NMB-1", Target: "done", Comment: jira.Doc("retry", nil)})
 	if err != nil {
 		t.Fatalf("self-loop retry must succeed as a no-op, got %v", err)
 	}
@@ -401,7 +401,7 @@ func TestApplyCategorySelfLoopIsNoop(t *testing.T) {
 
 func TestPreviewCategorySelfLoopIsNoop(t *testing.T) {
 	s := &stubOrigin{list: []jira.Transition{doneClose()}, status: doneStatus()}
-	id, changed, err := Preview(context.Background(), s, "NMB-1", "done", nil)
+	id, changed, err := Preview(context.Background(), s, nil, Request{Key: "NMB-1", Target: "done"})
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
@@ -428,5 +428,33 @@ func TestApplyCategoryGateCosts(t *testing.T) {
 	}
 	if named.statusN != 0 {
 		t.Fatalf("named target paid %d status lookups, want 0", named.statusN)
+	}
+}
+
+// A preview refuses what the write would refuse, with the write's own error
+// (GDK-2164).
+func TestPreviewRefusesWhatApplyRefuses(t *testing.T) {
+	for name, tc := range map[string]struct {
+		list []jira.Transition
+		req  Request
+	}{
+		"required field": {[]jira.Transition{requiredResolution()}, Request{Key: "NMB-1", Target: "done"}},
+		"resolution":     {[]jira.Transition{requiredResolution()}, Request{Key: "NMB-1", Target: "done", Resolution: "Mystery"}},
+		"target":         {[]jira.Transition{doneClose()}, Request{Key: "NMB-1", Target: "nonsense"}},
+	} {
+		s := &stubOrigin{list: tc.list}
+		_, _, perr := Preview(context.Background(), s, nil, tc.req)
+		_, aerr := Apply(context.Background(), s, nil, tc.req)
+		if perr == nil || aerr == nil || perr.Error() != aerr.Error() || !IsRefused(perr) {
+			t.Errorf("%s: preview says %v, the write says %v", name, perr, aerr)
+		}
+		if s.posted {
+			t.Errorf("%s: something was sent", name)
+		}
+	}
+	s := &stubOrigin{list: []jira.Transition{requiredResolution()}}
+	id, changed, err := Preview(context.Background(), s, nil, Request{Key: "NMB-1", Target: "done", Resolution: "Won't Do"})
+	if err != nil || !changed || id != "41" {
+		t.Fatalf("id=%q changed=%v err=%v, want a plan for 41", id, changed, err)
 	}
 }

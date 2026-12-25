@@ -380,6 +380,22 @@ type SprintBoard interface {
 	UpdateSprint(ctx context.Context, sprintID int64, fields map[string]any) (Sprint, error)
 }
 
+// SprintMoveError is a move that stopped after some of its issues had moved.
+// NotMoved starts with the one that failed. A move that failed before any
+// issue moved returns the origin's own error.
+type SprintMoveError struct {
+	Moved    []string
+	NotMoved []string
+	Err      error
+}
+
+func (e *SprintMoveError) Error() string {
+	return fmt.Sprintf("moving %s failed: %v (moved: %s; not moved: %s)",
+		e.NotMoved[0], e.Err, strings.Join(e.Moved, ", "), strings.Join(e.NotMoved, ", "))
+}
+
+func (e *SprintMoveError) Unwrap() error { return e.Err }
+
 // Sprint is one sprint as the origin states it back after a write.
 type Sprint struct {
 	ID    int64

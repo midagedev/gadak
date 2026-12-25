@@ -28,6 +28,11 @@ type fakeOrigin struct {
 	calls       []string
 	// claimID records the transition id the atomic route was handed.
 	claimID string
+	// assignErr refuses SetAssignee; readFailsAfter > 0 fails every
+	// IssueStatus after that many.
+	assignErr      error
+	readFailsAfter int
+	reads          int
 }
 
 func (f *fakeOrigin) Transitions(_ context.Context, _ string) ([]jira.Transition, error) {
@@ -58,6 +63,10 @@ func (f *fakeOrigin) Myself(_ context.Context) (jira.User, error) {
 }
 
 func (f *fakeOrigin) IssueStatus(_ context.Context, _ string) (jira.Status, *jira.User, error) {
+	f.reads++
+	if f.readFailsAfter > 0 && f.reads > f.readFailsAfter {
+		return jira.Status{}, nil, errors.New("no answer")
+	}
 	if f.readErr != nil {
 		return jira.Status{}, nil, f.readErr
 	}
@@ -66,6 +75,9 @@ func (f *fakeOrigin) IssueStatus(_ context.Context, _ string) (jira.Status, *jir
 
 func (f *fakeOrigin) SetAssignee(_ context.Context, _, id string) error {
 	f.calls = append(f.calls, "assignee:"+id)
+	if f.assignErr != nil {
+		return f.assignErr
+	}
 	f.hold = &jira.User{AccountID: id, DisplayName: f.me.DisplayName}
 	return nil
 }
@@ -409,5 +421,37 @@ func TestApplyOtherErrorPassesThrough(t *testing.T) {
 	f := &fakeOrigin{me: me, claimErr: &jira.APIError{Status: 400, Messages: []string{"no in-progress transition available"}}}
 	if _, err := Apply(context.Background(), f, nil, Request{Key: "NMB-1"}); err == nil || !strings.Contains(err.Error(), "no in-progress transition available") {
 		t.Fatalf("want pass-through, got %v", err)
+	}
+}
+
+// GDK-2165: the transition landed and the assignment did not. The error says
+// both, so nobody reads it as "nothing happened".
+func TestApplyCloudFallbackAssigneeRefused(t *testing.T) {
+	refused := &jira.APIError{Status: 403}
+	o := &fakeOrigin{me: me, st: toDoStatus(), claimErr: &jira.APIError{Status: 404}, transitions: cloudTransitions(), assignErr: refused}
+	_, err := Apply(context.Background(), o, nil, Request{Key: "NMB-1"})
+	var half *UnassignedError
+	if !errors.As(err, &half) || !errors.Is(err, refused) {
+		t.Fatalf("err = %v, want an UnassignedError around the refusal", err)
+	}
+	if want := "NMB-1 is now In Progress, but it was not assigned to you: "; !strings.HasPrefix(err.Error(), want) {
+		t.Fatalf("err = %q, want %q first", err, want)
+	}
+	// Nothing moved: the origin's own error is the whole story.
+	o = &fakeOrigin{me: me, st: inProgressStatus(), claimErr: &jira.APIError{Status: 404}, assignErr: refused}
+	if _, err = Apply(context.Background(), o, nil, Request{Key: "NMB-1"}); !errors.Is(err, refused) || errors.As(err, &half) {
+		t.Fatalf("err = %v, want the bare refusal", err)
+	}
+}
+
+// Both writes landed; only the closing read failed. That is a claim.
+func TestApplyCloudFallbackClosingReadFails(t *testing.T) {
+	o := &fakeOrigin{me: me, st: toDoStatus(), claimErr: &jira.APIError{Status: 404}, transitions: cloudTransitions(), readFailsAfter: 2}
+	res, err := Apply(context.Background(), o, nil, Request{Key: "NMB-1"})
+	if err != nil {
+		t.Fatalf("a claim that landed was reported as failed: %v", err)
+	}
+	if res.AssigneeID != me.AccountID || res.StatusCategory != "inprogress" {
+		t.Fatalf("result = %+v, want me and in progress", res)
 	}
 }

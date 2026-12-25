@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -292,19 +293,21 @@ func migrateToLinear(target, from, team, projects string, limit int, dryRun, jso
 			return err
 		}
 	}
-	rep, err := migrate.ToLinear(ctx, client, doc, stats, opt)
-	if err != nil {
-		return err
+	// A run that ended with something missing has both: the report says what,
+	// the error makes the exit code say so too.
+	rep, runErr := migrate.ToLinear(ctx, client, doc, stats, opt)
+	if rep == nil {
+		return runErr
 	}
 	if jsonOut {
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{
+		return errors.Join(json.NewEncoder(os.Stdout).Encode(map[string]any{
 			"workspace": target, "from": from, "to": "linear", "stats": stats, "report": rep,
-		})
+		}), runErr)
 	}
 	printMigrateToReport(os.Stdout, from, target,
 		fmt.Sprintf("Linear team %s", rep.Team), rep.DryRun,
-		stats.Projects, rep.Mapping, rep.Counts, rep.NotMigrated, rep.Warnings)
-	return nil
+		stats.Projects, rep.Mapping, rep.Counts, rep.NotMigrated, rep.Warnings, rep.Failed)
+	return runErr
 }
 
 func splitCSV(s string) []string {
@@ -511,22 +514,22 @@ func migrateToJira(target, from, project, projects string, limit int, skipAttach
 		}
 	}
 
-	rep, err := migrate.ToJira(ctx, client, doc, stats, migrate.JiraOptions{
-		ProjectKey: project, Limit: limit, DryRun: dryRun,
+	rep, runErr := migrate.ToJira(ctx, client, doc, stats, migrate.JiraOptions{
+		ProjectKey: project, Limit: limit, DryRun: dryRun, Target: tcfg,
 		SkipAttachments: skipAttach, Progress: os.Stderr, Fetch: fetch,
 	})
-	if err != nil {
-		return err
+	if rep == nil {
+		return runErr
 	}
 	if jsonOut {
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{
+		return errors.Join(json.NewEncoder(os.Stdout).Encode(map[string]any{
 			"workspace": target, "from": from, "to": "jira", "stats": stats, "report": rep,
-		})
+		}), runErr)
 	}
 	printMigrateToReport(os.Stdout, from, target,
 		fmt.Sprintf("Jira project %s", rep.Project), rep.DryRun,
-		stats.Projects, rep.Mapping, rep.Counts, rep.NotMigrated, rep.Warnings)
-	return nil
+		stats.Projects, rep.Mapping, rep.Counts, rep.NotMigrated, rep.Warnings, rep.Failed)
+	return runErr
 }
 
 // printMigrateToReport is the human report both write destinations share:
@@ -534,7 +537,7 @@ func migrateToJira(target, from, project, projects string, limit int, skipAttach
 // stayed behind. A row whose migrated count differs from the source is
 // marked, because that is the line a reader has to act on.
 func printMigrateToReport(w *os.File, from, target, dest string, dryRun bool,
-	projects, mapping []string, counts []migrate.VerifyRow, notMigrated, warnings []string) {
+	projects, mapping []string, counts []migrate.VerifyRow, notMigrated, warnings, failed []string) {
 	verb := "migrated"
 	if dryRun {
 		verb = "dry-run:"
@@ -558,6 +561,12 @@ func printMigrateToReport(w *os.File, from, target, dest string, dryRun bool,
 	}
 	for _, wn := range warnings {
 		fmt.Fprintf(w, "warning: %s\n", wn)
+	}
+	if len(failed) > 0 {
+		fmt.Fprintln(w, "\nfailed:")
+		for _, f := range failed {
+			fmt.Fprintf(w, "  %s\n", f)
+		}
 	}
 	if !dryRun {
 		fmt.Fprintf(w, "\nnext: gadak --workspace %s sync\n", target)

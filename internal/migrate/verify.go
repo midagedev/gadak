@@ -28,6 +28,9 @@ type reportCore struct {
 	Mapping     []string    `json:"mapping"`
 	NotMigrated []string    `json:"not_migrated"`
 	Warnings    []string    `json:"warnings,omitempty"`
+	// Failed lists what is not known to have arrived, one line each with the
+	// source key first. Not empty means the run ends in an error.
+	Failed []string `json:"failed,omitempty"`
 }
 
 // addCountRow appends one axis of the count table: what the source export

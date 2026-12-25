@@ -2,9 +2,11 @@ package origin
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/midagedev/gadak/internal/adf"
 	"github.com/midagedev/gadak/internal/config"
+	"github.com/midagedev/gadak/internal/jira"
 )
 
 // BodyDialect is how this workspace's origin holds an issue body (GDK-1637):
@@ -31,6 +33,15 @@ func BodyValue(cfg *config.Config, text string, doc json.RawMessage) json.RawMes
 		return b
 	}
 	return doc
+}
+
+// TextBody is BodyValue for text with no mentions and no media: nil when it is
+// blank.
+func TextBody(cfg *config.Config, text string) json.RawMessage {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	return BodyValue(cfg, text, jira.Doc(text, nil))
 }
 
 // RefuseBodyPlaceholders is the gate every text→body write without a body to

@@ -93,6 +93,21 @@ func (e *TakenError) Error() string {
 	return fmt.Sprintf("%s is already claimed by %s", e.Key, holder)
 }
 
+// UnassignedError is the fallback's half-done claim: the transition landed and
+// the assignment after it did not (GDK-2165). The issue has changed on the
+// origin, so a caller re-reads it before reporting this.
+type UnassignedError struct {
+	Key    string
+	Status string
+	Err    error
+}
+
+func (e *UnassignedError) Error() string {
+	return fmt.Sprintf("%s is now %s, but it was not assigned to you: %v", e.Key, e.Status, e.Err)
+}
+
+func (e *UnassignedError) Unwrap() error { return e.Err }
+
 // Apply claims req.Key on the origin. Built-in and paired origins answer
 // the atomic route; a 404 means the origin has no claim route (Cloud — or
 // the issue does not exist, which the fallback's read then reports honestly)
@@ -100,7 +115,7 @@ func (e *TakenError) Error() string {
 // tail is the write verb's, same as transition.
 func Apply(ctx context.Context, o Origin, cfg *config.Config, req Request) (Result, error) {
 	if req.TransitionID != "" {
-		id, err := resolveExplicitTransition(ctx, o, req.Key, req.TransitionID)
+		id, err := ResolveTransition(ctx, o, req)
 		if err != nil {
 			return Result{}, err
 		}
@@ -150,6 +165,7 @@ func cloudFallback(ctx context.Context, o Origin, cfg *config.Config, req Reques
 		}
 		return Result{}, &TakenError{Key: req.Key, Holder: name}
 	}
+	moved := false
 	if !inProgress {
 		target := categoryInProgress
 		if req.TransitionID != "" {
@@ -158,24 +174,33 @@ func cloudFallback(ctx context.Context, o Origin, cfg *config.Config, req Reques
 		// Same StatusUse the CLI transition write passes (GDK-1521): a bare
 		// claim on a board with a phantom same-named In Progress must land
 		// on the destination the mirror holds in use, not on payload order.
-		if _, err := transition.Apply(ctx, o, cfg, transition.Request{
+		res, err := transition.Apply(ctx, o, cfg, transition.Request{
 			Key:       req.Key,
 			Target:    target,
 			StatusUse: req.StatusUse,
-		}); err != nil {
+		})
+		if err != nil {
 			return Result{}, err
+		}
+		if moved = res.Changed; moved {
+			st = res.To
 		}
 	}
 	if holder == nil || holder.ID() != me.ID() {
 		if err := o.SetAssignee(ctx, req.Key, me.ID()); err != nil {
+			if moved {
+				return Result{}, &UnassignedError{Key: req.Key, Status: st.Name, Err: err}
+			}
 			return Result{}, err
 		}
 	}
 	// Re-read: the two writes may have moved either field, and the result
-	// line should say what is true now, not what the fallback assumed.
-	st, who, err := o.IssueStatus(ctx, req.Key)
-	if err != nil {
-		return Result{}, err
+	// line should say what is true now, not what the fallback assumed. Both
+	// have landed, so a read that fails leaves what they set — the claim is
+	// not undone by it.
+	now, who, err := o.IssueStatus(ctx, req.Key)
+	if err == nil {
+		st = now
 	}
 	who = coalesceUser(who, me)
 	return Result{
@@ -191,16 +216,16 @@ func cloudFallback(ctx context.Context, o Origin, cfg *config.Config, req Reques
 	}, nil
 }
 
-// resolveExplicitTransition turns whatever the caller passed (transition id,
+// ResolveTransition turns whatever the caller passed (transition id,
 // status id, name) into the one transition id both write paths take, and
 // refuses a destination outside the in-progress category — claim moves an
 // issue into progress; anything else is `gadak transition`.
-func resolveExplicitTransition(ctx context.Context, o Origin, key, want string) (string, error) {
-	list, err := o.Transitions(ctx, key)
+func ResolveTransition(ctx context.Context, o Origin, req Request) (string, error) {
+	list, err := o.Transitions(ctx, req.Key)
 	if err != nil {
 		return "", err
 	}
-	id, err := transition.PickTransition(key, want, list)
+	id, err := transition.PickTransitionWith(req.Key, req.TransitionID, list, transition.PickOptions{StatusUse: req.StatusUse})
 	if err != nil {
 		return "", err
 	}

@@ -787,7 +787,7 @@ var helps = map[string]cmdHelp{
 		seeAlso: []string{"gadak link", "gadak unlink", "gadak issue", "gadak workspaces"},
 	},
 	"migrate": {
-		summary: "export a workspace's mirror into a new workspace on the built-in tracker — issues, comments, history, links, attachments, and wiki pages leave with you; ends with a source-vs-migrated count report. --to linear --team <KEY> and --to jira --project <KEY> send the issues into an existing Linear team or Jira project instead, through the credential of the workspace the command runs in (history and wiki pages stay behind either way, and the report says so)",
+		summary: "export a workspace's mirror into a new workspace on the built-in tracker — issues, comments, history, links, attachments, and wiki pages leave with you; ends with a source-vs-migrated count report. --to linear --team <KEY> and --to jira --project <KEY> send the issues into an existing Linear team or Jira project instead, through the credential of the workspace the command runs in (history and wiki pages stay behind either way, and the report says so); run it again to finish one that was cut off — only what is missing is sent",
 		usage: "gadak --workspace <new name> migrate --from <workspace> [--projects A,B] [--spaces X,Y] [--skip-attachments] [--json]\n" +
 			"| gadak --workspace <linear workspace> migrate --from <workspace> --to linear --team <KEY> [--projects A,B] [--limit N] [--dry-run] [--json]\n" +
 			"| gadak --workspace <jira workspace> migrate --from <workspace> --to jira --project <KEY> [--projects A,B] [--limit N] [--skip-attachments] [--dry-run] [--json]",
@@ -828,7 +828,7 @@ var helps = map[string]cmdHelp{
 		seeAlso: []string{"gadak create", "gadak init"},
 	},
 	"transition": {
-		summary: "change issue status; accepts transition id, target status id, name, target status name, or status category new|inprogress|done; already in that category is a no-op; a category token folds destinations that share a display name and refuses the rest by name",
+		summary: "change issue status; accepts transition id, target status id, name, target status name, or status category new|inprogress|done; already in that category is a no-op; a name or category token folds destinations that share a display name and refuses the rest by name",
 		usage: "gadak [--workspace <name>] transition <KEY>\n" +
 			"<transition-id|status-id|name|new|inprogress|done>\n" +
 			"[--resolution name|id] [--field key=JSON]... [-m text] [--json] [--dry-run] | --batch - [--dry-run]",

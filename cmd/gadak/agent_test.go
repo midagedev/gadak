@@ -37,8 +37,8 @@ type createdIssue struct {
 
 type fakeJira struct {
 	*httptest.Server
+	mu     sync.Mutex // a re-read sends several requests at once
 	t      *testing.T
-	mu     sync.Mutex // route runs one request at a time: a sync sends several at once
 	calls  []string
 	bodies map[string]string
 
@@ -113,6 +113,9 @@ type fakeJira struct {
 	// sole-catalog and duplicate-type-name tests). Empty keeps the default
 	// NMB + GDK payload below.
 	createMetaJSON string
+	// intercept answers a request itself when it returns true; the call and
+	// its body are recorded either way.
+	intercept func(w http.ResponseWriter, tag string) bool
 }
 
 // recordEdit keeps the scalar fields of a PUT /issue/NMB-1 so the re-read
@@ -186,14 +189,16 @@ type recordedUpload struct {
 func newFakeJira(t *testing.T) *fakeJira {
 	f := &fakeJira{t: t, bodies: map[string]string{}, created: map[string]createdIssue{},
 		attachmentBytes: map[string]string{}, nextCreateN: 42}
-	f.Server = httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(f.route)))
+	f.Server = httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.route(w, r)
+	})))
 	t.Cleanup(f.Close)
 	return f
 }
 
 func (f *fakeJira) route(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	path := strings.TrimPrefix(r.URL.Path, "/rest/api/3")
 	tag := r.Method + " " + path
 	f.calls = append(f.calls, tag)
@@ -208,6 +213,9 @@ func (f *fakeJira) route(w http.ResponseWriter, r *http.Request) {
 		f.t.Errorf("%s: no Authorization header", tag)
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if f.intercept != nil && f.intercept(w, tag) {
+		return
+	}
 	switch {
 	case path == "/status":
 		_, _ = w.Write([]byte(`[{"id":"3","name":"진행 중","statusCategory":{"key":"indeterminate"}},

@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -14,7 +15,9 @@ import (
 	"strings"
 
 	"github.com/midagedev/gadak/internal/adf"
+	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jira"
+	"github.com/midagedev/gadak/internal/origin"
 	"github.com/midagedev/gadak/internal/statuscat"
 )
 
@@ -29,9 +32,10 @@ import (
 //
 // Idempotency is the sibling's: every created description ends with a
 // `gadak-migrate: <KEY>` footer, and a run first asks the target project
-// for issues carrying one. Like the Linear path, a matched issue is skipped
-// whole — a run that died between its create and its comments is not
-// repaired by a re-run.
+// for issues carrying one. A matched issue is not created again, but it
+// counts as done only when what is under it is there too: its status, parent,
+// comments, attachments and links are read from the target, and what is
+// missing is sent (complete.go, GDK-2154).
 //
 // What Jira cannot receive on this path (change history, wiki pages, real
 // authorship, dev links, custom fields, sprints) is reported, never dropped
@@ -145,6 +149,10 @@ type JiraOptions struct {
 	SkipAttachments bool
 	// Progress receives one line per created issue ("NMS-1 → ABC-42").
 	Progress io.Writer
+	// Target is the workspace the run writes to. It decides what a body is
+	// there: a document, or the plain string a Jira Server takes
+	// (origin.BodyValue). nil means a document.
+	Target *config.Config
 	// Fetch opens one attachment's bytes at the source — the origin's
 	// stream folded with the source workspace's cache by AttachSource
 	// (GDK-1960); bytes are streamed straight into the upload, never held
@@ -248,6 +256,12 @@ func jiraBodyNodes(text, bodyADF string) []any {
 	return adfNodes(string(jira.Doc(text, nil)))
 }
 
+// jiraDescriptionText is the description for an origin whose body field is a
+// string (GDK-2160): the source's text and the footer under a wiki rule.
+func jiraDescriptionText(is Issue) string {
+	return is.Description + "\n\n----\ngadak-migrate: " + is.Key
+}
+
 // jiraDescription is the body plus the idempotency footer, as its own
 // paragraph after a rule so a reader can see where the migration's mark
 // starts. The footer's plain text is what parseMigrateFooter reads back off
@@ -275,6 +289,11 @@ func jiraCommentBody(header string, c Comment) json.RawMessage {
 	return adfDoc(append(nodes, jiraBodyNodes(c.Body, c.BodyADF)...))
 }
 
+// jiraCommentText is jiraCommentBody for a string body.
+func jiraCommentText(header string, c Comment) string {
+	return "*" + header + "*\n\n" + c.Body
+}
+
 // jiraMigrateJQL is the idempotency scan: everything in the target project
 // whose description mentions the footer marker. `~` is Jira's text match,
 // so it over-selects (a body that merely says the word) — parseMigrateFooter
@@ -292,6 +311,9 @@ func jiraMigrateJQL(project string) string {
 // preflightTarget, scanExisting, createIssues, completeIssues and createLinks
 // run in that order. counts closes the report either way. The stage methods
 // carry the per-step rationale.
+//
+// A write the target refuses is listed in the report and the run goes on, so
+// an error can come with a report: from createIssues on both are returned.
 func ToJira(ctx context.Context, client *jira.Client, doc *Doc, st *Stats, opt JiraOptions) (*JiraReport, error) {
 	if opt.ProjectKey == "" {
 		return nil, fmt.Errorf("migrate: --project <KEY> is required for --to jira")
@@ -301,7 +323,10 @@ func ToJira(ctx context.Context, client *jira.Client, doc *Doc, st *Stats, opt J
 	if progress == nil {
 		progress = io.Discard
 	}
-	r := &jiraRun{ctx: ctx, client: client, doc: doc, st: st, opt: opt, rep: rep, progress: progress}
+	r := &jiraRun{ctx: ctx, client: client, doc: doc, st: st, opt: opt, rep: rep, progress: progress,
+		out:     sender{ctx: ctx, rep: &rep.reportCore},
+		created: map[string]int{}, there: map[string]int{},
+		target: map[string]string{}, held: map[string]*jiraHeld{}, linked: map[jiraLink]bool{}}
 	r.loadSource()
 	r.sourceReport()
 	if opt.DryRun {
@@ -316,17 +341,16 @@ func ToJira(ctx context.Context, client *jira.Client, doc *Doc, st *Stats, opt J
 	if err := r.scanExisting(); err != nil {
 		return nil, err
 	}
-	if err := r.createIssues(); err != nil {
-		return nil, err
+	stop := r.createIssues()
+	if stop == nil {
+		stop = r.completeIssues()
 	}
-	if err := r.completeIssues(); err != nil {
-		return nil, err
+	if stop == nil {
+		stop = r.createLinks()
 	}
-	if err := r.createLinks(); err != nil {
-		return nil, err
-	}
-	r.counts(r.created, r.skipped)
-	return rep, nil
+	r.countLabels()
+	r.counts(r.created, r.there)
+	return rep, rep.result(stop)
 }
 
 // jiraRun is one ToJira execution: the inputs it started from, the report it
@@ -353,6 +377,7 @@ type jiraRun struct {
 	cats           map[string]bool
 	labelSet       map[string]bool
 	rankList       []int
+	statuses       int // issues whose category is not the one a create lands in
 
 	// preflightTarget: the target's catalogs and what was mapped onto them.
 	types         []jira.CreateMetaIssueType
@@ -362,14 +387,29 @@ type jiraRun struct {
 	linkTypeID    map[string]string
 	relatesID     string
 
-	// the write stages' tallies.
-	existing  map[string]string // source key → target key
-	created   map[string]int
-	skipped   map[string]int
-	newLabels map[string]bool
-	oldLabels map[string]bool
-	target    map[string]string
+	// the write stages: what this run sent (created) and what the target
+	// already held (there), per row of the count table.
+	out      sender
+	created  map[string]int
+	there    map[string]int
+	existing map[string]string    // source key → target key, from the scan
+	target   map[string]string    // existing plus this run's creates
+	held     map[string]*jiraHeld // target key → what it held before this run
+	linked   map[jiraLink]bool    // links seen at the target or made by this run
 }
+
+// jiraHeld is what an issue an earlier run made holds at the target.
+type jiraHeld struct {
+	fields   jira.Fields
+	comments []string
+	// moved: its status was changed after it was created, or that cannot be
+	// ruled out. Then a status that differs from the source is somebody's
+	// decision, not a transition that never ran.
+	moved bool
+}
+
+// jiraLink is one link at the target: from <type> to, in target keys.
+type jiraLink struct{ typeID, from, to string }
 
 // loadSource is stage 1: cut the doc to the migrated set and tally every
 // source-side number the report and the count table need. No network.
@@ -391,6 +431,9 @@ func (r *jiraRun) loadSource() {
 	r.labelSet = map[string]bool{}
 	for _, is := range r.issues {
 		r.cats[is.StatusCategory] = true
+		if statuscat.Category(is.StatusCategory) != "new" {
+			r.statuses++
+		}
 		ranks[is.PriorityRank] = true
 		for _, l := range is.Labels {
 			r.labelSet[l] = true
@@ -422,6 +465,9 @@ func (r *jiraRun) sourceReport() {
 		fmt.Sprintf("history %d (Jira has no changelog write API — reopen counts and time-in-status start over at the target)", r.tally.history),
 		fmt.Sprintf("authorship: the reporter and the authors of %d comments are text in the body; the credential's own user is the creator, and created/updated are the migration's own", r.tally.comments),
 		fmt.Sprintf("assignees %d (the source's account ids do not exist on the target site; assign after the move)", r.tally.assigned))
+	if origin.BodyDialect(r.opt.Target) == adf.DialectWiki {
+		r.rep.NotMigrated = append(r.rep.NotMigrated, "formatting: a Jira Server keeps bodies as wiki markup, so descriptions and comments arrive as the source's text")
+	}
 	if r.opt.SkipAttachments && r.tally.attachments > 0 {
 		r.rep.NotMigrated = append(r.rep.NotMigrated, fmt.Sprintf("attachment bytes %d (--skip-attachments: the count table shows them as not uploaded)", r.tally.attachments))
 	}
@@ -442,6 +488,7 @@ func (r *jiraRun) sourceReport() {
 // in a real one (nil maps in the dry run: nothing was created or skipped).
 func (r *jiraRun) counts(created, skipped map[string]int) {
 	r.rep.addCountRow("issues", len(r.issues), created, skipped)
+	r.rep.addCountRow("statuses", r.statuses, created, skipped)
 	r.rep.addCountRow("comments", r.tally.comments, created, skipped)
 	r.rep.addCountRow("parents", r.tally.parents, created, skipped)
 	r.rep.addCountRow("links", len(r.relations), created, skipped)
@@ -553,7 +600,9 @@ func (r *jiraRun) scanExisting() error {
 	r.existing = map[string]string{} // source key → target key
 	err := r.client.Search(r.ctx, jiraMigrateJQL(r.opt.ProjectKey), []string{"description"}, false, func(page []jira.Issue) error {
 		for _, ji := range page {
-			if k := parseMigrateFooter(adf.PlainText(ji.Fields.Description)); k != "" {
+			// The oldest wins: a clone made at the target carries the footer
+			// of the issue it was cloned from.
+			if k := parseMigrateFooter(adf.PlainText(ji.Fields.Description)); k != "" && r.existing[k] == "" {
 				r.existing[k] = ji.Key
 			}
 		}
@@ -566,79 +615,39 @@ func (r *jiraRun) scanExisting() error {
 }
 
 // createIssues is stage 5: create the not-yet-migrated issues parent-first
-// (the parent field rides the create call), then account the labels against
-// what this run's creates actually carried.
+// (the parent field rides the create call).
 func (r *jiraRun) createIssues() error {
-	r.created = map[string]int{}
-	r.skipped = map[string]int{}
-	r.newLabels = map[string]bool{}
-	r.oldLabels = map[string]bool{}
-	r.target = map[string]string{} // source key → target key
 	for k, tk := range r.existing {
 		if r.keyset[k] {
 			r.target[k] = tk
 		}
 	}
-
 	var pending []*Issue
 	for i := range r.issues {
-		is := &r.issues[i]
-		if _, ok := r.existing[is.Key]; ok {
-			// Counted as "already there": the whole issue and everything
-			// under it. An earlier run's own misses stay visible in the
-			// mismatch column rather than being re-attempted.
-			r.skipped["issues"]++
-			r.skipped["comments"] += len(is.Comments)
-			r.skipped["attachments"] += len(is.Attachments)
-			if is.Parent != "" {
-				r.skipped["parents"]++
-			}
+		if r.existing[r.issues[i].Key] != "" {
+			r.there["issues"]++
 			continue
 		}
-		pending = append(pending, is)
+		pending = append(pending, &r.issues[i])
 	}
 
-	// Create parent-first so the parent field rides the create call.
+	waiting := map[string]bool{} // not tried yet
+	for _, is := range pending {
+		waiting[is.Key] = true
+	}
 	for len(pending) > 0 {
 		var rest []*Issue
-		progressed := false
 		for _, is := range pending {
-			if is.Parent != "" && r.target[is.Parent] == "" {
+			if waiting[is.Parent] {
 				rest = append(rest, is)
 				continue
 			}
-			typeID, _ := r.typeIDFor(is.Type)
-			fields := map[string]any{
-				"project":     map[string]any{"key": r.opt.ProjectKey},
-				"summary":     is.Summary,
-				"description": jiraDescription(*is),
-				"issuetype":   map[string]any{"id": typeID},
+			delete(waiting, is.Key)
+			if err := r.createIssue(is); err != nil {
+				return err
 			}
-			if id, _ := r.priorityIDFor(is.PriorityRank); id != "" {
-				fields["priority"] = map[string]any{"id": id}
-			}
-			if len(is.Labels) > 0 {
-				fields["labels"] = is.Labels
-			}
-			if is.Duedate != "" {
-				fields["duedate"] = is.Duedate
-			}
-			if is.Parent != "" {
-				fields["parent"] = map[string]any{"key": r.target[is.Parent]}
-			}
-			key, err := r.client.CreateIssue(r.ctx, fields)
-			if err != nil {
-				return fmt.Errorf("create %s: %w", is.Key, err)
-			}
-			r.target[is.Key] = key
-			r.created["issues"]++
-			if is.Parent != "" {
-				r.created["parents"]++
-			}
-			fmt.Fprintf(r.progress, "%s → %s\n", is.Key, key)
-			progressed = true
 		}
-		if !progressed {
+		if len(rest) == len(pending) {
 			for _, is := range rest {
 				r.droppedParents++
 				is.Parent = ""
@@ -647,104 +656,297 @@ func (r *jiraRun) createIssues() error {
 		}
 		pending = rest
 	}
+	return nil
+}
 
-	// Labels are a field on the create call, so they exist the moment the
-	// issue does. A label counts as created only when it rode an issue this
-	// run made; one that appears solely on already-migrated issues is
-	// "already there", which is what a partial re-run has to show.
-	for _, is := range r.issues {
+func (r *jiraRun) createIssue(is *Issue) error {
+	typeID, _ := r.typeIDFor(is.Type)
+	fields := map[string]any{
+		"project":     map[string]any{"key": r.opt.ProjectKey},
+		"summary":     is.Summary,
+		"description": origin.BodyValue(r.opt.Target, jiraDescriptionText(*is), jiraDescription(*is)),
+		"issuetype":   map[string]any{"id": typeID},
+	}
+	if id, _ := r.priorityIDFor(is.PriorityRank); id != "" {
+		fields["priority"] = map[string]any{"id": id}
+	}
+	if len(is.Labels) > 0 {
+		fields["labels"] = is.Labels
+	}
+	if is.Duedate != "" {
+		fields["duedate"] = is.Duedate
+	}
+	parent := r.target[is.Parent]
+	if parent != "" {
+		fields["parent"] = map[string]any{"key": parent}
+	}
+	var key string
+	done, stop := r.out.send("create "+is.Key, func() (err error) {
+		key, err = r.client.CreateIssue(r.ctx, fields)
+		return err
+	})
+	if !done {
+		return stop
+	}
+	r.target[is.Key] = key
+	r.created["issues"]++
+	switch {
+	case parent != "":
+		r.created["parents"]++
+	case is.Parent != "":
+		r.out.miss(r.name(is)+", parent "+is.Parent, "the parent is not at the target")
+	}
+	fmt.Fprintf(r.progress, "%s → %s\n", is.Key, key)
+	return nil
+}
+
+// name is how the failed list names an issue: by both keys.
+func (r *jiraRun) name(is *Issue) string { return is.Key + " → " + r.target[is.Key] }
+
+// countLabels accounts the labels. They are a field on the create call, so a
+// label is new when it rode an issue this run made, and already there when an
+// earlier run's issue holds it at the target.
+func (r *jiraRun) countLabels() {
+	made, held := map[string]bool{}, map[string]bool{}
+	for i := range r.issues {
+		is := &r.issues[i]
 		for _, l := range is.Labels {
 			if r.isNew(is.Key) {
-				if !r.newLabels[l] {
-					r.newLabels[l] = true
-					r.created["labels"]++
-				}
-			} else if !r.oldLabels[l] {
-				r.oldLabels[l] = true
+				made[l] = true
+			} else if h := r.held[r.target[is.Key]]; h != nil && slices.Contains(h.fields.Labels, l) {
+				held[l] = true
 			}
 		}
 	}
-	for l := range r.oldLabels {
-		if !r.newLabels[l] {
-			r.skipped["labels"]++
+	r.created["labels"] = len(made)
+	for l := range held {
+		if !made[l] {
+			r.there["labels"]++
+		}
+	}
+}
+
+// isNew says an issue was created by this run: not there at the scan, and
+// holding a target key now.
+func (r *jiraRun) isNew(k string) bool { return r.existing[k] == "" && r.target[k] != "" }
+
+// completeIssues is stage 6: the per-issue writes that need the issue to
+// exist — the status transition, the parent, the comments, the attachments.
+// For an issue an earlier run made, each is sent only when the target does not
+// have it.
+func (r *jiraRun) completeIssues() error {
+	for i := range r.issues {
+		is := &r.issues[i]
+		if r.target[is.Key] == "" {
+			continue // its create is on the failed list
+		}
+		held := &jiraHeld{}
+		if !r.isNew(is.Key) {
+			var stop error
+			if held, stop = r.readHeld(is); stop != nil {
+				return stop
+			}
+			if held == nil {
+				continue
+			}
+		}
+		for _, step := range []func(*Issue, *jiraHeld) error{
+			r.completeStatus, r.completeParent, r.completeComments, r.completeAttachments,
+		} {
+			if stop := step(is, held); stop != nil {
+				return stop
+			}
 		}
 	}
 	return nil
 }
 
-// isNew says an issue was created by this run: not there at the scan, and
-// holding a target key now.
-func (r *jiraRun) isNew(k string) bool {
-	_, was := r.existing[k]
-	return !was && r.target[k] != ""
+// readHeld reads what an issue of an earlier run holds now. nil without an
+// error means it could not be read: nothing is sent to it then, because
+// nothing says what would arrive twice.
+func (r *jiraRun) readHeld(is *Issue) (*jiraHeld, error) {
+	key := r.target[is.Key]
+	h := &jiraHeld{}
+	done, stop := r.out.send(r.name(is)+", reading what is already there", func() error {
+		ji, err := r.client.Issue(r.ctx, key, []string{"status", "parent", "labels", "attachment", "issuelinks"})
+		if err != nil {
+			return err
+		}
+		h.fields = ji.Fields
+		h.moved = jiraStatusChanged(ji.Changelog)
+		if len(is.Comments) == 0 {
+			return nil
+		}
+		cs, err := r.client.Comments(r.ctx, key)
+		for _, c := range cs {
+			h.comments = append(h.comments, adf.PlainText(c.Body))
+		}
+		return err
+	})
+	if !done {
+		return nil, stop
+	}
+	r.held[key] = h
+	for _, l := range h.fields.IssueLinks {
+		// An issue names its counterpart under the end the counterpart is on;
+		// outwardIssue there means this issue <type> the counterpart
+		// (origin.ResolveLinkType has the measurement).
+		switch {
+		case l.OutwardIssue != nil:
+			r.linked[jiraLink{l.Type.ID, key, l.OutwardIssue.Key}] = true
+		case l.InwardIssue != nil:
+			r.linked[jiraLink{l.Type.ID, l.InwardIssue.Key, key}] = true
+		}
+	}
+	return h, nil
 }
 
-// completeIssues is stage 6: the per-issue writes that need the issue to
-// exist — the status transition, the comments, the attachments.
-func (r *jiraRun) completeIssues() error {
-	for i := range r.issues {
-		is := &r.issues[i]
-		if !r.isNew(is.Key) {
-			continue
-		}
-		key := r.target[is.Key]
-
-		// Status: one transition into a status of the same category. The
-		// name is never compared — it is localized per account, and this is
-		// exactly the trap data-model.md names.
-		if cat := statuscat.Category(is.StatusCategory); cat != "new" {
-			trs, err := r.client.Transitions(r.ctx, key)
-			if err != nil {
-				return fmt.Errorf("transitions for %s: %w", key, err)
+// jiraStatusChanged reports whether an inline changelog records a status
+// change, or cannot rule one out: cut short, or from a Jira old enough to send
+// field names only, which are localized.
+func jiraStatusChanged(log *jira.Changelog) bool {
+	if log == nil || log.Total > len(log.Histories) {
+		return true
+	}
+	for _, h := range log.Histories {
+		for _, it := range h.Items {
+			if it.FieldID == "status" || it.FieldID == "" {
+				return true
 			}
-			moved := false
-			for _, tr := range trs {
-				if statuscat.Category(tr.To.StatusCategory.Key) != cat {
-					continue
-				}
-				if err := r.client.Transition(r.ctx, key, tr.ID, nil, nil); err != nil {
-					return fmt.Errorf("transition %s to %s: %w", key, cat, err)
-				}
+		}
+	}
+	return false
+}
+
+// completeStatus sends one transition into a status of the source's category.
+// The name is never compared — it is localized per account, and this is
+// exactly the trap data-model.md names.
+func (r *jiraRun) completeStatus(is *Issue, held *jiraHeld) error {
+	cat := statuscat.Category(is.StatusCategory)
+	if cat == "new" {
+		return nil
+	}
+	if now := statuscat.Category(held.fields.Status.StatusCategory.Key); !r.isNew(is.Key) && now == cat {
+		r.there["statuses"]++
+		return nil
+	} else if held.moved {
+		r.rep.Warnings = append(r.rep.Warnings,
+			fmt.Sprintf("%s is in status_category %q and the source says %q — its status was changed at the target, so it was left alone", r.name(is), now, cat))
+		return nil
+	}
+	key := r.target[is.Key]
+	moved := false
+	done, stop := r.out.send(r.name(is)+", status "+cat, func() error {
+		trs, err := r.client.Transitions(r.ctx, key)
+		if err != nil {
+			return err
+		}
+		for _, tr := range trs {
+			if statuscat.Category(tr.To.StatusCategory.Key) == cat {
 				moved = true
-				break
-			}
-			if !moved {
-				r.rep.Warnings = append(r.rep.Warnings,
-					fmt.Sprintf("%s (%s) has no transition into status_category %q from the project's initial status — it stays where it landed", key, is.Key, cat))
+				return r.client.Transition(r.ctx, key, tr.ID, nil, nil)
 			}
 		}
+		return nil
+	})
+	switch {
+	case done && moved:
+		r.created["statuses"]++
+	case done:
+		r.rep.Warnings = append(r.rep.Warnings,
+			fmt.Sprintf("%s (%s) has no transition into status_category %q from the project's initial status — it stays where it landed", key, is.Key, cat))
+	}
+	return stop
+}
 
-		for _, c := range is.Comments {
-			who := r.names[c.Author]
-			if who == "" {
-				who = c.Author
-			}
-			if _, err := r.client.AddComment(r.ctx, key, jiraCommentBody(strings.TrimSpace(who+" · "+c.Created), c), nil, false); err != nil {
-				return fmt.Errorf("comment on %s: %w", is.Key, err)
-			}
+// completeParent gives an issue of an earlier run the parent it was created
+// without. A Jira Server keeps an epic outside the parent field, so there an
+// epic is set again; that changes nothing.
+func (r *jiraRun) completeParent(is *Issue, held *jiraHeld) error {
+	if is.Parent == "" || r.isNew(is.Key) {
+		return nil
+	}
+	want := r.target[is.Parent]
+	switch have := held.fields.Parent; {
+	case want == "":
+		r.out.miss(r.name(is)+", parent "+is.Parent, "the parent is not at the target")
+		return nil
+	case have != nil && have.Key == want:
+		r.there["parents"]++
+		return nil
+	case have != nil:
+		r.rep.Warnings = append(r.rep.Warnings,
+			fmt.Sprintf("%s is under %s at the target and the source says %s (%s) — it was left alone", r.name(is), have.Key, is.Parent, want))
+		return nil
+	}
+	done, stop := r.out.send(r.name(is)+", parent "+is.Parent, func() error {
+		return r.client.UpdateFields(r.ctx, r.target[is.Key], map[string]any{"parent": map[string]any{"key": want}})
+	})
+	if done {
+		r.created["parents"]++
+	}
+	return stop
+}
+
+func (r *jiraRun) commentBody(c Comment) json.RawMessage {
+	header := strings.TrimSpace(cmp.Or(r.names[c.Author], c.Author) + " · " + c.Created)
+	return origin.BodyValue(r.opt.Target, jiraCommentText(header, c), jiraCommentBody(header, c))
+}
+
+func (r *jiraRun) completeComments(is *Issue, held *jiraHeld) error {
+	what := func(c Comment) string { return r.name(is) + ", comment of " + c.Created }
+	absent, unclear := missingComments(is.Comments, held.comments, func(c Comment) string { return adf.PlainText(r.commentBody(c)) })
+	r.there["comments"] += len(is.Comments) - len(absent) - len(unclear)
+	for _, c := range unclear {
+		r.out.miss(what(c), "the target has comments with the same time and another text, so it was not sent; compare them there")
+	}
+	for _, c := range absent {
+		done, stop := r.out.send(what(c), func() error {
+			_, err := r.client.AddComment(r.ctx, r.target[is.Key], r.commentBody(c), nil, false)
+			return err
+		})
+		if done {
 			r.created["comments"]++
 		}
+		if stop != nil {
+			return stop
+		}
+	}
+	return nil
+}
 
-		if r.opt.SkipAttachments {
+func (r *jiraRun) completeAttachments(is *Issue, held *jiraHeld) error {
+	what := func(a Attachment) string { return fmt.Sprintf("%s, attachment %q", r.name(is), a.Filename) }
+	absent, unclear := missingFiles(is.Attachments, held.fields.Attachment)
+	r.there["attachments"] += len(is.Attachments) - len(absent) - len(unclear)
+	if r.opt.SkipAttachments {
+		return nil
+	}
+	for _, a := range unclear {
+		r.out.miss(what(a), "the target has a file with the same name or the same size but not both, so it was not sent; compare them there")
+	}
+	for _, a := range absent {
+		src, warn, err := jiraAttachmentSource(r.ctx, r.opt.Fetch, is.Key, a)
+		if err != nil {
+			r.out.miss(what(a), "reading it at the source: "+err.Error())
 			continue
 		}
-		for _, a := range is.Attachments {
-			src, warn, err := jiraAttachmentSource(r.ctx, r.opt.Fetch, is.Key, a)
-			if err != nil {
-				return fmt.Errorf("attachment %q on %s: %w", a.Filename, is.Key, err)
-			}
-			if warn != "" {
-				r.rep.Warnings = append(r.rep.Warnings, fmt.Sprintf("attachment %q on %s: %s", a.Filename, is.Key, warn))
-			}
-			if src == nil {
-				continue
-			}
-			_, err = r.client.Upload(r.ctx, key, a.Filename, src)
-			src.Close()
-			if err != nil {
-				return fmt.Errorf("attachment %q on %s: %w", a.Filename, is.Key, err)
-			}
+		if warn != "" {
+			r.rep.Warnings = append(r.rep.Warnings, fmt.Sprintf("attachment %q on %s: %s", a.Filename, is.Key, warn))
+		}
+		if src == nil {
+			continue
+		}
+		done, stop := r.out.send(what(a), func() error {
+			defer src.Close()
+			_, err := r.client.Upload(r.ctx, r.target[is.Key], a.Filename, src)
+			return err
+		})
+		if done {
 			r.created["attachments"]++
+		}
+		if stop != nil {
+			return stop
 		}
 	}
 	return nil
@@ -753,15 +955,10 @@ func (r *jiraRun) completeIssues() error {
 // createLinks is stage 7: the relations, typed against the target site's
 // link catalog with Relates as the fallback.
 func (r *jiraRun) createLinks() error {
-	// A pair whose both ends pre-existed was linked by the run that created
-	// them; only pairs with a new end are new.
 	unlinkable := map[string]bool{}
 	fellBack := map[string]bool{}
 	for _, rel := range r.relations {
-		if !r.isNew(rel.from) && !r.isNew(rel.to) {
-			r.skipped["links"]++
-			continue
-		}
+		what := fmt.Sprintf("link %s %s %s", rel.from, rel.typ, rel.to)
 		id := r.linkTypeID[rel.typ]
 		note := ""
 		if id == "" {
@@ -771,14 +968,42 @@ func (r *jiraRun) createLinks() error {
 			unlinkable[rel.typ] = true
 			continue
 		}
-		if err := r.client.LinkIssues(r.ctx, id, r.target[rel.from], r.target[rel.to]); err != nil {
-			return fmt.Errorf("link %s %s %s: %w", rel.from, rel.typ, rel.to, err)
+		l := jiraLink{id, r.target[rel.from], r.target[rel.to]}
+		if l.from == "" || l.to == "" {
+			r.out.miss(what, "one of the two issues is not at the target")
+			continue
 		}
+		symmetric := note != "" || jiraSymmetricLink(rel.typ)
+		reversed := r.linked[jiraLink{id, l.to, l.from}]
+		if r.linked[l] || (symmetric && reversed) {
+			r.there["links"]++
+			continue
+		}
+		if reversed && !slices.Contains(r.relations, relation{typ: rel.typ, from: rel.to, to: rel.from}) {
+			r.out.miss(what, "the target has it the other way round, which is how gadak up to 0.25 sent it; delete that link there and run this again")
+			continue
+		}
+		if !r.knowsLinks(rel.from) && !r.knowsLinks(rel.to) {
+			r.out.miss(what, "neither issue could be read at the target, so it was not sent")
+			continue
+		}
+		done, stop := r.out.send(what, func() error {
+			// from <type> to: LinkIssues takes the end that displays the
+			// inward phrase first.
+			return r.client.LinkIssues(r.ctx, id, l.to, l.from)
+		})
+		if stop != nil {
+			return stop
+		}
+		if !done {
+			continue
+		}
+		r.linked[l] = true
+		r.created["links"]++
 		if note != "" && !fellBack[note] {
 			fellBack[note] = true
 			r.rep.Warnings = append(r.rep.Warnings, fmt.Sprintf("link type %q has no counterpart on the target site — linked as Relates", note))
 		}
-		r.created["links"]++
 	}
 	if len(unlinkable) > 0 {
 		r.rep.NotMigrated = append(r.rep.NotMigrated,
@@ -786,6 +1011,12 @@ func (r *jiraRun) createLinks() error {
 				len(unlinkable), strings.Join(slices.Sorted(maps.Keys(unlinkable)), ", ")))
 	}
 	return nil
+}
+
+// knowsLinks: a new issue has no links but this run's, and one that was read
+// has the ones it named.
+func (r *jiraRun) knowsLinks(sourceKey string) bool {
+	return r.isNew(sourceKey) || r.held[r.target[sourceKey]] != nil
 }
 
 // jiraAttachmentSource opens the bytes one attachment uploads: the source

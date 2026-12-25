@@ -39,11 +39,25 @@ var _ MediaRef = (*jiraWriter)(nil)
 var _ CommentEditor = (*jiraWriter)(nil)
 
 func (w *jiraWriter) MoveToSprint(ctx context.Context, sprintID int64, keys []string) error {
-	return w.Client.MoveToSprint(ctx, sprintID, keys)
+	return moveInCalls(keys, func(part []string) error { return w.Client.MoveToSprint(ctx, sprintID, part) })
 }
 
 func (w *jiraWriter) MoveToBacklog(ctx context.Context, keys []string) error {
-	return w.Client.MoveToBacklog(ctx, keys)
+	return moveInCalls(keys, func(part []string) error { return w.Client.MoveToBacklog(ctx, part) })
+}
+
+// moveInCalls sends the keys 50 at a time, Jira's cap for one call, so that a
+// refusal names what the calls before it moved.
+func moveInCalls(keys []string, move func([]string) error) error {
+	for done := 0; done < len(keys); done += 50 {
+		if err := move(keys[done:min(done+50, len(keys))]); err != nil {
+			if done == 0 {
+				return err
+			}
+			return &SprintMoveError{Moved: keys[:done], NotMoved: keys[done:], Err: err}
+		}
+	}
+	return nil
 }
 
 func (w *jiraWriter) CreateSprint(ctx context.Context, boardID int64, name, goal string) (Sprint, error) {

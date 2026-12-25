@@ -262,6 +262,16 @@ func mutate(verb, key string, asJSON bool, fn func(context.Context, origin.Write
 	})
 }
 
+// recordPartialWrite is the tail of a verb that stopped after some of its
+// writes had landed (GDK-2162): those are recorded and re-read as a whole
+// write's are, and the caller returns its own error.
+func recordPartialWrite(ctx context.Context, cfg *config.Config, db *store.DB, src, key, verb string) {
+	recordAgentWrite(ctx, db, key, verb)
+	if err := syncer.RefreshIssue(ctx, cfg, db, key, src); err != nil {
+		warnWriteAppliedMirrorStale(key, err)
+	}
+}
+
 // recordAgentWrite lands one row in local.agent_writes (GDK-1440) — the
 // ledger of what agent sessions actually wrote, keyed by whatever the verb
 // addresses. Best-effort by design: the origin already accepted the write,
@@ -809,13 +819,12 @@ func readTransitionComment(text string) (string, error) {
 // applyTransitionWrite is transition's and close's shared write path. verb
 // names the command the person typed (the dry-run note and plan carry it);
 // close and transition send the same request. dryRun resolves the transition
-// through Preview — the same resolveTransition the write runs, so a plan
-// cannot name an id the write would not fire — and prints it instead of
-// sending (GDK-1446).
+// through Preview — the same checks the write runs, so a plan cannot name an
+// id the write would not fire — and prints it instead of sending (GDK-1446).
 func applyTransitionWrite(verb, key, want, resolution string, fields map[string]any, comment string, asJSON bool, dryRun bool) error {
 	return foldDryRun(withKeyWriteSession(key, func(ctx context.Context, cfg *config.Config, db *store.DB, c origin.Writer, src string) error {
 		if dryRun {
-			id, changed, err := transition.Preview(ctx, c, key, want, transition.MirrorStatusUse(ctx, db, key))
+			id, changed, err := transition.Preview(ctx, c, cfg, transitionRequest(ctx, cfg, db, key, want, resolution, fields, comment))
 			if err != nil {
 				return formatTransitionError(err, cfg)
 			}
@@ -850,15 +859,20 @@ func applyTransitionWrite(verb, key, want, resolution string, fields map[string]
 	}))
 }
 
-func applyTransition(ctx context.Context, c origin.Writer, cfg *config.Config, db *store.DB, key, want, resolution string, fields map[string]any, comment string) (transition.Result, error) {
-	res, err := transition.Apply(ctx, c, cfg, transition.Request{
+// transitionRequest is the one request the write and its dry run share.
+func transitionRequest(ctx context.Context, cfg *config.Config, db *store.DB, key, want, resolution string, fields map[string]any, comment string) transition.Request {
+	return transition.Request{
 		Key:        key,
 		Target:     want,
 		Resolution: resolution,
 		Fields:     fields,
-		Comment:    comment,
+		Comment:    origin.TextBody(cfg, comment),
 		StatusUse:  transition.MirrorStatusUse(ctx, db, key),
-	})
+	}
+}
+
+func applyTransition(ctx context.Context, c origin.Writer, cfg *config.Config, db *store.DB, key, want, resolution string, fields map[string]any, comment string) (transition.Result, error) {
+	res, err := transition.Apply(ctx, c, cfg, transitionRequest(ctx, cfg, db, key, want, resolution, fields, comment))
 	if err := formatTransitionError(err, cfg); err != nil {
 		return transition.Result{}, err
 	}
@@ -902,10 +916,10 @@ func runTransitionBatch(asJSON, dryRun bool, resolutionDefault string, fieldsDef
 		if dryRun {
 			var id string
 			var changed bool
-			err = withKeyWriteSession(key, func(ctx context.Context, _ *config.Config, db *store.DB, c origin.Writer, _ string) error {
+			err = withKeyWriteSession(key, func(ctx context.Context, cfg *config.Config, db *store.DB, c origin.Writer, _ string) error {
 				var perr error
-				id, changed, perr = transition.Preview(ctx, c, key, want, transition.MirrorStatusUse(ctx, db, key))
-				return perr
+				id, changed, perr = transition.Preview(ctx, c, cfg, transitionRequest(ctx, cfg, db, key, want, resolution, fields, comment))
+				return formatTransitionError(perr, cfg)
 			})
 			if err != nil {
 				return batchErr(key, false, err)
@@ -922,35 +936,30 @@ func runTransitionBatch(asJSON, dryRun bool, resolutionDefault string, fieldsDef
 			changed = res.Changed
 			return syncer.RefreshIssue(ctx, cfg, db, key, src)
 		})
-		return batchAfterWrite(key, changed, err)
+		row := batchAfterWrite(key, changed, err)
+		if row.OK && !changed && strings.TrimSpace(comment) != "" {
+			row.CommentNotPosted = true
+			fmt.Fprintf(os.Stderr, "%s: already %s — comment not posted\n", key, want)
+		}
+		return row
 	})
 }
 
 func emitTransitionResult(ctx context.Context, cfg *config.Config, db *store.DB, src, key, want, comment string, asJSON bool, res transition.Result) error {
 	extra := map[string]any{"changed": res.Changed}
-	if res.Changed {
+	commentDropped := !res.Changed && strings.TrimSpace(comment) != ""
+	if commentDropped {
+		extra["comment_not_posted"] = true
+	}
+	if res.Changed || asJSON {
 		return emitAfterWrite(ctx, cfg, db, src, key, asJSON, extra)
 	}
 	token, ok := transition.StatusCategoryToken(want)
 	if !ok {
 		token = want
 	}
-	if asJSON {
-		if err := syncer.RefreshIssue(ctx, cfg, db, key, src); err != nil {
-			return emitWriteAppliedMirrorStale(db, key, true, extra, err)
-		}
-		lites, err := lookup(db, []string{key})
-		if err != nil {
-			return err
-		}
-		if len(lites) == 0 {
-			return writeNotMirroredError{Key: key}
-		}
-		body := map[string]any{"issue": lites[0], "changed": false}
-		return json.NewEncoder(os.Stdout).Encode(body)
-	}
 	fmt.Fprintf(os.Stdout, "already %s — nothing to do\n", token)
-	if strings.TrimSpace(comment) != "" {
+	if commentDropped {
 		fmt.Fprintln(os.Stdout, "comment not posted")
 	}
 	return nil
@@ -1434,12 +1443,18 @@ func cmdClaim(args []string) error {
 		if !ok {
 			return fmt.Errorf("claim has no counterpart on this issue's origin (%s) — it is a Jira-workflow verb: assignee plus the in-progress transition; `gadak transition` and `gadak assign` are the two halves", src)
 		}
+		request := claim.Request{
+			Key: key, TransitionID: *trans, TakeOver: *takeOver,
+			// Same mirror tiebreak the transition write below passes
+			// (GDK-1521): a bare claim on a folded group lands on the
+			// destination the project actually uses.
+			StatusUse: transition.MirrorStatusUse(ctx, db, key),
+		}
 		if *dryRun {
 			// The claim's two halves as a plan: the account id (Myself —
 			// the read the real claim pays too) and the in-progress target.
-			// A holder conflict is the origin's runtime refusal, the same
-			// boundary transition's dry run has with required fields; the
-			// real write still refuses (exit 75) rather than replacing.
+			// A holder conflict is the origin's runtime refusal; the real
+			// write still refuses (exit 75) rather than replacing.
 			me, err := o.Myself(ctx)
 			if err != nil {
 				return err
@@ -1447,6 +1462,8 @@ func cmdClaim(args []string) error {
 			target := *trans
 			if target == "" {
 				target = "inprogress"
+			} else if _, err := claim.ResolveTransition(ctx, o, request); err != nil {
+				return err
 			}
 			req := map[string]any{"assignee": me.ID(), "transition": target}
 			if *takeOver {
@@ -1457,13 +1474,7 @@ func cmdClaim(args []string) error {
 			}
 			return errDryRun
 		}
-		res, err := claim.Apply(ctx, o, cfg, claim.Request{
-			Key: key, TransitionID: *trans, TakeOver: *takeOver,
-			// Same mirror tiebreak the transition write below passes
-			// (GDK-1521): a bare claim on a folded group lands on the
-			// destination the project actually uses.
-			StatusUse: transition.MirrorStatusUse(ctx, db, key),
-		})
+		res, err := claim.Apply(ctx, o, cfg, request)
 		if err != nil {
 			var taken *claim.TakenError
 			if errors.As(err, &taken) {
@@ -1472,6 +1483,11 @@ func cmdClaim(args []string) error {
 			// GDK-1174: a board with two in-progress statuses fails every
 			// bare claim — the candidates are already in the error; the
 			// flag that picks one is this command's, so it is named here.
+			var half *claim.UnassignedError
+			if errors.As(err, &half) {
+				recordPartialWrite(ctx, cfg, db, src, key, "claim")
+				return err
+			}
 			var amb *transition.AmbiguousTransitionError
 			if errors.As(err, &amb) && *trans == "" {
 				return fmt.Errorf("%w\npass --transition <id|name> to choose one", err)

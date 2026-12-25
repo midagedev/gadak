@@ -75,6 +75,9 @@ func cmdAttach(args []string) error {
 	return withKeyWriteSession(key, func(ctx context.Context, cfg *config.Config, db *store.DB, c origin.Writer, src string) error {
 		attached, err := uploadAttachPaths(paths, issueUpload(ctx, c, key))
 		if err != nil {
+			if len(attached) > 0 {
+				recordPartialWrite(ctx, cfg, db, src, key, "attach")
+			}
 			return err
 		}
 		recordAgentWrite(ctx, db, key, "attach")

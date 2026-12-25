@@ -505,7 +505,8 @@ Markers:
 [^94]: `--to linear --team KEY` sends a mirror's issues into a Linear team
     through the Linear workspace the command runs in (`cmd/gadak/migrate.go:66`,
     `internal/migrate/linear.go`; GDK-1265): issues, comments, parents and
-    relations land, idempotent on re-run via a `gadak-migrate: KEY` footer;
+    relations land; a re-run finds its issues by a `gadak-migrate: KEY` footer
+    and sends only what is missing under them (GDK-2154);
     change history, wiki pages, dev links, custom fields and sprints stay
     behind and the report says so. Jira is not a destination.
 
@@ -516,15 +517,17 @@ Markers:
     originated issues instead of carrying them out. Issues, descriptions
     (the origin's ADF), issue types, priorities, labels, parents, links,
     comments and attachment bytes land; the status is set by one transition
-    into a status of the same `status_category`, never by name. Re-running is
-    idempotent through the same `gadak-migrate: KEY` footer the Linear path
-    uses. Left behind, and named in the report: change history (Jira has no
-    changelog write API, so reopen counts and time-in-status start over),
+    into a status of the same `status_category`, never by name. A re-run
+    finds its issues by the same `gadak-migrate: KEY` footer the Linear path
+    uses and sends only what is missing under them (GDK-2154). Left behind,
+    and named in the report: change history (Jira has no changelog write API,
+    so reopen counts and time-in-status start over),
     wiki pages (this verb writes issues; a Confluence space is not a
     destination), authorship (the credential's user is the creator and the
     source author is a line in the body), assignees, dev links, custom fields
-    and sprints. Not measured on Jira Server, which is why that column still
-    refuses.
+    and sprints. The command does not refuse a Jira Server, but it has only
+    run against a stand-in for one, never a real site, and bodies arrive there
+    as plain text; that is why that column does not claim it.
 
 [^95]: The migrate command creates a fresh Built-in workspace as its target,
     which must not exist yet (`cmd/gadak/migrate.go:93`). The fixture's

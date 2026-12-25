@@ -28,7 +28,7 @@ type AmbiguousTransitionError struct {
 	Candidates []jira.Transition
 	// Folded are the candidates a Candidate stands in for: same destination
 	// name, same category, so naming one of them could not have told the two
-	// readings apart (GDK-1356). Empty unless a category token folded. They
+	// readings apart (GDK-1356). Empty unless a name or category folded. They
 	// are still reachable by transition id or target status id, and the
 	// message says so — a reader who saw them in `gadak transition KEY` must
 	// not conclude gadak stopped seeing them.
@@ -75,7 +75,8 @@ func PickTransition(key, want string, list []jira.Transition) (string, error) {
 // PickTransitionWith resolves want against the issue's available transitions.
 // Order: transition id, target status id, transition name / target status
 // name, then category tokens (new|inprogress|done). Two *distinguishable*
-// landings in the same category refuse rather than picking the first; two
+// landings for one name or one category refuse rather than picking the first
+// (a transition may carry the name of another one's status, GDK-2163); two
 // landings the reader cannot tell apart — same destination status name, same
 // category — are one landing and fold (GDK-1356). A token that is one
 // transition's id and a different transition's to.id is also refused.
@@ -119,29 +120,34 @@ func PickTransitionWith(key, want string, list []jira.Transition, opt PickOption
 		amb := &AmbiguousTransitionError{Key: key, Want: want, Candidates: toHits}
 		return "", &Refused{Msg: amb.Error(), Err: amb}
 	}
+	hits := filter(list, func(t jira.Transition) bool {
+		return strings.EqualFold(t.Name, want) || strings.EqualFold(t.To.Name, want)
+	})
+	if token, ok := StatusCategoryToken(want); ok && len(hits) == 0 {
+		hits = filter(list, func(t jira.Transition) bool {
+			cat, ok := transitionCategory(t)
+			return ok && cat == token
+		})
+	}
+	if len(hits) == 0 {
+		return "", noTransitionMatch(key, want, list)
+	}
+	picks, folded := foldSameNamed(hits, opt)
+	if len(picks) == 1 {
+		return picks[0].ID, nil
+	}
+	amb := &AmbiguousTransitionError{Key: key, Want: want, Candidates: picks, Folded: folded}
+	return "", &Refused{Msg: amb.Error(), Err: amb}
+}
+
+func filter(list []jira.Transition, keep func(jira.Transition) bool) []jira.Transition {
+	var out []jira.Transition
 	for _, t := range list {
-		if strings.EqualFold(t.Name, want) || strings.EqualFold(t.To.Name, want) {
-			return t.ID, nil
+		if keep(t) {
+			out = append(out, t)
 		}
 	}
-	if token, ok := StatusCategoryToken(want); ok {
-		var hits []jira.Transition
-		for _, t := range list {
-			if cat, ok := transitionCategory(t); ok && cat == token {
-				hits = append(hits, t)
-			}
-		}
-		if len(hits) > 0 {
-			picks, folded := foldSameNamed(hits, opt)
-			if len(picks) == 1 {
-				return picks[0].ID, nil
-			}
-			amb := &AmbiguousTransitionError{Key: key, Want: want, Candidates: picks, Folded: folded}
-			return "", &Refused{Msg: amb.Error(), Err: amb}
-		}
-		// fall through to the shared miss error, which names reachable tokens
-	}
-	return "", noTransitionMatch(key, want, list)
+	return out
 }
 
 // foldSameNamed collapses candidates the reader cannot tell apart into one

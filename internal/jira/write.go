@@ -313,9 +313,32 @@ func (c *Client) SetAssignee(ctx context.Context, key, id string) error {
 	return c.write(ctx, http.MethodPut, fmt.Sprintf("%s/issue/%s/assignee", c.apiBase, url.PathEscape(key)), body, nil)
 }
 
+// serverUsers rewrites each user in fields in place for the Server dialect:
+// callers name a user {"accountId": id}, and Server reads name (SetAssignee).
+// It is here for the reason serverParent is: create, edit and the web's field
+// editor all pass through (GDK-2166).
+func (c *Client) serverUsers(fields map[string]any) {
+	if !c.serverDialect() {
+		return
+	}
+	for k, v := range fields {
+		switch u := v.(type) {
+		case map[string]string:
+			if id, ok := u["accountId"]; ok {
+				fields[k] = map[string]any{"name": id}
+			}
+		case map[string]any:
+			if id, ok := u["accountId"]; ok {
+				fields[k] = map[string]any{"name": id}
+			}
+		}
+	}
+}
+
 // UpdateFields sets raw field values. The caller is responsible for the shape
 // each field id expects, which EditMeta describes.
 func (c *Client) UpdateFields(ctx context.Context, key string, fields map[string]any) error {
+	c.serverUsers(fields)
 	if err := c.serverParent(ctx, fields, func() (bool, error) { return c.isSubtask(ctx, key) }); err != nil {
 		return err
 	}
@@ -326,6 +349,7 @@ func (c *Client) UpdateFields(ctx context.Context, key string, fields map[string
 // EditIssue PUTs /issue/{key} with fields and/or update. Either map may be
 // empty; empty maps are omitted so a labels-only edit is {"update":…} only.
 func (c *Client) EditIssue(ctx context.Context, key string, fields, update map[string]any) error {
+	c.serverUsers(fields)
 	if err := c.serverParent(ctx, fields, func() (bool, error) { return c.isSubtask(ctx, key) }); err != nil {
 		return err
 	}
@@ -370,6 +394,7 @@ func (c *Client) CreateIssue(ctx context.Context, fields map[string]any) (string
 	var out struct {
 		Key string `json:"key"`
 	}
+	c.serverUsers(fields)
 	if err := c.serverParent(ctx, fields, func() (bool, error) { return c.isSubtaskType(ctx, fields) }); err != nil {
 		return "", err
 	}

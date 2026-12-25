@@ -1,6 +1,7 @@
 package migrate
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -22,11 +23,10 @@ import (
 // attachment bytes, real authorship) is reported, not dropped silently.
 //
 // Idempotency: every created issue ends with a `gadak-migrate: <KEY>`
-// footer; a run first pages the team's issues and treats a footer match as
-// already migrated. ponytail: a matched issue is skipped whole — a run that
-// died between its create and its comments is not repaired by a re-run.
-// Add per-child repair (compare comment counts from the scan) if that
-// happens in practice.
+// footer; a run first pages the team's issues and does not create a footer
+// match again. It compares the comments, attachments, parent and relations
+// such an issue holds with the source and sends what is missing (complete.go,
+// GDK-2154). The state needs no such step: it rides on the create call.
 
 // migrateLabel marks every issue this path creates — the workspace-side
 // signal that a row came from a migration, independent of the footer.
@@ -60,9 +60,11 @@ var footerRe = regexp.MustCompile(`(?m)^gadak-migrate: (\S+)\s*$`)
 
 func migrateFooter(key string) string { return "\n\n---\ngadak-migrate: " + key }
 
+// parseMigrateFooter takes the last footer: a body that was migrated once
+// before carries the earlier run's above ours.
 func parseMigrateFooter(desc string) string {
-	if m := footerRe.FindStringSubmatch(desc); m != nil {
-		return m[1]
+	if all := footerRe.FindAllStringSubmatch(desc, -1); len(all) > 0 {
+		return all[len(all)-1][1]
 	}
 	return ""
 }
@@ -171,6 +173,9 @@ func linearTime(s string) string {
 // network-free dry-run product, and past the dry-run gate preflightTarget,
 // scanExisting, ensureLabels, createIssues, completeIssues and
 // createRelations run in that order. counts closes the report either way.
+//
+// As with ToJira, an error can come with a report: from createIssues on both
+// are returned.
 func ToLinear(ctx context.Context, client *linear.Client, doc *Doc, st *Stats, opt LinearOptions) (*LinearReport, error) {
 	if opt.TeamKey == "" {
 		return nil, fmt.Errorf("migrate: --team <KEY> is required for --to linear")
@@ -180,7 +185,8 @@ func ToLinear(ctx context.Context, client *linear.Client, doc *Doc, st *Stats, o
 	if progress == nil {
 		progress = io.Discard
 	}
-	r := &linearRun{ctx: ctx, client: client, doc: doc, st: st, opt: opt, rep: rep, progress: progress}
+	r := &linearRun{ctx: ctx, client: client, doc: doc, st: st, opt: opt, rep: rep, progress: progress,
+		out: sender{ctx: ctx, rep: &rep.reportCore}}
 	r.loadSource()
 	r.sourceReport()
 	if opt.DryRun {
@@ -198,14 +204,12 @@ func ToLinear(ctx context.Context, client *linear.Client, doc *Doc, st *Stats, o
 	if err := r.ensureLabels(); err != nil {
 		return nil, err
 	}
-	if err := r.createIssues(); err != nil {
-		return nil, err
+	stop := r.createIssues()
+	if stop == nil {
+		stop = r.completeIssues()
 	}
-	if err := r.completeIssues(); err != nil {
-		return nil, err
-	}
-	if err := r.createRelations(); err != nil {
-		return nil, err
+	if stop == nil {
+		stop = r.createRelations()
 	}
 	// GDK-1318: the assignee skips the run could not verify are a report
 	// row, not a silent gap — the assignees count row shows the mismatch
@@ -217,7 +221,7 @@ func ToLinear(ctx context.Context, client *linear.Client, doc *Doc, st *Stats, o
 				len(r.userLookupFailed), strings.Join(slices.Sorted(maps.Keys(r.userLookupFailed)), ", ")))
 	}
 	r.counts(r.created, r.skipped)
-	return rep, nil
+	return rep, rep.result(stop)
 }
 
 // linearRun is one ToLinear execution: the inputs it started from, the
@@ -253,6 +257,7 @@ type linearRun struct {
 	labelID  map[string]string
 
 	// the write stages' state.
+	out              sender
 	existing         map[string]linear.Issue
 	created          map[string]int
 	skipped          map[string]int
@@ -260,6 +265,7 @@ type linearRun struct {
 	userLookupFailed map[string]bool
 	ids              map[string]string // source key → Linear issue id
 	isNew            map[string]bool
+	createdAtChecked bool
 }
 
 // loadSource is stage 1: cut the doc to the migrated set and tally every
@@ -404,8 +410,12 @@ func (r *linearRun) scanExisting() error {
 	r.existing = map[string]linear.Issue{}
 	err := r.client.Issues(r.ctx, linear.IssueOpts{TeamID: r.teamID, IncludeArchived: true, PageSize: 250}, func(page []linear.Issue) error {
 		for _, li := range page {
+			// The oldest wins: a duplicate made in Linear carries the footer of
+			// the issue it was made from.
 			if k := parseMigrateFooter(li.Description); k != "" {
-				r.existing[k] = li
+				if had, ok := r.existing[k]; !ok || li.Number < had.Number {
+					r.existing[k] = li
+				}
 			}
 		}
 		return nil
@@ -484,82 +494,35 @@ func (r *linearRun) createIssues() error {
 			r.ids[k] = li.ID
 		}
 	}
-	var newKeys []string
+	r.isNew = map[string]bool{}
 	pending := make([]*Issue, 0, len(r.issues))
+	waiting := map[string]bool{} // not tried yet
 	for i := range r.issues {
-		if li, ok := r.existing[r.issues[i].Key]; ok {
-			// Counted from what the scan saw on the Linear row, not from
-			// the source — an earlier run's misses stay visible.
+		is := &r.issues[i]
+		if li, ok := r.existing[is.Key]; ok {
 			r.skipped["issues"]++
-			r.skipped["comments"] += len(li.Comments.Nodes)
-			r.skipped["attachments"] += len(li.Attachments.Nodes)
-			if li.Parent != nil {
-				r.skipped["parents"]++
-			}
-			if li.Assignee != nil {
+			if is.Assignee != "" && li.Assignee != nil {
 				r.skipped["assignees"]++
 			}
 			continue
 		}
-		pending = append(pending, &r.issues[i])
+		waiting[is.Key] = true
+		pending = append(pending, is)
 	}
-	createdAtChecked := false
 	for len(pending) > 0 {
 		var rest []*Issue
-		progressed := false
 		for _, is := range pending {
-			if is.Parent != "" && r.ids[is.Parent] == "" {
+			if waiting[is.Parent] {
 				rest = append(rest, is)
 				continue
 			}
-			if err := pace(r.ctx, r.client); err != nil {
+			delete(waiting, is.Key)
+			if err := r.createIssue(is); err != nil {
 				return err
 			}
-			in := linear.IssueCreate{
-				TeamID:      r.teamID,
-				Title:       is.Summary,
-				Description: is.Description + migrateFooter(is.Key),
-				StateID:     r.stateFor[is.StatusCategory],
-				ParentID:    r.ids[is.Parent],
-				CreatedAt:   linearTime(is.Created),
-				DueDate:     is.Duedate,
-			}
-			p, _ := linearPriority(is.PriorityRank)
-			in.Priority = &p
-			in.LabelIDs = []string{r.labelID[strings.ToLower(migrateLabel)]}
-			for _, l := range is.Labels {
-				in.LabelIDs = append(in.LabelIDs, r.labelID[strings.ToLower(l)])
-			}
-			if n := r.typeName[is.Type]; n != "" {
-				in.LabelIDs = append(in.LabelIDs, r.labelID[strings.ToLower(n)])
-			}
-			if is.Assignee != "" {
-				if in.AssigneeID = r.resolveUser(is.Assignee); in.AssigneeID != "" {
-					r.created["assignees"]++
-				}
-			}
-			li, err := r.client.CreateIssue(r.ctx, in)
-			if err != nil {
-				return fmt.Errorf("create %s: %w", is.Key, err)
-			}
-			if !createdAtChecked && in.CreatedAt != "" {
-				createdAtChecked = true
-				if linearTime(li.CreatedAt) != in.CreatedAt {
-					r.rep.Warnings = append(r.rep.Warnings, "Linear did not honor createdAt on issueCreate — issues carry the migration time")
-				}
-			}
-			r.ids[is.Key] = li.ID
-			newKeys = append(newKeys, is.Key)
-			r.created["issues"]++
-			if is.Parent != "" {
-				r.created["parents"]++
-			}
-			fmt.Fprintf(r.progress, "%s → %s\n", is.Key, li.Identifier)
-			progressed = true
 		}
-		if !progressed {
-			// Parent chain cannot resolve (a cycle, or a parent whose
-			// create failed silently); file the rest as roots and say so.
+		if len(rest) == len(pending) {
+			// The parent chain is a cycle; file the rest as roots and say so.
 			for _, is := range rest {
 				r.droppedParents++
 				is.Parent = ""
@@ -568,50 +531,195 @@ func (r *linearRun) createIssues() error {
 		}
 		pending = rest
 	}
-	r.isNew = map[string]bool{}
-	for _, k := range newKeys {
-		r.isNew[k] = true
+	return nil
+}
+
+func (r *linearRun) createIssue(is *Issue) error {
+	in := linear.IssueCreate{
+		TeamID:      r.teamID,
+		Title:       is.Summary,
+		Description: is.Description + migrateFooter(is.Key),
+		StateID:     r.stateFor[is.StatusCategory],
+		ParentID:    r.ids[is.Parent],
+		CreatedAt:   linearTime(is.Created),
+		DueDate:     is.Duedate,
+	}
+	p, _ := linearPriority(is.PriorityRank)
+	in.Priority = &p
+	in.LabelIDs = []string{r.labelID[strings.ToLower(migrateLabel)]}
+	for _, l := range is.Labels {
+		in.LabelIDs = append(in.LabelIDs, r.labelID[strings.ToLower(l)])
+	}
+	if n := r.typeName[is.Type]; n != "" {
+		in.LabelIDs = append(in.LabelIDs, r.labelID[strings.ToLower(n)])
+	}
+	if is.Assignee != "" {
+		in.AssigneeID = r.resolveUser(is.Assignee)
+	}
+	var li linear.Issue
+	done, stop := r.send("create "+is.Key, func() (err error) {
+		li, err = r.client.CreateIssue(r.ctx, in)
+		return err
+	})
+	if !done {
+		return stop
+	}
+	if !r.createdAtChecked && in.CreatedAt != "" {
+		r.createdAtChecked = true
+		if linearTime(li.CreatedAt) != in.CreatedAt {
+			r.rep.Warnings = append(r.rep.Warnings, "Linear did not honor createdAt on issueCreate — issues carry the migration time")
+		}
+	}
+	r.ids[is.Key] = li.ID
+	r.isNew[is.Key] = true
+	r.created["issues"]++
+	if in.AssigneeID != "" {
+		r.created["assignees"]++
+	}
+	switch {
+	case in.ParentID != "":
+		r.created["parents"]++
+	case is.Parent != "":
+		r.out.miss(is.Key+", parent "+is.Parent, "the parent is not at the target")
+	}
+	fmt.Fprintf(r.progress, "%s → %s\n", is.Key, li.Identifier)
+	return nil
+}
+
+// send is sender.send within the request budget.
+func (r *linearRun) send(what string, write func() error) (done bool, stop error) {
+	return r.out.send(what, func() error {
+		if err := pace(r.ctx, r.client); err != nil {
+			return err
+		}
+		return write()
+	})
+}
+
+// completeIssues is stage 7: the per-issue writes that need the issue to
+// exist — comments (backdated) and attachment links, plus the parent an issue
+// of an earlier run was created without. For such an issue each is sent only
+// when Linear does not have it.
+func (r *linearRun) completeIssues() error {
+	for i := range r.issues {
+		is := &r.issues[i]
+		if r.ids[is.Key] == "" {
+			continue // its create is on the failed list
+		}
+		var held linear.Issue
+		if !r.isNew[is.Key] {
+			held = r.existing[is.Key]
+			done, stop := r.send(is.Key+", reading what is already there", func() error { return r.readHeld(&held) })
+			if stop != nil {
+				return stop
+			}
+			if !done {
+				continue
+			}
+		}
+		for _, step := range []func(*Issue, linear.Issue) error{r.completeParent, r.completeComments, r.completeAttachments} {
+			if stop := step(is, held); stop != nil {
+				return stop
+			}
+		}
 	}
 	return nil
 }
 
-// completeIssues is stage 7: the per-issue writes that need the issue to
-// exist — comments (backdated) and attachment links.
-func (r *linearRun) completeIssues() error {
-	for i := range r.issues {
-		is := &r.issues[i]
-		if !r.isNew[is.Key] {
-			continue
-		}
-		for _, c := range is.Comments {
-			if err := pace(r.ctx, r.client); err != nil {
-				return err
-			}
-			who := r.names[c.Author]
-			if who == "" {
-				who = c.Author
-			}
-			body := fmt.Sprintf("**%s · %s**\n\n%s", who, c.Created, c.Body)
-			if _, err := r.client.CreateCommentAt(r.ctx, r.ids[is.Key], body, linearTime(c.Created)); err != nil {
-				return fmt.Errorf("comment on %s: %w", is.Key, err)
-			}
+// readHeld completes the lists the scan carries the first page of. A list
+// that is still cut short is an error: a comment that is not in it may be
+// there all the same.
+func (r *linearRun) readHeld(held *linear.Issue) error {
+	if err := r.client.CompleteComments(r.ctx, held); err != nil {
+		return err
+	}
+	if err := r.client.CompleteAttachments(r.ctx, held); err != nil {
+		return err
+	}
+	if held.Comments.PageInfo.HasNextPage || held.Attachments.PageInfo.HasNextPage {
+		return fmt.Errorf("%s has more comments or attachments than gadak reads from one issue, so nothing was sent to it", held.Identifier)
+	}
+	return nil
+}
+
+func (r *linearRun) completeParent(is *Issue, held linear.Issue) error {
+	if is.Parent == "" || r.isNew[is.Key] {
+		return nil
+	}
+	want := r.ids[is.Parent]
+	switch {
+	case want == "":
+		r.out.miss(is.Key+", parent "+is.Parent, "the parent is not at the target")
+		return nil
+	case held.Parent != nil && held.Parent.ID == want:
+		r.skipped["parents"]++
+		return nil
+	case held.Parent != nil:
+		r.rep.Warnings = append(r.rep.Warnings,
+			fmt.Sprintf("%s (%s) is under another parent in Linear than in the source — it was left alone", held.Identifier, is.Key))
+		return nil
+	}
+	done, stop := r.send(is.Key+", parent "+is.Parent, func() error {
+		_, err := r.client.UpdateIssue(r.ctx, held.ID, linear.IssueUpdate{ParentID: &want})
+		return err
+	})
+	if done {
+		r.created["parents"]++
+	}
+	return stop
+}
+
+func (r *linearRun) completeComments(is *Issue, held linear.Issue) error {
+	body := func(c Comment) string {
+		return fmt.Sprintf("**%s · %s**\n\n%s", cmp.Or(r.names[c.Author], c.Author), c.Created, c.Body)
+	}
+	what := func(c Comment) string { return is.Key + ", comment of " + c.Created }
+	have := make([]string, 0, len(held.Comments.Nodes))
+	for _, c := range held.Comments.Nodes {
+		have = append(have, c.Body)
+	}
+	absent, unclear := missingComments(is.Comments, have, body)
+	r.skipped["comments"] += len(is.Comments) - len(absent) - len(unclear)
+	for _, c := range unclear {
+		r.out.miss(what(c), "Linear has comments with the same time and another text, so it was not sent; compare them there")
+	}
+	for _, c := range absent {
+		done, stop := r.send(what(c), func() error {
+			_, err := r.client.CreateCommentAt(r.ctx, r.ids[is.Key], body(c), linearTime(c.Created))
+			return err
+		})
+		if done {
 			r.created["comments"]++
 		}
-		for _, a := range is.Attachments {
-			url := a.SourceURL
-			if url == "" && r.opt.AttachmentURL != nil {
-				url = r.opt.AttachmentURL(a.ContentID)
-			}
-			if url == "" {
-				continue
-			}
-			if err := pace(r.ctx, r.client); err != nil {
-				return err
-			}
-			if _, err := r.client.CreateAttachment(r.ctx, r.ids[is.Key], url, a.Filename); err != nil {
-				return fmt.Errorf("attachment on %s: %w", is.Key, err)
-			}
+		if stop != nil {
+			return stop
+		}
+	}
+	return nil
+}
+
+func (r *linearRun) completeAttachments(is *Issue, held linear.Issue) error {
+	for _, a := range is.Attachments {
+		url := a.SourceURL
+		if url == "" && r.opt.AttachmentURL != nil {
+			url = r.opt.AttachmentURL(a.ContentID)
+		}
+		if url == "" {
+			continue
+		}
+		if slices.ContainsFunc(held.Attachments.Nodes, func(h linear.IssueAttachment) bool { return h.URL == url }) {
+			r.skipped["attachments"]++
+			continue
+		}
+		done, stop := r.send(fmt.Sprintf("%s, attachment %q", is.Key, a.Filename), func() error {
+			_, err := r.client.CreateAttachment(r.ctx, r.ids[is.Key], url, a.Filename)
+			return err
+		})
+		if done {
 			r.created["attachments"]++
+		}
+		if stop != nil {
+			return stop
 		}
 	}
 	return nil
@@ -620,22 +728,51 @@ func (r *linearRun) completeIssues() error {
 // createRelations is stage 8: the relations, typed
 // blocks|duplicate|related.
 func (r *linearRun) createRelations() error {
-	// A relation whose both ends pre-existed was made by the run that
-	// created them; only pairs with a new end are new.
 	for _, rel := range r.relations {
-		if !r.isNew[rel.from] && !r.isNew[rel.to] {
+		what := fmt.Sprintf("relation %s %s %s", rel.from, rel.typ, rel.to)
+		from, to := r.ids[rel.from], r.ids[rel.to]
+		if from == "" || to == "" {
+			r.out.miss(what, "one of the two issues is not at the target")
+			continue
+		}
+		there, known := r.relationThere(rel)
+		if there {
 			r.skipped["relations"]++
 			continue
 		}
-		if err := pace(r.ctx, r.client); err != nil {
-			return err
+		if !known {
+			r.out.miss(what, "both issues have more relations than one read returns, so it was not sent; look for it in Linear")
+			continue
 		}
-		if err := r.client.CreateRelation(r.ctx, r.ids[rel.from], r.ids[rel.to], rel.typ); err != nil {
-			return fmt.Errorf("relation %s %s %s: %w", rel.from, rel.typ, rel.to, err)
+		done, stop := r.send(what, func() error { return r.client.CreateRelation(r.ctx, from, to, rel.typ) })
+		if done {
+			r.created["relations"]++
 		}
-		r.created["relations"]++
+		if stop != nil {
+			return stop
+		}
 	}
 	return nil
+}
+
+// relationThere looks a relation up in what the scan saw. Either end shows it,
+// and an issue made by this run cannot have had it. known is false when both
+// ends were there before and both lists were cut short.
+func (r *linearRun) relationThere(rel relation) (there, known bool) {
+	if r.isNew[rel.from] || r.isNew[rel.to] {
+		return false, true
+	}
+	from, to := r.ids[rel.from], r.ids[rel.to]
+	for _, end := range []linear.Issue{r.existing[rel.from], r.existing[rel.to]} {
+		for _, n := range slices.Concat(end.Relations.Nodes, end.InverseRelations.Nodes) {
+			if n.Type == rel.typ && ((n.Issue.ID == from && n.RelatedIssue.ID == to) ||
+				(rel.typ == "related" && n.Issue.ID == to && n.RelatedIssue.ID == from)) {
+				return true, true
+			}
+		}
+		known = known || !end.Relations.PageInfo.HasNextPage && !end.InverseRelations.PageInfo.HasNextPage
+	}
+	return false, known
 }
 
 // pace waits for the request window to reset when the server-stated budget

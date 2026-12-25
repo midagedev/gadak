@@ -133,7 +133,7 @@ func (s *server) handleTransition(w http.ResponseWriter, r *http.Request) {
 			TransitionID: body.TransitionID,
 			Resolution:   body.Resolution,
 			Fields:       body.Fields,
-			Comment:      body.Comment,
+			Comment:      origin.TextBody(s.config(), body.Comment),
 			// The mirror tiebreak the CLI write already carries (GDK-1521):
 			// two same-named destinations fold, and this surface must pick
 			// the one the project actually uses, not payload order.
