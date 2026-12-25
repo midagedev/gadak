@@ -44,6 +44,7 @@
   )
   const detail = $derived(resource.data)
   const errorKind = $derived(resource.errorKind)
+  const staleKind = $derived(resource.staleKind)
 
   // Keep `load` name for the markup retry handler (variable rename only).
   function load(_k: string): void {
@@ -214,6 +215,27 @@
         </div>
       </header>
     </div>
+
+    <!-- What an earlier load brought (GDK-2220), as in the issue panel. -->
+    {#if staleKind && detailForKey}
+      <div
+        class="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-border-subtle bg-status-stale/10 px-5 py-2 text-micro text-status-stale"
+        role="status"
+        data-testid="doc-stale"
+      >
+        <span>{staleKind === 'notfound' ? t('doc.notFound') : t('detail.refreshFailed')}</span>
+        {#if staleKind === 'network'}
+          <button
+            type="button"
+            disabled={resource.loading}
+            onclick={() => load(detailForKey.key)}
+            class="font-medium text-accent-text hover:underline disabled:opacity-50"
+          >
+            {t('common.retry')}
+          </button>
+        {/if}
+      </div>
+    {/if}
 
     <!-- Body — the panel's own scroller. -->
     <div class="min-h-0 flex-1 overflow-y-auto" data-testid="doc-scroll">

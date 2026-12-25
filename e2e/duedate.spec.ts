@@ -132,6 +132,15 @@ test.describe('duedate write + jira_errors', () => {
     ).toEqual([])
   })
 
+  test('Enter in the label field adds what was typed, not the first suggestion', async ({ page }) => {
+    await bootWithCreateMeta(page)
+    const dialog = await openNewIssue(page)
+    const labels = dialog.getByPlaceholder(en['write.addLabelOptional'])
+    await labels.fill('doc')
+    await labels.press('Enter')
+    await expect(dialog.getByText('doc', { exact: true })).toBeVisible()
+  })
+
   test('new-issue dialog POSTs catalog priority_id, not the display name', async ({ page }) => {
     const errors = attachConsoleErrors(page)
     const template = await bootWithCreateMeta(page)

@@ -30,6 +30,51 @@ async function openSpaceTree(page: Page, space: string): Promise<void> {
   await page.getByTestId('space-tree-toggle').click()
 }
 
+/** Runs "Sync now" from the palette against a sync that ends at once. */
+async function syncNow(page: Page): Promise<void> {
+  await page.route('**/api/v1/issues/sync/', (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    return route.fulfill({
+      status: 202,
+      json: {
+        running: true,
+        phase: 'syncing',
+        fetched: 0,
+        changed: 0,
+        deleted: 0,
+        done: false,
+        error: '',
+        started_at: 'now',
+        finished_at: '',
+      },
+    })
+  })
+  let polls = 0
+  await page.route('**/api/v1/issues/sync/progress/', (route) => {
+    polls += 1
+    const running = polls < 2
+    return route.fulfill({
+      json: {
+        running,
+        phase: running ? 'syncing' : 'done',
+        fetched: running ? 0 : 1,
+        changed: 0,
+        deleted: 0,
+        done: !running,
+        error: '',
+        started_at: 'now',
+        finished_at: running ? '' : 'now',
+      },
+    })
+  })
+
+  await page.keyboard.press('ControlOrMeta+k')
+  const palette = page.getByRole('dialog', { name: 'Command palette' })
+  await expect(palette).toBeVisible()
+  await page.keyboard.type('Sync now', { delay: 15 })
+  await palette.getByRole('option', { name: 'Sync now', exact: true }).click()
+}
+
 test.describe('mirrored wiki documents', () => {
   test('a space opens as a flat list, and the tree is one toggle away', async ({ page }) => {
     const errors = attachConsoleErrors(page)
@@ -374,47 +419,7 @@ test.describe('mirrored wiki documents', () => {
       pagesFetches += 1
       return route.continue()
     })
-    await page.route('**/api/v1/issues/sync/', (route) => {
-      if (route.request().method() !== 'POST') return route.continue()
-      return route.fulfill({
-        status: 202,
-        json: {
-          running: true,
-          phase: 'syncing',
-          fetched: 0,
-          changed: 0,
-          deleted: 0,
-          done: false,
-          error: '',
-          started_at: 'now',
-          finished_at: '',
-        },
-      })
-    })
-    let polls = 0
-    await page.route('**/api/v1/issues/sync/progress/', (route) => {
-      polls += 1
-      const running = polls < 2
-      return route.fulfill({
-        json: {
-          running,
-          phase: running ? 'syncing' : 'done',
-          fetched: running ? 0 : 1,
-          changed: 0,
-          deleted: 0,
-          done: !running,
-          error: '',
-          started_at: 'now',
-          finished_at: running ? '' : 'now',
-        },
-      })
-    })
-
-    await page.keyboard.press('ControlOrMeta+k')
-    const palette = page.getByRole('dialog', { name: 'Command palette' })
-    await expect(palette).toBeVisible()
-    await page.keyboard.type('Sync now', { delay: 15 })
-    await palette.getByRole('option', { name: 'Sync now', exact: true }).click()
+    await syncNow(page)
 
     // The reload really re-read the index…
     await expect
@@ -424,5 +429,37 @@ test.describe('mirrored wiki documents', () => {
     await expect(nodes).toHaveCount(1)
 
     expect(errors, `console errors:\n${errors.join('\n')}`).toEqual([])
+  })
+
+  test('a page that cannot be read again stays, and says it is not current', async ({ page }) => {
+    let down = false
+    await page.route('**/api/v1/issues/pages/*/', (route) =>
+      down ? route.fulfill({ status: 502, json: { error: 'origin is down' } }) : route.continue(),
+    )
+    await gotoApp(page)
+    await expect(page.getByTestId('freshness-chip')).not.toHaveAttribute('data-state', 'syncing', {
+      timeout: 30_000,
+    })
+    await openSpaceTree(page, 'PROD')
+    await page
+      .getByTestId('doc-tree-node')
+      .filter({ hasText: 'Feature Specs' })
+      .getByTestId('doc-tree-toggle')
+      .click()
+    await openDoc(page, 'Billing Settings Spec')
+    const panel = page.getByTestId('doc-panel')
+    const composer = panel.getByTestId('doc-comment-composer')
+    await composer.fill('half a sentence')
+
+    down = true
+    await syncNow(page)
+    const stale = panel.getByTestId('doc-stale')
+    await expect(stale).toContainText(en['detail.refreshFailed'])
+    await expect(composer).toHaveValue('half a sentence')
+
+    down = false
+    await stale.getByRole('button', { name: en['common.retry'] }).click()
+    await expect(stale).toBeHidden()
+    await expect(composer).toHaveValue('half a sentence')
   })
 })

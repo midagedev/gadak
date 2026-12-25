@@ -41,6 +41,7 @@
   import DialogShell from '../ui/DialogShell.svelte'
   import LoadingState from '../ui/LoadingState.svelte'
   import { createSkeletonGrace } from '../../lib/skeleton-grace.svelte'
+  import { labelOnEnter } from '../../lib/label-pick'
 
   type WriteDialogState = 'loading' | 'need-token' | 'meta-failed' | 'form'
 
@@ -349,9 +350,10 @@
     form.labels = form.labels.filter((x) => x !== l)
   }
   function onLabelKeydown(e: KeyboardEvent) {
+    if (e.isComposing) return
     if (e.key === 'Enter') {
       e.preventDefault()
-      addLabel(labelSuggestions[0] ?? form.labelInput)
+      addLabel(labelOnEnter(form.labelInput, labelFreq.keys()) ?? '')
     } else if (e.key === 'Backspace' && !form.labelInput && form.labels.length) {
       form.labels = form.labels.slice(0, -1)
     }
