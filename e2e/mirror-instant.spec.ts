@@ -91,7 +91,7 @@ async function installRig(page: Page): Promise<Rig> {
     async (route) => {
       state.deltas++
       const response = await route.fetch()
-      const body = (await response.json()) as { upserted?: IssueRow[] }
+      const body = (await response.json()) as { upserted?: IssueRow[]; total: number }
       if (state.armed && state.template) {
         const injected: IssueRow = {
           ...state.template,
@@ -100,6 +100,7 @@ async function installRig(page: Page): Promise<Rig> {
           summary: 'written while the board was open',
         }
         body.upserted = [...(body.upserted ?? []), injected]
+        body.total++
       }
       await route.fulfill({ response, json: body })
     },

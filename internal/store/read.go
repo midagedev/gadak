@@ -290,6 +290,13 @@ func (db *DB) IssueLitesSince(ctx context.Context, since string) ([]IssueLite, e
 	return db.issueLites(ctx, issueLiteSelect+` WHERE it.synced_at >= ? ORDER BY it.updated_at DESC`, since)
 }
 
+// IssueKeyCount is how many keys IssueLites returns.
+func (db *DB) IssueKeyCount(ctx context.Context) (int, error) {
+	var n int
+	err := db.sql.QueryRowContext(ctx, `SELECT COUNT(DISTINCT key) FROM issues_raw`).Scan(&n)
+	return n, err
+}
+
 // IssueLitesByKeys returns the IssueLite rows for keys, in the order asked.
 // Missing and empty keys are skipped. Duplicate keys yield duplicate rows.
 // The SQL IN-list is de-duplicated; callers that need FTS rank pass the
@@ -406,11 +413,13 @@ const wikiSourceID = "confluence"
 // the client forever. The issue delta asks for TombstoneIssues so a page id
 // never reaches the issue client as a stray key.
 func (db *DB) DeletedKeysSince(ctx context.Context, since string, scope TombstoneScope) ([]string, error) {
-	cmp := "<>"
+	// A key that came back is not deleted: the reader drops these after it
+	// takes the new rows.
+	cond := `source_id <> ? AND key NOT IN (SELECT key FROM issues_raw)`
 	if scope == TombstoneWiki {
-		cmp = "="
+		cond = `source_id = ?`
 	}
-	rows, err := db.sql.QueryContext(ctx, `SELECT key FROM deleted_items WHERE deleted_at >= ? AND source_id `+cmp+` ? ORDER BY deleted_at`, since, wikiSourceID)
+	rows, err := db.sql.QueryContext(ctx, `SELECT key FROM deleted_items WHERE deleted_at >= ? AND `+cond+` ORDER BY deleted_at`, since, wikiSourceID)
 	if err != nil {
 		return nil, err
 	}

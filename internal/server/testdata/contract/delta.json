@@ -58,6 +58,7 @@
       "state": "unknown"
     }
   },
+  "total": 3,
   "upserted": [
     {
       "actor_ids": [

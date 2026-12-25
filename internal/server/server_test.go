@@ -374,11 +374,10 @@ func TestDeltaUpsertedAndDeleted(t *testing.T) {
 	h := New(db, cfg)
 	full := decode[bootstrapResponse](t, get(t, h, apiBase+"bootstrap/", nil))
 
-	// The store's cursor bound is inclusive to the millisecond, so a cursor taken
-	// in the same millisecond as the fixture writes legitimately re-sends them.
-	// Wait one tick to ask the question this test is actually about: a later poll.
-	time.Sleep(2 * time.Millisecond)
-	quiet := store.Now()
+	// A delta begins deltaOverlap before its cursor and so re-sends the fixture's
+	// writes for that long (GDK-2266; the rows it exists for are in
+	// delta_cursor_test.go). This test asks about a poll after that.
+	quiet := time.Now().Add(deltaOverlap + time.Millisecond).UTC().Format(config.ISOMilli)
 	idle := decode[deltaResponse](t, get(t, h, apiBase+"delta/?since="+quiet, nil))
 	if len(idle.Upserted) != 0 || len(idle.DeletedKeys) != 0 {
 		t.Fatalf("idle poll moved: %+v", idle)
@@ -394,7 +393,7 @@ func TestDeltaUpsertedAndDeleted(t *testing.T) {
 		t.Fatalf("members_version drifted: %q vs %q", idle.MembersVersion, full.MembersVersion)
 	}
 
-	cursor := store.Now()
+	cursor := time.Now().Add(deltaOverlap).UTC().Format(config.ISOMilli)
 	if _, err := db.DeleteItems(context.Background(), "jira", []string{"NMB-2"}); err != nil {
 		t.Fatalf("delete: %v", err)
 	}

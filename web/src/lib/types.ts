@@ -503,6 +503,9 @@ export interface DeltaResponse {
   server_time: string
   upserted: IssueLite[]
   deleted_keys: string[]
+  /** How many issues there are. More than that here means some were deleted
+   *  without a word (GDK-2266). Absent on older servers and in a first sync. */
+  total?: number
   /** Omitted when `mv` matches the server hash → keep existing members. */
   members?: Member[]
   members_version?: string // Older servers omit

@@ -53,8 +53,10 @@ Request header: `If-None-Match: "sv-<version>"` (optional).
   it has a stored version but no stored ETag. `sync_version` covers every issue
   source of the workspace (Jira, Linear), so a change in any of them moves it.
 - `server_time` is the cursor the client passes to `delta/`. It must come from
-  the same clock that writes `items.synced_at`. That cursor bound is inclusive,
-  so a poll in the same millisecond as a write legitimately re-sends the row.
+  the same clock that writes `items.synced_at`, and is taken before the rows are
+  read. `delta/` begins 10 s before the cursor it is given, because a row is
+  stamped inside the transaction that writes it; a row written shortly before a
+  poll is therefore sent twice (GDK-2266).
 - `members` is keyed by email: the mirror supplies the name and account id of
   everyone who appears as an assignee or reporter with a visible email, and
   `config.members` supplies `group`, `department`, `job_role` and the avatar,
@@ -97,6 +99,7 @@ Request header: `If-None-Match: "sv-<version>"` (optional).
   "server_time": "2026-08-04T09:20:00Z",
   "upserted": [ /* IssueLite */ ],
   "deleted_keys": ["NMB-9"],
+  "total": 534,
   "members": null,
   "members_version": "sha256:...",
   "sync_health": { }
@@ -105,7 +108,11 @@ Request header: `If-None-Match: "sv-<version>"` (optional).
 
 - `members` is omitted (`null`) when `mv` matches the current hash.
 - `deleted_keys` **must** be correct. The client removes those rows from
-  IndexedDB; a missed deletion leaves a tombstone visible forever.
+  IndexedDB; a missed deletion leaves a tombstone visible forever. A key that
+  exists again is not listed.
+- `total` is how many issue keys the mirror holds. A client that has more after
+  applying the delta reads `bootstrap/` again: the deletions go with a mirror
+  that is deleted and rebuilt. Absent while a first sync fills the mirror.
 - `X-Gadak-Session-Boundary` rides this response too (see `bootstrap/`). No
   body field carries the boundary on any endpoint (a field here would move
   the boundary under a long-lived tab, which is why it is a header the client

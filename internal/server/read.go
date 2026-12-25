@@ -21,6 +21,7 @@ import (
 	"github.com/midagedev/gadak/internal/origin"
 	"github.com/midagedev/gadak/internal/retro"
 	"github.com/midagedev/gadak/internal/store"
+	"github.com/midagedev/gadak/internal/sync"
 )
 
 /* ── response shapes ──
@@ -129,12 +130,16 @@ type bootstrapResponse struct {
 }
 
 type deltaResponse struct {
-	ServerTime     string      `json:"server_time"`
-	Upserted       []issueLite `json:"upserted"`
-	DeletedKeys    []string    `json:"deleted_keys"`
-	Members        []member    `json:"members"`
-	MembersVersion string      `json:"members_version"`
-	SyncHealth     syncHealth  `json:"sync_health"`
+	ServerTime  string      `json:"server_time"`
+	Upserted    []issueLite `json:"upserted"`
+	DeletedKeys []string    `json:"deleted_keys"`
+	// Total is how many issues the mirror holds. A client with more kept some
+	// whose deletion it was never told: the tombstones go with a mirror that is
+	// deleted and filled again (GDK-2266). Absent while that is under way.
+	Total          *int       `json:"total,omitempty"`
+	Members        []member   `json:"members"`
+	MembersVersion string     `json:"members_version"`
+	SyncHealth     syncHealth `json:"sync_health"`
 	// Specs ride the delta too: a long-lived tab that only ever polls delta
 	// must still learn about a discovery that ran after its bootstrap.
 	FieldSpecs []fieldSpecOut            `json:"field_specs"`
@@ -187,6 +192,7 @@ func (s *server) setSessionBoundary(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
+	asOf := store.Now()
 	version, err := s.db.IssueVersion(r.Context())
 	if err != nil {
 		serverError(w, r, err)
@@ -211,7 +217,7 @@ func (s *server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, bootstrapResponse{
-		ServerTime:     store.Now(),
+		ServerTime:     asOf,
 		SyncVersion:    version,
 		Members:        view.members,
 		MembersVersion: view.membersVersion,
@@ -326,13 +332,28 @@ func (s *server) fieldUsageOut(ctx context.Context) map[string]map[string]int {
 	return out
 }
 
+// deltaOverlap is how far before its cursor a delta begins. Rows are stamped
+// inside the transaction that writes them, so one that was open while the last
+// answer was read commits rows older than that answer (GDK-2266). Sending a row
+// twice is a harmless upsert; one left out is never sent again.
+const deltaOverlap = 10 * time.Second
+
+func deltaFrom(cursor string) string {
+	at, err := time.Parse(time.RFC3339, cursor)
+	if err != nil {
+		return cursor
+	}
+	return at.Add(-deltaOverlap).UTC().Format(config.ISOMilli)
+}
+
 func (s *server) handleDelta(w http.ResponseWriter, r *http.Request) {
+	asOf := store.Now()
 	version, err := s.db.IssueVersion(r.Context())
 	if err != nil {
 		serverError(w, r, err)
 		return
 	}
-	since := r.URL.Query().Get("since")
+	since := deltaFrom(r.URL.Query().Get("since"))
 	upserted, err := s.db.IssueLitesSince(r.Context(), since)
 	if err != nil {
 		serverError(w, r, err)
@@ -356,7 +377,7 @@ func (s *server) handleDelta(w http.ResponseWriter, r *http.Request) {
 	// value they see, so a header that moves cannot move the strip.
 	s.setSessionBoundary(w, r)
 	res := deltaResponse{
-		ServerTime:     store.Now(),
+		ServerTime:     asOf,
 		Upserted:       view.issues(upserted),
 		DeletedKeys:    deleted,
 		MembersVersion: view.membersVersion,
@@ -364,6 +385,14 @@ func (s *server) handleDelta(w http.ResponseWriter, r *http.Request) {
 		FieldSpecs:     s.fieldSpecsOut(),
 		FieldUsage:     s.fieldUsageOut(r.Context()),
 		Flow:           s.flowFields(r.Context(), version),
+	}
+	// Counted after the rows, so a row that lands in between cannot make the
+	// client look like it holds one too many. Not while a first sync fills the
+	// mirror: everything the client holds is one too many then.
+	if sync.FirstSync(r.Context(), s.db, s.config()) == nil {
+		if n, err := s.db.IssueKeyCount(r.Context()); err == nil {
+			res.Total = &n
+		}
 	}
 	// members ride along only when the client's hash is stale.
 	if r.URL.Query().Get("mv") != view.membersVersion {

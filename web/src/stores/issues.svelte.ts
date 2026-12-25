@@ -364,7 +364,18 @@ class IssuesStore {
       delta.sync_health,
       delta.members_version,
     )
+    // Issues whose deletion was never told: the server forgets it when its
+    // cache is deleted and filled again. Read everything anew, and only once
+    // for the same numbers.
+    const count = `${this.pool.size}/${delta.total}`
+    if (delta.total !== undefined && this.pool.size > delta.total && count !== this.#recounted) {
+      this.#recounted = count
+      this.#etag = null
+      await this.#bootstrap()
+    }
   }
+
+  #recounted = ''
 
   /**
    * Apply a delta — replace changed issues, drop deleted keys, persist to IndexedDB,

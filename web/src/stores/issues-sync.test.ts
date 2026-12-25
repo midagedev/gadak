@@ -99,6 +99,21 @@ test('a cache that was cut off half way is replaced, not added to', async () => 
   expect(shown(await openTab())).toEqual({ 'A-1': 'A-1', 'A-2': 'A-2' })
 })
 
+test('issues deleted without a word leave the tab and its cache (GDK-2266)', async () => {
+  const tab = await openTab()
+  const quiet = { upserted: [], deleted_keys: [], sync_health: health }
+  bootstrap = { ...bootstrap, issues: [row('A-1')], server_time: 'T3' }
+  // One fewer than the tab holds, then a number that a full read did not explain.
+  deltas = [{ ...quiet, server_time: 'T2', total: 1 }, { ...quiet, server_time: 'T4', total: 0 }, { ...quiet, server_time: 'T5', total: 0 }]
+  await tab.refresh()
+  expect(shown(tab)).toEqual({ 'A-1': 'A-1' })
+  await tab.refresh()
+  await tab.refresh()
+  expect(asked.filter((p) => p === 'bootstrap/')).toHaveLength(3)
+  down = true
+  expect(shown(await openTab())).toEqual({ 'A-1': 'A-1' })
+})
+
 test('a delta that was asked for before a save does not undo it on screen (GDK-2254)', async () => {
   const tab = await openTab()
   const quiet = { upserted: [], deleted_keys: [], sync_health: health }
