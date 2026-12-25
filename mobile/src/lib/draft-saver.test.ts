@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DraftSaver } from './draft-saver'
-import { loadDraft } from './drafts'
+import { DraftSaver, flushOnLeave } from './draft-saver'
+import { loadDraft, loadDraftBase } from './drafts'
 import { setActiveHostId } from './hosts'
 
 const mem = new Map<string, string>()
@@ -49,5 +49,23 @@ describe('DraftSaver', () => {
     vi.advanceTimersByTime(1000)
     saver.flush()
     expect(loadDraft('comment', 'NMA-1')).toBeNull()
+  })
+
+  it('writes what it owes, and what that was written over, when the screen may go', () => {
+    const page = Object.assign(new EventTarget(), { visibilityState: 'hidden' })
+    vi.stubGlobal('window', new EventTarget())
+    vi.stubGlobal('document', page)
+    const saver = new DraftSaver('description', 'NMA-1')
+    const leave = flushOnLeave(saver)
+    const ways = {
+      reload: () => window.dispatchEvent(new Event('pagehide')),
+      background: () => page.dispatchEvent(new Event('visibilitychange')),
+      back: leave,
+    }
+    for (const [way, go] of Object.entries(ways)) {
+      saver.queue(way, `over ${way}`)
+      go()
+      expect([loadDraft('description', 'NMA-1'), loadDraftBase('description', 'NMA-1')]).toEqual([way, `over ${way}`])
+    }
   })
 })

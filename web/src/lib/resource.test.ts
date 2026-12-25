@@ -58,6 +58,18 @@ describe('createResource', () => {
     expect([res.data, res.errorKind, res.staleKind]).toEqual([null, 'network', null])
   })
 
+  test('an answer for the previous key, good or bad, changes nothing', async () => {
+    const { res, go } = setup()
+    for (const late of ['good', 'bad']) {
+      let answer!: () => void
+      await go('A-1', new Promise((ok, no) => (answer = () => (late === 'good' ? ok('one') : no(new ApiError(404, ''))))))
+      await go('A-2', Promise.resolve('two'))
+      answer()
+      await settle()
+      expect([res.data, res.errorKind, res.staleKind, res.loading], late).toEqual(['two', null, null, false])
+    }
+  })
+
   test('a failure mark does not follow the reader to the next key', async () => {
     const { res, go } = setup()
     await go('A-1', Promise.resolve('one'))

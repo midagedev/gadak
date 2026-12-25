@@ -14,8 +14,19 @@ vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>()
   return { ...actual, request: vi.fn(), configureApi: vi.fn() }
 })
+/** Storing the shell's token waits for this, as a Keychain does. */
+const keychain = vi.hoisted(() => ({ ready: Promise.resolve() }))
+vi.mock('./secure', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./secure')>()
+  const tokenSet: typeof actual.tokenSet = async (token, kind, host) => {
+    if (kind === 'terminal') await keychain.ready
+    return actual.tokenSet(token, kind, host)
+  }
+  return { ...actual, tokenSet }
+})
 import { configureApi, request } from './api'
-import { hostIdForEndpoint, setActiveHostId, upsertHostFromPairing } from './hosts'
+import { rowAgeBand } from './domain'
+import { getActiveHostId, hostIdForEndpoint, setActiveHostId, upsertHostFromPairing } from './hosts'
 import {
   app,
   boot,
@@ -25,6 +36,7 @@ import {
   markGlanceAllRead,
   openIssue,
   pair,
+  sessionNumber,
   switchHost,
   sync,
   SYNC_QUIET_MS,
@@ -48,6 +60,8 @@ const mem = new Map<string, string>()
 let serves: Record<string, Serve>
 let endpoint = ''
 let log: string[] = []
+/** What each bootstrap request was told about its caller. */
+let signals: AbortSignal[] = []
 
 const row = (key: string, over: Partial<IssueLite> = {}) =>
   ({
@@ -92,6 +106,8 @@ async function paired(ep: string, label: string): Promise<string> {
 beforeEach(() => {
   mem.clear()
   log = []
+  signals = []
+  keychain.ready = Promise.resolve()
   globalThis.localStorage = {
     getItem: (k: string) => mem.get(k) ?? null,
     setItem: (k: string, v: string) => void mem.set(k, v),
@@ -106,6 +122,7 @@ beforeEach(() => {
     const ep: string = opts.session?.endpoint ?? endpoint
     const s = serves[ep]
     log.push(`${ep.slice(8, 9)} ${path} ${opts.etag ?? ''}`.trim())
+    if (path === BOOTSTRAP) signals.push(opts.signal)
     // The answer is what the serve held when it was asked, not when it arrived.
     const issues = s?.issues.map((i) => ({ ...i })) ?? []
     const tag = `"sv-${s?.version}"`
@@ -218,6 +235,84 @@ describe('an answer belongs to the session that asked', () => {
   })
 })
 
+describe('between two hosts', () => {
+  it('a write that lands after the switch is not in the new list', async () => {
+    const [a, b] = [await paired(A, 'desk A'), await paired(B, 'desk B')]
+    setActiveHostId(a)
+    await boot()
+    await settle()
+    const began = sessionNumber()
+    await switchHost(b)
+    await settle()
+    landIssue(row('A-9'), began)
+    expect(keys()).toEqual(['B-1'])
+  })
+
+  it('an answer that comes while the new pairing is being stored stays with the old one', async () => {
+    setActiveHostId(await paired(A, 'desk A'))
+    await boot()
+    await settle()
+    serves[A].version = 8
+    const release = gate(serves[A], BOOTSTRAP)
+    void sync()
+    await settle()
+    // B is reachable for the probe and gone after it.
+    serves[B].fail.set(BOOTSTRAP, new ApiError('network', 0))
+    let stored = () => {}
+    keychain.ready = new Promise((r) => (stored = r))
+    const tokens = ['serve', 'terminal'].map((scope) => ({ scope, token: `tok-${scope}` }))
+    const pairing = pair({ endpoint: B, token: 'tok', label: 'desk B', expires_at: '', tokens })
+    await settle()
+    release()
+    await settle()
+    stored()
+    await pairing
+    await settle()
+    expect([app.meta?.label, keys()]).toEqual(['desk B', []])
+  })
+
+  it('a pairing whose token cannot be stored leaves the phone where it was', async () => {
+    const a = await paired(A, 'desk A')
+    setActiveHostId(a)
+    await boot()
+    await settle()
+    keychain.ready = Promise.reject(new Error('locked'))
+    keychain.ready.catch(() => {}) // nobody awaits it yet
+    const tokens = ['serve', 'terminal'].map((scope) => ({ scope, token: `tok-${scope}` }))
+    await expect(pair({ endpoint: B, token: 'tok', label: 'desk B', expires_at: '', tokens })).rejects.toThrow('locked')
+    expect([getActiveHostId(), app.meta?.label, keys()]).toEqual([a, 'desk A', ['A-1']])
+  })
+
+  it('of two switches in a row the last one counts, shell and timer too', async () => {
+    const [a, b] = [await paired(A, 'desk A'), await paired(B, 'desk B')]
+    mem.set(`gadak.dev.token.terminal@${b}`, 'shell-B')
+    mem.set(`gadak.pairing.meta.terminal@${b}`, JSON.stringify({ endpoint: B, label: 'desk B', expires_at: '' }))
+    setActiveHostId(b)
+    await boot()
+    await settle()
+    expect(app.terminal?.label).toBe('desk B')
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    await Promise.all([switchHost(b), switchHost(a)])
+    await settle()
+    expect([app.meta?.label, app.terminal, vi.getTimerCount()]).toEqual(['desk A', null, 1])
+  })
+
+  it('the age threshold one host taught is not used on the next', async () => {
+    const [a, b] = [await paired(A, 'desk A'), await paired(B, 'desk B')]
+    const started_at = new Date(Date.now() - 100 * 3600_000).toISOString()
+    const old = row('A-1', { status_category: 'inprogress', started_at })
+    setActiveHostId(a)
+    serves[A].flow = { cycle_p85_hours: 400, samples: 20 }
+    await boot()
+    await settle()
+    expect(rowAgeBand(old)).toBeNull()
+    serves[B].fail.set(BOOTSTRAP, new ApiError('network', 0))
+    await switchHost(b)
+    await settle()
+    expect(rowAgeBand(old)).not.toBeNull()
+  })
+})
+
 describe('the tag names a serve, not only a version', () => {
   it('a snapshot stored without its host is asked for again in full', async () => {
     // What an affected phone holds: A's rows at B's address, with the tag B
@@ -231,6 +326,16 @@ describe('the tag names a serve, not only a version', () => {
     await boot()
     await settle()
     expect(keys()).toEqual(['B-1'])
+  })
+
+  it('a new pairing with a known address does not trust the tag it had', async () => {
+    setActiveHostId(await paired(A, 'desk A'))
+    await boot()
+    await settle()
+    serves[A].issues = [row('NEW-1')] // another workspace, at the same version
+    await pair({ endpoint: A, token: 'tok', label: 'desk A', expires_at: '' })
+    await settle()
+    expect(keys()).toEqual(['NEW-1'])
   })
 
   it('the same serve is still asked with its tag after a relaunch', async () => {
@@ -313,6 +418,52 @@ describe('a sync that gets no answer', () => {
   })
 })
 
+describe('a serve that is there but does not answer', () => {
+  it('has at most two requests to answer, and none once the phone left it', async () => {
+    const [a, b] = [await paired(A, 'desk A'), await paired(B, 'desk B')]
+    setActiveHostId(a)
+    await boot()
+    await settle()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    gate(serves[A], BOOTSTRAP)
+    signals = []
+    for (let i = 0; i < 4; i++) {
+      void sync()
+      await settle()
+      await vi.advanceTimersByTimeAsync(SYNC_QUIET_MS)
+    }
+    const open = () => signals.filter((s) => !s.aborted).length
+    expect([signals.length, open()]).toEqual([4, 2])
+    const left = signals.slice()
+    await switchHost(b)
+    expect(left.every((s) => s.aborted)).toBe(true)
+  })
+
+  it('that only a later step hangs does not make the rows look old', async () => {
+    setActiveHostId(await paired(A, 'desk A'))
+    await boot()
+    await settle()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    gate(serves[A], 'credential/')
+    void sync()
+    await settle()
+    await vi.advanceTimersByTimeAsync(SYNC_QUIET_MS)
+    expect([app.offline, app.syncing]).toEqual([false, false])
+  })
+
+  it('a sync asked for meanwhile is dropped when the one under way finds the serve down', async () => {
+    setActiveHostId(await paired(A, 'desk A'))
+    await boot()
+    await settle()
+    serves[A].fail.set(BOOTSTRAP, new ApiError('network', 0))
+    log = []
+    void sync()
+    void sync()
+    await settle()
+    expect([app.offline, asked(BOOTSTRAP).length]).toEqual([true, 1])
+  })
+})
+
 describe('a write while a sync is under way', () => {
   it('stays in the list, and the sync asked for meanwhile runs afterwards', async () => {
     setActiveHostId(await paired(A, 'desk A'))
@@ -333,6 +484,26 @@ describe('a write while a sync is under way', () => {
     await settle()
     expect(app.issues[0].summary).toBe('renamed here')
     expect(asked(BOOTSTRAP)).toEqual([`a ${BOOTSTRAP} "sv-8"`])
+  })
+
+  it('gives way to a newer row, and to the origin once a later sync has read it', async () => {
+    setActiveHostId(await paired(A, 'desk A'))
+    await boot()
+    await settle()
+    serves[A].version = 8
+    serves[A].issues = [row('A-1', { summary: 'theirs', updated_at: '2026-08-12T00:00:00Z' })]
+    const release = gate(serves[A], BOOTSTRAP)
+    void sync()
+    await settle()
+    landIssue(row('A-1', { summary: 'mine', updated_at: '2026-08-11T00:00:00Z' }))
+    landIssue(row('A-2'))
+    release()
+    await settle()
+    expect(app.issues.map((i) => i.summary)).toEqual(['A-2', 'theirs'])
+    // A-2 is gone at the origin by the next one.
+    serves[A].version = 9
+    await sync()
+    expect(keys()).toEqual(['A-1'])
   })
 
   it('a created issue is in the list at once', async () => {

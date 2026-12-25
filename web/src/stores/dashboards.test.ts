@@ -169,3 +169,32 @@ describe('GDK-1880: the version poll and a showing load error', () => {
     expect(dashboards.openId, 'a deleted dashboard closes even from an error state').toBeNull()
   })
 })
+
+describe('an answer that comes late', () => {
+  const open = async () => {
+    let settle!: (r: ReturnType<typeof row>) => void
+    let fail!: (e: Error) => void
+    api.getDashboard.mockReturnValueOnce(new Promise((ok, no) => ((settle = ok), (fail = no))))
+    dashboards.open(ID)
+    await flush()
+    return { settle, fail }
+  }
+
+  test.each(['the old document', 'a failure'])('%s does not replace the one saved since', async (late) => {
+    const { settle, fail } = await open()
+    listMoves([listed(T2)])
+    api.getDashboard.mockResolvedValueOnce(row(T2))
+    await dashboards.checkVersion()
+    late === 'a failure' ? fail(new Error('timeout')) : settle(row(T1))
+    await flush()
+    expect([dashboards.row?.updated_at, dashboards.error]).toEqual([T2, null])
+  })
+
+  test('does not come back to a dashboard that was closed', async () => {
+    const late = await open()
+    dashboards.close()
+    late.settle(row(T1))
+    await flush()
+    expect(dashboards.row).toBeNull()
+  })
+})

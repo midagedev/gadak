@@ -124,4 +124,21 @@ describe('a write that fails', () => {
     await second
     expect(row()?.summary).toBe('before')
   })
+
+  test('takes nothing back once another write brought a newer row', async () => {
+    const [p, s] = [held(), held()]
+    api.setPriority.mockReturnValue(p.call)
+    api.setSummary.mockReturnValueOnce(s.call).mockReturnValueOnce(held().call)
+    const failing = write.setPriority(KEY, high)
+    await sent(api.setPriority)
+    const saved = write.setSummary(KEY, 'after')
+    await sent(api.setSummary)
+    s.answer({ ...base, summary: 'after', priority: 'Highest', priority_rank: 1 })
+    await saved
+    void write.setSummary(KEY, 'later')
+    await sent(api.setSummary, 2)
+    p.fail()
+    await failing
+    expect([row()?.priority, row()?.summary]).toEqual(['Highest', 'later'])
+  })
 })

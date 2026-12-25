@@ -1079,27 +1079,26 @@ export async function pair(offer: {
   }
   // Probe with the offered credential before storing anything.
   await request<Me>('auth/me/', { session: { endpoint: offer.endpoint, token: serveToken } })
-  // Roster commit (GDK-1097 B1): host row, then the token in that host's
-  // slot, then the active pointer — the pointer never leads the token,
-  // so "active is set" always implies "its slot holds the token".
+  // Roster commit (GDK-1097 B1): host row, then the tokens in that host's
+  // slots, then the active pointer — the pointer never leads the token,
+  // so "active is set" always implies "its slot holds the token". Nor does it
+  // lead the session: what the old one still writes goes to the pointer's
+  // address (GDK-2237), so no await may come between it and enterPaired.
   const host = await upsertHostFromPairing({ endpoint: offer.endpoint, label: offer.label })
   await tokenSet(serveToken, 'serve', host.id)
-  setActiveHostId(host.id)
   const meta: PairMeta = { endpoint: offer.endpoint, label: offer.label, expires_at: offer.expires_at }
   writeJSON(hostKey(META_KEY, host.id), meta)
-  drop(UNPAIRED_KEY)
   // The terminal half of a v2 offer, if it carries one: same slot and
-  // meta pairTerminal writes, so loadTerminal() arms the Shell tab on the
-  // next boot — and PairingTab's second-step mint hint disappears because
-  // app.terminal is set, not by a special case.
+  // meta pairTerminal writes, so loadTerminal() arms the Shell tab, now and
+  // on the next boot — and PairingTab's second-step mint hint disappears
+  // because app.terminal is set, not by a special case.
   const termToken = terminalTokenOf(offer)
   if (termToken !== null) {
     await tokenSet(termToken, 'terminal', host.id)
-    writeJSON(scopedKey(TERM_META_KEY), meta)
-    terminalToken = termToken
-    app.terminal = meta
-    await armShellPairing(meta.endpoint, host.id)
+    writeJSON(hostKey(TERM_META_KEY, host.id), meta)
   }
+  setActiveHostId(host.id)
+  drop(UNPAIRED_KEY)
   await enterPaired(meta, serveToken, true)
 }
 
@@ -1330,9 +1329,9 @@ function devShellArmed(): boolean {
  * by the shell_ws_* commands in src-tauri/src/shell.rs, from the pairing
  * this call stores — after this, the JS side of a dial supplies a session
  * id and nothing else: no URL, no header. Every road that arms the Shell
- * tab calls it (loadTerminal's stored read, pair's terminal half,
- * pairTerminal), so the native pairing can never point somewhere this
- * phone's own pairing state does not. Dev never crosses the boundary —
+ * tab calls it (loadTerminal's stored read, pairTerminal), so the native
+ * pairing can never point somewhere this phone's own pairing state does
+ * not. Dev never crosses the boundary —
  * its socket is a plain browser WebSocket on the vite proxy. Errors are
  * swallowed on purpose: connect is where a refusal belongs (the pane shows
  * it), and the stored meta/token above is what the next arm re-reads.
@@ -1381,7 +1380,7 @@ async function loadTerminal(): Promise<void> {
     terminalToken = token
     app.terminal = meta
     // The stored read at boot is one of the roads that arm the native dial
-    // (GDK-897) — pair and pairTerminal are the other two.
+    // (GDK-897) — pairTerminal is the other.
     await armShellPairing(meta.endpoint, hostId)
     return
   }

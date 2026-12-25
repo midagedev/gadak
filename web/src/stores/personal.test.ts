@@ -80,6 +80,56 @@ describe('favorites', () => {
     expect([...favorites.keys]).toEqual(['A-1', 'B-1', 'C-1'])
   })
 
+  test('a star the server did not take goes out again', async () => {
+    api.getFavorites.mockResolvedValueOnce({ keys: ['A-1'] })
+    await favorites.load()
+    api.addFavorite.mockImplementationOnce(down)
+    await favorites.toggle('B-1')
+    expect([...favorites.keys]).toEqual(['A-1'])
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledTimes(1))
+  })
+
+  test('a star set while the list is being read is not lost to the older answer', async () => {
+    api.getFavorites.mockResolvedValueOnce({ keys: [] })
+    await favorites.load()
+    let answer = (_: unknown) => {}
+    let taken = (_: unknown) => {}
+    api.getFavorites.mockImplementationOnce(() => new Promise((r) => (answer = r)))
+    const loading = favorites.load()
+    await vi.advanceTimersByTimeAsync(0)
+    api.addFavorite.mockImplementationOnce(() => new Promise((r) => (taken = r)))
+    const starred = favorites.toggle('B-1')
+    api.getFavorites.mockResolvedValueOnce({ keys: ['A-1', 'B-1'] })
+    answer({ keys: ['A-1'] })
+    await vi.advanceTimersByTimeAsync(0)
+    expect([...favorites.keys]).toEqual(['B-1'])
+    taken({})
+    await Promise.all([starred, loading])
+    expect([...favorites.keys]).toEqual(['A-1', 'B-1'])
+  })
+
+  test('the order they were dragged into outlives a load; one starred elsewhere comes last', async () => {
+    api.getFavorites.mockResolvedValueOnce({ keys: ['A-1', 'A-2', 'A-3'] })
+    await favorites.load()
+    favorites.reorder('A-3', 'A-1')
+    api.getFavorites.mockResolvedValueOnce({ keys: ['A-1', 'A-2', 'A-3', 'N-1'] })
+    await favorites.load()
+    expect([...favorites.keys]).toEqual(['A-3', 'A-1', 'A-2', 'N-1'])
+  })
+
+  test('a load that fails after a later one was answered asks for nothing more', async () => {
+    let fail = (_: Error) => {}
+    api.getFavorites.mockImplementationOnce(() => new Promise((_, r) => (fail = r)))
+    const early = favorites.load()
+    api.getFavorites.mockResolvedValueOnce({ keys: ['A-1'] })
+    await favorites.load()
+    fail(new Error('timeout'))
+    await early
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(api.getFavorites).toHaveBeenCalledTimes(2)
+    expect([...favorites.keys]).toEqual(['A-1'])
+  })
+
   test('a migration that stops half way keeps only what is still to do', async () => {
     disk.set(STORAGE_KEYS.favorites, JSON.stringify(['L-1', 'L-2']))
     api.getFavorites.mockResolvedValueOnce({ keys: [] })
@@ -149,6 +199,9 @@ test('identity is asked for until it is answered, one request at a time', async 
   answer = () => new Response(JSON.stringify({ email: 'dev@example.net' }), { status: 200 })
   await vi.advanceTimersByTimeAsync(30_000)
   expect(me.email).toBe('dev@example.net')
+  // The same person again: what is theirs is loaded already.
+  await me.refreshIdentity()
+  expect(api.getWatches).toHaveBeenCalledTimes(1)
   const asked = ask.mock.calls.length
   await vi.advanceTimersByTimeAsync(300_000)
   expect(ask).toHaveBeenCalledTimes(asked)

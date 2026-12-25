@@ -70,6 +70,9 @@ export default defineConfig({
             'web/src/lib/resource.test.ts',
             'web/src/stores/write-rollback.test.ts',
             'web/src/stores/filters-search.test.ts',
+            'web/src/stores/filters-rows.test.ts',
+            'web/src/stores/issues-sync.test.ts',
+            'web/src/stores/write-requests.test.ts',
           ],
           // Pin empty so a leftover VITE_HOSTED_DEMO=1 in the shell cannot
           // turn the adapter on for the production-default suite.
@@ -107,6 +110,9 @@ export default defineConfig({
             'web/src/lib/resource.test.ts',
             'web/src/stores/write-rollback.test.ts',
             'web/src/stores/filters-search.test.ts',
+            'web/src/stores/filters-rows.test.ts',
+            'web/src/stores/issues-sync.test.ts',
+            'web/src/stores/write-requests.test.ts',
           ],
           env: { VITE_HOSTED_DEMO: '' },
         },

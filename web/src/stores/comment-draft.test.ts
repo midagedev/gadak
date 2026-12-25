@@ -83,6 +83,20 @@ describe('a send that is answered after the reader left', () => {
     expect(issueDraft('A-1').text).toBe('first\n\nsecond')
   })
 
+  test('refused: what went with the text is back too, once, and still internal', async () => {
+    const a = open('A-1')
+    const other = { id: '8', filename: 'shot.png' } as UploadedAttachment
+    Object.assign(a.draft, { text: 'first', mentions: [robin], attachments: [file], internal: true })
+    const post = answer()
+    const sent = a.draft.send(() => post.wait)
+    expect([a.draft.mentions, a.draft.attachments]).toEqual([[], []])
+    Object.assign(a.draft, { text: 'second', mentions: [robin], attachments: [other], internal: false })
+    post.settle(false)
+    await sent
+    expect(a.draft).toMatchObject({ mentions: [robin], attachments: [file, other], internal: true })
+    a.leave()
+  })
+
   test('taken: only what was sent is gone', async () => {
     const a = open('A-1')
     a.draft.text = 'first'

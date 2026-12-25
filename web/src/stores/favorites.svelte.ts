@@ -52,12 +52,22 @@ class FavoritesStore {
   /** Read the set; asked again until the server answers. */
   load = untilAnswered(() => this.#load(), 'favorites')
 
+  /** Settles once every toggle so far has its answer. */
+  #written: Promise<unknown> = Promise.resolve()
+
   async #load(): Promise<void> {
     if (isHostedDemo()) {
       this.#show(loadArray(favoritesKey()))
       return
     }
-    const res = await api.getFavorites()
+    let res: Awaited<ReturnType<typeof api.getFavorites>>
+    let written: Promise<unknown>
+    // An answer that a toggle overtook does not know that toggle (GDK-2237).
+    do {
+      written = this.#written
+      await written
+      res = await api.getFavorites()
+    } while (written !== this.#written)
     // Server returns add-order only. Prefer user drag order when present, then
     // append keys that exist only on the server (added in another window).
     const wanted = new Set(res.keys)
@@ -106,8 +116,9 @@ class FavoritesStore {
     }
 
     try {
-      if (wasFavorite) await api.removeFavorite(key)
-      else await api.addFavorite(key)
+      const call = wasFavorite ? api.removeFavorite(key) : api.addFavorite(key)
+      this.#written = Promise.allSettled([this.#written, call])
+      await call
     } catch (e) {
       console.warn('[me] 즐겨찾기 저장 실패(롤백)', e)
       if (wasFavorite) {
