@@ -66,6 +66,10 @@ export default defineConfig({
             'web/src/lib/router.test.ts',
             // imports DialogShell.svelte — the GDK-1328 mount pilot.
             'web/src/components/ui/DialogShell.render.test.ts',
+            // createResource, and the write and filter stores, are runes modules.
+            'web/src/lib/resource.test.ts',
+            'web/src/stores/write-rollback.test.ts',
+            'web/src/stores/filters-search.test.ts',
           ],
           // Pin empty so a leftover VITE_HOSTED_DEMO=1 in the shell cannot
           // turn the adapter on for the production-default suite.
@@ -100,6 +104,9 @@ export default defineConfig({
             'web/src/stores/ui-tokens.test.ts',
             'web/src/lib/router.test.ts',
             'web/src/components/ui/DialogShell.render.test.ts',
+            'web/src/lib/resource.test.ts',
+            'web/src/stores/write-rollback.test.ts',
+            'web/src/stores/filters-search.test.ts',
           ],
           env: { VITE_HOSTED_DEMO: '' },
         },

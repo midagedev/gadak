@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { worstIssueSource } from './source-health'
 import type { SyncHealth, SyncSourceHealth } from './types'
 
 /*
@@ -17,9 +18,7 @@ const { issues } = vi.hoisted(() => {
     },
     syncHealth: null as SyncHealth | null,
     get mirrorHealth(): SyncSourceHealth | null {
-      const sources = this.syncHealth?.sources
-      if (!sources || sources.length === 0) return null
-      return sources.find((s) => s.key === 'jira') ?? sources[0]
+      return worstIssueSource(this.syncHealth?.sources)
     },
   }
   return { issues }

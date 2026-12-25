@@ -63,4 +63,22 @@ describe('GDK-479 view origin vs user overlay', () => {
     changed.keys = ['NMA-1', 'NMA-2', 'NMA-3']
     expect(subtractFilters(changed, origin).keys).toEqual(['NMA-1', 'NMA-2', 'NMA-3'])
   })
+
+  test('an axis the view was narrowed on shows what is left of it (GDK-2223)', () => {
+    const origin = emptyFilters()
+    origin.status_category = ['new', 'inprogress']
+    origin.labels_not = ['a', 'b']
+    origin.fields = { team: ['x', 'y'] }
+    const current = cloneFilters(origin)
+    current.status_category = ['new']
+    current.labels_not = ['b']
+    current.fields.team = ['x']
+    const extra = subtractFilters(current, origin)
+    expect(extra.status_category).toEqual(['new'])
+    expect(extra.labels_not).toEqual(['b'])
+    expect(extra.fields.team).toEqual(['x'])
+    // One value of the view's swapped for another: the whole axis, not the new half.
+    current.status_category = ['new', 'done']
+    expect(subtractFilters(current, origin).status_category).toEqual(['new', 'done'])
+  })
 })

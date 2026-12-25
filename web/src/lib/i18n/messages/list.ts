@@ -708,10 +708,26 @@ export const list = {
     ko: '라벨 변경',
     ja: 'ラベルを変更',
   },
-  'bulk.noCommonTransitions': {
-    en: 'No shared transitions.',
-    ko: '공통 전환이 없습니다.',
-    ja: '共通のトランジションがありません。',
+  // Why part of the selection will not move, under the status it is about.
+  'bulk.cannotMove': {
+    en: '{n} cannot go there',
+    ko: '{n}개는 이동 불가',
+    ja: '{n}件は移動できません',
+  },
+  'bulk.needsFields': {
+    en: '{n} needs required fields|{n} need required fields',
+    ko: '{n}개는 필수 항목 입력 필요',
+    ja: '{n}件は必須項目の入力が必要',
+  },
+  'bulk.alreadyThere': {
+    en: '{n} already there',
+    ko: '{n}개는 이미 이 상태',
+    ja: '{n}件はすでにこのステータス',
+  },
+  'bulk.statusUnread': {
+    en: 'Could not check {n} of the selected issues.',
+    ko: '선택한 이슈 중 {n}개는 확인하지 못했습니다.',
+    ja: '選択した課題のうち{n}件は確認できませんでした。',
   },
   'bulk.resultOk': {
     en: '{n} succeeded',

@@ -12,6 +12,7 @@
   import { issues } from '../../stores/issues.svelte'
   import { write } from '../../stores/write.svelte'
   import { recentOf } from '../../lib/recency'
+  import { labelOnEnter, normalizeLabel } from '../../lib/label-pick'
   import { ESC_TIER, isEscapeKey, onEscape, onOutsideClick } from '../../lib/dom-actions'
   import { DETAIL_TESTID } from '../../lib/commands'
   import { asKeyTarget } from '../../lib/key-targets'
@@ -36,7 +37,7 @@
     return freq
   })
 
-  const typed = $derived(labelInput.trim().replace(/\s+/g, '-'))
+  const typed = $derived(normalizeLabel(labelInput))
 
   const suggestions = $derived.by<string[]>(() => {
     const q = typed.toLowerCase()
@@ -71,7 +72,7 @@
   }
 
   async function add(raw: string) {
-    const v = raw.trim().replace(/\s+/g, '-')
+    const v = normalizeLabel(raw)
     if (!v || issue.labels.includes(v) || busy) {
       labelInput = ''
       return
@@ -90,9 +91,11 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
+    if (e.isComposing) return
     if (e.key === 'Enter' || e.key === ',') {
       e.preventDefault()
-      void add(suggestions[0] ?? typed)
+      const label = labelOnEnter(labelInput, labelFreq.keys())
+      if (label) void add(label)
     } else if (isEscapeKey(e)) {
       // Spend the key so the detail panel behind this row stays open.
       e.preventDefault()

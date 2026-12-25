@@ -1,6 +1,7 @@
-import { type Page, type Route } from '@playwright/test'
+import { type Locator, type Page, type Route } from '@playwright/test'
 import { expect, test } from './helpers'
 import { attachConsoleErrors, gotoApp, searchInput } from './helpers'
+import { en } from '../web/src/lib/i18n/en'
 
 /**
  * List bulk writes (GDK-331 priority, GDK-332 assignee search).
@@ -175,6 +176,84 @@ test.describe('list bulk edits', () => {
 
     expect(errors, `console errors:\n${errors.join('\n')}`).toEqual([])
   })
+
+  // GDK-2214. NMB-110 is in To Do, NMB-38 in progress: two places to ask about,
+  // and each workflow has its own id for the same status.
+  test('status menu: each issue goes by its own transition, and what could not be read is a failure', async ({
+    page,
+  }) => {
+    const offers: Record<string, unknown[]> = {
+      'NMB-110': [
+        { id: '3', name: 'Finish', to_status: 'Finished', to_id: '31', to_category: 'done' },
+        { id: '7', name: 'Hold', to_status: 'On hold', to_id: '32', to_category: 'inprogress' },
+      ],
+      'NMB-38': [{ id: '31', name: 'Close', to_status: 'Finished', to_id: '31', to_category: 'done' }],
+    }
+    let broken = 'NMB-38'
+    const sent: Record<string, unknown> = {}
+    const keyOf = (route: Route) => new URL(route.request().url()).pathname.split('/').at(-3)!
+    await page.route('**/api/v1/issues/*/transitions/', (route) =>
+      keyOf(route) === broken
+        ? fulfillJSON(route, { error: 'origin is down' }, 502)
+        : fulfillJSON(route, { transitions: offers[keyOf(route)] }),
+    )
+    await page.route('**/api/v1/issues/*/transition/', async (route) => {
+      const key = keyOf(route)
+      sent[key] = route.request().postDataJSON()
+      const pool = (await (await page.request.get('/api/v1/issues/bootstrap/')).json()) as { issues: IssueRow[] }
+      const row = pool.issues.find((i) => i.issue_key === key)
+      await fulfillJSON(route, { issue: { ...row, status: 'Finished', status_id: '31', status_category: 'done' } })
+    })
+    await gotoApp(page)
+    await page.goto('/#/?ks=NMB-110%2CNMB-38')
+    for (const key of ['NMB-110', 'NMB-38']) {
+      const row = page.locator(`[data-testid="issue-list-scroller"] [data-issue-key="${key}"]`)
+      await row.locator('button[aria-pressed]').click()
+    }
+
+    const open = page.getByRole('button', { name: en['bulk.changeStatus'], exact: true })
+    const menu = page.getByTestId('bulk-status-menu')
+    const finished = menu.locator('[data-status-id="31"]')
+    await open.click()
+    // One of the two is unread: what is known is offered, and the gap is said.
+    await expect(finished).toBeEnabled()
+    await expect(menu.getByTestId('menu-load-error')).toHaveText('Could not check 1 of the selected issues.')
+    await finished.click()
+    await expect(page.getByTestId('toast').filter({ hasText: '1 succeeded · 1 failed' })).toBeVisible()
+    expect(sent).toEqual({ 'NMB-110': { transition_id: '3' } })
+
+    // A failure keeps the selection, for the second try.
+    await open.click()
+    await expect(menu.getByTestId('menu-load-error')).toBeVisible()
+    broken = ''
+    await menu.getByTestId('menu-load-retry').click()
+    await expect(menu.getByTestId('menu-load-error')).toBeHidden()
+    await expect(finished).toContainText('1 already there')
+    await expect(menu.locator('[data-status-id="32"]')).toContainText('1 cannot go there')
+    await finished.click()
+    await expect(page.getByTestId('toast').filter({ hasText: '1 succeeded · 0 failed · 1 skipped' })).toBeVisible()
+    expect(sent['NMB-38']).toEqual({ transition_id: '31' })
+  })
+
+  // GDK-2228: Enter used to add the first suggestion, so "doc" became "docs".
+  test('labels menu: Enter adds what was typed, and nothing when nothing was', async ({ page }) => {
+    const added: unknown[] = []
+    await page.route(`**/api/v1/issues/${KEY}/labels/`, async (route) => {
+      added.push(route.request().postDataJSON())
+      await fulfillJSON(route, { error: 'recorded' }, 500)
+    })
+    await gotoApp(page)
+    await selectListRow(page, KEY)
+    const input = page.getByTestId('bulk-labels-menu').locator('input')
+
+    await page.getByRole('button', { name: en['bulk.changeLabels'], exact: true }).click()
+    await input.press('Enter')
+    await expect(input).toBeVisible()
+    await input.fill('doc')
+    await input.press('Enter')
+    await expect.poll(() => added.length).toBe(1)
+    expect(JSON.stringify(added[0])).toContain('"doc"')
+  })
 })
 
 test.describe('keyboard bulk selection (GDK-2005)', () => {
@@ -259,4 +338,44 @@ test.describe('keyboard bulk selection (GDK-2005)', () => {
 
     expect(errors, `console errors:\n${errors.join('\n')}`).toEqual([])
   })
+})
+
+// GDK-2226: the bar ran out of the column at 700 px and its menus out of the
+// window; focus going into the hidden part scrolled the whole column sideways.
+test.describe('bulk bar and filter menu in a narrow window', () => {
+  for (const width of [620, 760, 900]) {
+    test(`stay inside a ${width}px window`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await page.route('**/api/v1/issues/*/transitions/', (route) => fulfillJSON(route, { transitions: [] }))
+      await gotoApp(page)
+
+      const inside = async (what: Locator) => {
+        await expect(what).toBeVisible()
+        const box = (await what.boundingBox())!
+        expect(box.x).toBeGreaterThanOrEqual(0)
+        expect(box.x + box.width).toBeLessThanOrEqual(width)
+      }
+      const scrolled = () =>
+        page.locator('.issue-main-column').evaluateAll((els) => els.map((el) => el.scrollLeft).filter(Boolean))
+
+      await page.getByTestId('filter-add').click()
+      await inside(page.getByTestId('filter-menu'))
+      await page.keyboard.press('Escape')
+
+      // By keyboard: the narrowest row has folded its checkbox away.
+      await page.keyboard.press('j')
+      await expect(page.locator('[data-cursor="true"]')).toHaveCount(1)
+      await page.keyboard.press('x')
+      const bar = page.getByTestId('bulk-bar')
+      for (const name of ['changeStatus', 'changePriority', 'changeAssignee', 'changeLabels'] as const) {
+        const button = bar.getByRole('button', { name: en[`bulk.${name}`], exact: true })
+        await inside(button)
+        await button.click()
+        await inside(bar.getByRole('listbox'))
+        await page.keyboard.press('Escape')
+      }
+      await inside(bar.getByRole('button', { name: en['common.deselect'], exact: true }))
+      expect(await scrolled()).toEqual([])
+    })
+  }
 })

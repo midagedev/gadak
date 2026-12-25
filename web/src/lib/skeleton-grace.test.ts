@@ -90,6 +90,11 @@ const READ_PATH: { name: string; file: string; comment: string }[] = [
     comment: 'per-issue priority catalog GET; sibling of the bulk bar grace',
   },
   {
+    name: 'bulk status menu',
+    file: join(WEB_SRC, 'components/list/BulkStatusMenu.svelte'),
+    comment: 'origin transitions GET, one per place the selection stands at',
+  },
+  {
     name: 'status menu',
     file: join(WEB_SRC, 'components/write/StatusTransition.svelte'),
     comment: 'origin transitions GET; sibling of the priority picker grace',

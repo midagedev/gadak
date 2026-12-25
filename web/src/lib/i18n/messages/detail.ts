@@ -242,6 +242,11 @@ export const detail = {
     ko: '상세를 불러오지 못했습니다.',
     ja: '詳細を読み込めませんでした。',
   },
+  'detail.refreshFailed': {
+    en: 'Could not refresh. This is what was loaded before.',
+    ko: '새로 고치지 못했습니다. 이전에 불러온 내용입니다.',
+    ja: '更新できませんでした。前に読み込んだ内容です。',
+  },
   // {tracker} is the origin's brand name (Jira/Linear, `originTrackerName`)
   // and passes through untranslated (GDK-1149). The key keeps its name: it
   // is referenced by the command registry and tests as a wire id.

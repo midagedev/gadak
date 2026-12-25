@@ -30,6 +30,9 @@ const NOT_A_NOUN = new Map<string, string>([
   ['bulk.resultOk', '"{n} succeeded" — participle'],
   ['bulk.resultFail', '"{n} failed" — participle'],
   ['bulk.resultSkip', '"{n} skipped" — participle'],
+  ['bulk.cannotMove', '"{n} cannot go there" — verb'],
+  ['bulk.alreadyThere', '"{n} already there" — adverb'],
+  ['bulk.statusUnread', '"{n} of the selected issues" — the noun is the selection'],
   ['detail.epicShowAll', '"Show {n} more" — quantifier'],
   [
     'detail.priorityShare',

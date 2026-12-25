@@ -300,6 +300,43 @@ test.describe('detail', () => {
    * than a button that fails aloud) — and the toast's "Jira link copied"
    * is now the whole truth about the payload, which is the point.
    */
+  // GDK-2220: a sync that touched the issue makes the open panel read it again,
+  // and one failed read used to replace the panel, draft and all.
+  test('a failed refetch keeps the panel and the draft in it', async ({ page }) => {
+    let down = false
+    await page.route('**/api/v1/issues/NMB-3/detail/', (route) =>
+      down ? route.fulfill({ status: 502, json: { error: 'origin is down' } }) : route.continue(),
+    )
+    await page.route(
+      (url) => url.pathname.includes('/delta/'),
+      async (route) => {
+        const response = await route.fetch()
+        const body = (await response.json()) as { upserted?: unknown[] }
+        if (down) {
+          const pool = await (await page.request.get('/api/v1/issues/bootstrap/')).json()
+          body.upserted = pool.issues.filter((i: { issue_key: string }) => i.issue_key === 'NMB-3')
+        }
+        await route.fulfill({ response, json: body })
+      },
+    )
+    await gotoApp(page)
+    await openIssueByKey(page, 'NMB-3')
+    const panel = page.getByTestId('issue-detail-panel')
+    await panel.getByTestId('description-edit').click()
+    const draft = panel.getByTestId('description-editor-input')
+    await draft.fill('half a sentence')
+
+    down = true
+    const stale = panel.getByTestId('detail-stale')
+    await expect(stale).toBeVisible({ timeout: 30_000 }) // the next delta poll
+    await expect(draft).toHaveValue('half a sentence')
+
+    down = false
+    await stale.getByRole('button', { name: en['common.retry'] }).click()
+    await expect(stale).toBeHidden()
+    await expect(draft).toHaveValue('half a sentence')
+  })
+
   test('copy-link writes the origin URL and nothing else', async ({
     page,
   }) => {

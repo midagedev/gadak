@@ -98,4 +98,25 @@ test.describe('filter chips', () => {
 
     expect(errors, `console errors:\n${errors.join('\n')}`).toEqual([])
   })
+
+  test('GDK-2223: taking away one of the view\'s own values shows what is left of it', async ({ page }) => {
+    await gotoApp(page)
+    await page.locator('aside').getByRole('button', { name: en['view.allOpen.name'] }).click()
+    await expect(page).toHaveURL(/[#?&]sc=new%2Cinprogress/)
+    await page.getByTestId('filter-add').click()
+    await page.getByTestId('filter-axis-status_category').click()
+    const value = (v: string) => page.locator(`[data-testid="filter-value-row"][data-filter-value="${v}"]`)
+    const chips = page.getByTestId('filter-chip')
+
+    await value('inprogress').click()
+    await expect(chips).toHaveCount(1)
+    await expect(chips).toContainText('New')
+    // Nothing left of the axis: no chip can say it, Clear still does.
+    await value('new').click()
+    await expect(chips).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await page.getByTestId('filter-clear').click()
+    await expect(page).toHaveURL(/[#?&]sc=new%2Cinprogress/)
+    await expect(page.getByTestId('filter-clear')).toHaveCount(0)
+  })
 })

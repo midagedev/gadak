@@ -9,6 +9,7 @@
   import { t, fieldLabel, formatNumber } from '../../lib/i18n'
   import { calendarDay } from '../../lib/calendar'
   import { ESC_TIER, isEscapeKey, onEscape, onOutsideClick } from '../../lib/dom-actions'
+  import { keepInWindow } from '../../lib/menu-fit'
   import Icon from '../ui/Icon.svelte'
 
   /** One pickable axis: a static field or a discovered custom-field alias. */
@@ -198,6 +199,8 @@
            width; 288px clears the longest value in the demo catalogs with
            the count intact. -->
       <div
+        use:keepInWindow
+        data-testid="filter-menu"
         class="anim-enter absolute left-0 top-full z-30 mt-1 max-h-[70vh] w-72 overflow-y-auto rounded-lg border border-border-strong bg-bg-elevated p-1 shadow-overlay"
       >
         {#if !field && !dateField}
@@ -350,7 +353,7 @@
     {/if}
   </div>
 
-  {#if filters.hasUserChips}
+  {#if filters.hasUserFilters}
       <button
         type="button"
         data-testid="filter-clear"

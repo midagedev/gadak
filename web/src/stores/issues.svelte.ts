@@ -20,6 +20,7 @@ import * as db from '../lib/db'
 import { applyCacheScopeDebug, isHostedDemo } from '../lib/config'
 import { invalidate, invalidateAll } from '../lib/detail-cache.svelte'
 import { reachability } from '../lib/reachability.svelte'
+import { worstIssueSource } from '../lib/source-health'
 import { externalMoves, movedExternally } from '../lib/board-moves.svelte'
 import { setStaleFlowSource } from '../lib/view-config'
 import type { CacheMeta } from '../lib/types'
@@ -132,16 +133,14 @@ class IssuesStore {
   }
 
   /**
-   * Health of the issue mirror's own source. `synced_at` here is the last sync
-   * run that finished without an error (server: store.SyncState.SyncedAt), so
-   * it is the one field that means "the mirror is fresh" — the delta cursor
-   * (lastSync) only measures the browser↔server leg. Falls back to the first
-   * reported source so a mirror without a `jira` row still has an age.
+   * Health of the issue mirror: of its sources, the worst (worstIssueSource).
+   * `synced_at` here is the last sync run that finished without an error
+   * (server: store.SyncState.SyncedAt), so it is the one field that means "the
+   * mirror is fresh" — the delta cursor (lastSync) only measures the
+   * browser↔server leg.
    */
   get mirrorHealth(): SyncSourceHealth | null {
-    const sources = this.syncHealth?.sources
-    if (!sources || sources.length === 0) return null
-    return sources.find((s) => s.key === 'jira') ?? sources[0]
+    return worstIssueSource(this.syncHealth?.sources)
   }
 
   /**

@@ -79,6 +79,8 @@ issues:
     type: "10003"
     status: "10000"
     project: STD
+  - {id: "2", key: STD-2, summary: Bulk from To Do, type: "10003", status: "10000", project: STD}
+  - {id: "3", key: STD-3, summary: Bulk from the other In Progress, type: "10003", status: "3", project: STD}
 `
 
 type TransitionDoc = { id: string; to_id: string; to_status: string; to_category: string }
@@ -198,11 +200,11 @@ test.afterAll(() => {
 /** The row the server itself answers after the write — STD-1's lite out of
  *  bootstrap, re-read through the server (origin truth, not the optimistic
  *  patch the chip could have kept). */
-async function servedCategory(): Promise<string | undefined> {
+async function servedCategory(key = KEY): Promise<string | undefined> {
   const res = await fetch(`${BASE}/api/v1/issues/bootstrap/`)
   expect(res.status, `GET issues/bootstrap/ on ${BASE}`).toBe(200)
   const body = (await res.json()) as { issues?: { issue_key: string; status_category?: string }[] }
-  return body.issues?.find((i) => i.issue_key === KEY)?.status_category
+  return body.issues?.find((i) => i.issue_key === key)?.status_category
 }
 
 test.describe('transition id collision (GDK-1982)', () => {
@@ -242,5 +244,22 @@ test.describe('transition id collision (GDK-1982)', () => {
     await expect.poll(() => servedCategory()).toBe('done')
 
     expect(appConsoleErrors(errors)).toEqual([])
+  })
+
+  // GDK-2214: Done is transition 3 from To Do and 4 from the In Progress that is
+  // status 3, so one id for the whole selection could not get both there.
+  test('the bulk bar moves two issues that stand at different statuses to Done', async ({ page }) => {
+    await forceLocale(page, 'en')
+    await page.goto(`${BASE}/#/?ks=STD-2%2CSTD-3`)
+    for (const key of ['STD-2', 'STD-3']) {
+      const row = page.locator(`[data-testid="issue-list-scroller"] [data-issue-key="${key}"]`)
+      await row.locator('button[aria-pressed]').click()
+    }
+    await expect(page.getByTestId('bulk-bar').getByText('2 selected')).toBeVisible()
+    await page.getByRole('button', { name: 'Change status', exact: true }).click()
+    const done = page.getByTestId('bulk-status-menu').locator('[data-status-id="10003"]')
+    await expect(done).toContainText('2')
+    await done.click()
+    for (const key of ['STD-2', 'STD-3']) await expect.poll(() => servedCategory(key)).toBe('done')
   })
 })

@@ -84,15 +84,25 @@ test.describe('keyboard triage', () => {
     await expect(bar.getByText('2 selected')).toBeVisible()
 
     // ── s opens the status popover over the selection ──
+    await page.route('**/transitions/', (route) =>
+      route.fulfill({
+        json: {
+          transitions: [
+            { id: '4', name: 'Review', to_status: 'In Review', to_id: '901', to_category: 'inprogress' },
+            { id: '5', name: 'Ship', to_status: 'Shipped', to_id: '902', to_category: 'done' },
+          ],
+        },
+      }),
+    )
     const statusMenu = page.getByTestId('bulk-status-menu')
     await expect(statusMenu).toBeHidden()
     await page.keyboard.press('s')
     await expect(statusMenu).toBeVisible()
-    // The fixture mirror has never talked to Jira, so its transition map is empty
-    // and the popover says so. Either way the batch surface is what `s` opened.
-    await expect(
-      statusMenu.getByRole('option').first().or(statusMenu.getByText('No shared transitions.')),
-    ).toBeVisible()
+    // GDK-2214: it lists what the origin offers for the selection. This used to
+    // accept "No shared transitions." in place of a status, and that was all the
+    // menu ever said.
+    await expect(statusMenu.getByRole('option', { name: 'In Review' })).toBeEnabled()
+    await expect(statusMenu.getByRole('option')).toHaveCount(2)
 
     // Esc closes the popover but keeps the selection — the batch is still armed.
     await page.keyboard.press('Escape')

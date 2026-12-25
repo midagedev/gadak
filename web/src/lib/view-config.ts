@@ -609,9 +609,19 @@ export function filtersMatchIgnoringQuery(a: ViewFilters, b: ViewFilters): boole
   return true
 }
 
+/** The values of one axis to show beside a view that has `origin` there: the
+ *  added ones while the view's own are all still in force, else everything that
+ *  is (GDK-2223), because the view's name no longer says it. */
+function axisOverlay(current: readonly string[] = [], origin: readonly string[] = []): string[] {
+  const now = new Set(current)
+  if (!origin.every((v) => now.has(v))) return [...current]
+  const own = new Set(origin)
+  return current.filter((v) => !own.has(v))
+}
+
 /**
- * Values in `current` that are not in `origin`. Used to render user-added chips
- * without duplicating the applied view's defaults. `q` is copied through so a
+ * What `current` says that the applied view's name does not. Used to render
+ * user chips without duplicating the view's defaults. `q` is copied through so a
  * caller that also inspects the query does not have to merge it back.
  */
 export function subtractFilters(current: ViewFilters, origin: ViewFilters): ViewFilters {
@@ -619,14 +629,12 @@ export function subtractFilters(current: ViewFilters, origin: ViewFilters): View
   out.q = current.q
   for (const field of MULTI_FIELDS) {
     if (field === 'keys') continue
-    const skip = new Set(origin[field] ?? [])
-    out[field] = current[field].filter((v) => !skip.has(v))
+    out[field] = axisOverlay(current[field], origin[field])
   }
   // Keys is one chip for the whole list, not a per-value chip.
   out.keys = sameMembers(current.keys, origin.keys) ? [] : [...current.keys]
   for (const field of NEGATION_FIELDS) {
-    const skip = new Set(origin[field] ?? [])
-    out[field] = (current[field] ?? []).filter((v) => !skip.has(v))
+    out[field] = axisOverlay(current[field], origin[field])
   }
   out.reopened = current.reopened && !origin.reopened
   out.unassigned = current.unassigned && !origin.unassigned
@@ -641,8 +649,7 @@ export function subtractFilters(current: ViewFilters, origin: ViewFilters): View
     out[`${axis}_to`] = current[`${axis}_to`]
   }
   for (const [alias, values] of Object.entries(current.fields ?? {})) {
-    const skip = new Set(origin.fields?.[alias] ?? [])
-    const extra = values.filter((v) => !skip.has(v))
+    const extra = axisOverlay(values, origin.fields?.[alias])
     if (extra.length) out.fields[alias] = extra
   }
   return out

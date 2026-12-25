@@ -157,6 +157,18 @@ test.describe('freshness chip', () => {
     expect(errors, `console errors:\n${errors.join('\n')}`).toEqual([])
   })
 
+  test('with two trackers, the chip speaks of the one that is worse off', async ({ page }) => {
+    await mockMirror(page, [
+      { key: 'jira', label: 'Jira', status: 'healthy', synced_at: isoAgo(30_000), message: 'ok' },
+      { key: 'linear', label: 'Linear', status: 'failed', synced_at: isoAgo(2 * 60 * 60_000), message: 'linear: 401' },
+    ])
+    const chip = page.getByTestId('freshness-chip')
+    await expect(chip).toHaveAttribute('data-state', 'failed', { timeout: 30_000 })
+    // fixture-age: stubbed — synced_at is isoAgo(2h) from mockMirror.
+    await expect(chip).toHaveText('Sync failed · 2h ago')
+    await expect(chip).toHaveAttribute('title', /^Linear\n[^]*linear: 401/)
+  })
+
   test('clicking the chip POSTs an incremental sync', async ({ page }) => {
     const errors = attachConsoleErrors(page)
     await gotoApp(page)

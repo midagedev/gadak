@@ -184,7 +184,7 @@ export interface Member {
   is_bot?: boolean
 }
 
-type SyncSourceStatus =
+export type SyncSourceStatus =
   | 'healthy'
   | 'running'
   | 'paused'
@@ -194,7 +194,7 @@ type SyncSourceStatus =
   | 'missing'
 
 export interface SyncSourceHealth {
-  key: 'jira' | 'qase' | 'members'
+  key: 'jira' | 'linear' | 'confluence'
   label: string
   status: SyncSourceStatus
   synced_at: string | null
@@ -1026,6 +1026,8 @@ export interface Transition {
   id: string
   name: string
   to_status: string
+  /** Target status id, what a row carries as status_id. Names repeat; this does not. */
+  to_id: string
   to_category: string // Jira statusCategory key (new/indeterminate/done)
   /** Required screen fields only; omitted when none. */
   fields?: TransitionField[]

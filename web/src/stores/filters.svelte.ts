@@ -76,6 +76,8 @@ export type ServerSearchOutcome =
   | { status: 'empty' }
   | { status: 'ok'; pages: PageLite[] }
   | { status: 'error' }
+  /** Another search, or a clear, came after this one: its answer is nobody's. */
+  | { status: 'superseded' }
   /** No server FTS in this deployment (static snapshot) — not a failure. */
   | { status: 'unavailable' }
 
@@ -218,6 +220,8 @@ class FiltersStore {
   searching = $state(false)
   /** Last query that failed body search (UI can offer Retry). */
   searchQuery = $state<string | null>(null)
+  /** Counts the questions, so that only the last one's answer lands (GDK-2221). */
+  #searchNo = 0
   /** Why each hit matched, keyed by issue or page key. Empty against older servers. */
   serverMatches = $state<Record<string, SearchMatch>>({})
 
@@ -320,15 +324,17 @@ class FiltersStore {
 
   hasFilters = $derived(hasAnyFilter(this.#config.filters))
 
-  /** User-added chips only (GDK-479). Query is not a chip. */
-  hasUserChips = $derived(this.activeChips.length > 0)
+  /** The reader changed the view's filters (GDK-479). A chip says so, except
+   *  where everything the view had on an axis was taken away: then there is only
+   *  Clear (GDK-2223). Query is not a filter here. */
+  hasUserFilters = $derived(!filtersMatchIgnoringQuery(this.#config.filters, this.#origin))
 
-  /** The reader has narrowed the list beyond the view they opened: a chip, a
-   *  typed query, or a server search. The chip row and its view actions (Copy
+  /** The list is no longer the view they opened: its filters changed, a typed
+   *  query, or a server search. The chip row and its view actions (Copy
    *  JQL, Save as view, Clear) exist for this state — a built-in view's own
    *  filters are not something to copy or save again (GDK-1336). */
   hasNarrowing = $derived(
-    this.hasUserChips || this.#config.filters.q.trim() !== '' || this.serverMatchQuery !== '',
+    this.hasUserFilters || this.#config.filters.q.trim() !== '' || this.serverMatchQuery !== '',
   )
 
   /**
@@ -599,10 +605,13 @@ class FiltersStore {
     // would 404. Client-side title/key matching is untouched — this is "not
     // applicable here", not "failed".
     if (!hasServer()) return { status: 'unavailable' }
+    const no = ++this.#searchNo
     this.searching = true
-    this.serverMatchQuery = q
     try {
       const res = await api.search(q, 200)
+      if (no !== this.#searchNo) return { status: 'superseded' }
+      // With the keys, not before them: what is on screen keeps its own query.
+      this.serverMatchQuery = q
       this.serverMatchKeys = res.keys
       // Why each hit matched — issues and pages share one map, so it stays here
       // rather than being split across two stores.
@@ -613,16 +622,20 @@ class FiltersStore {
       return { status: 'ok', pages: res.pages ?? [] }
     } catch (e) {
       console.warn('[filters] 서버 검색 실패', e)
+      if (no !== this.#searchNo) return { status: 'superseded' }
+      this.serverMatchQuery = q
       this.serverMatchKeys = []
       this.serverMatches = {}
       this.searchQuery = q
       return { status: 'error' }
     } finally {
-      this.searching = false
+      if (no === this.#searchNo) this.searching = false
     }
   }
 
   clearServerSearch(): void {
+    this.#searchNo++
+    this.searching = false
     if (this.serverMatchKeys.length) this.serverMatchKeys = []
     this.serverMatches = {}
     this.serverMatchQuery = ''

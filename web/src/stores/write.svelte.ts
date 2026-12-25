@@ -6,7 +6,7 @@
  *  - **Optimistic** wrapper for write actions (transition · assignee · labels · priority · summary · comment · create):
  *      ① Apply IssueLite to local pool (issues.pool) immediately → ② server call →
  *      ③ Confirm-replace with response issue (+ invalidate detail cache) →
- *      ④ On failure: restore snapshot + toast.
+ *      ④ On failure: take back this write's fields + toast.
  *  - Dialog open state (credential settings / new issue) + global toast queue.
  *
  * Credential gate (identity = stored Jira credential):
@@ -45,6 +45,14 @@ import type {
 import * as db from '../lib/db'
 
 const WRITE_META_MS = 15 * 60 * 1000 // write-meta reload interval
+
+/** One optimistic change to a row, and what its fields held before. */
+interface OptimisticWrite {
+  patch: Partial<IssueLite>
+  before: Partial<IssueLite>
+}
+
+const fieldsOf = (patch: Partial<IssueLite>) => Object.keys(patch) as (keyof IssueLite)[]
 
 /** setDescription's outcome: saved, refused for the editor to resolve, or failed (toasted). */
 export type DescriptionSaveResult =
@@ -417,8 +425,42 @@ class WriteStore {
 
   /* ── Shared optimistic issue write ──
    * Apply patch to the pool immediately → call() → confirm with response issue →
-   * restore snapshot on failure.
+   * take the patch back on failure.
    */
+
+  /** The unconfirmed writes a row in the pool shows, oldest first. A row the
+   *  server sent shows none, so a failure has nothing to take back from it. */
+  #shows = new WeakMap<IssueLite, OptimisticWrite[]>()
+
+  #paint(key: string, patch: Partial<IssueLite>): OptimisticWrite | null {
+    const row = issues.pool.get(key)
+    if (!row) return null
+    const before = Object.fromEntries(fieldsOf(patch).map((f) => [f, row[f]])) as Partial<IssueLite>
+    const w: OptimisticWrite = { patch, before }
+    this.#swap(key, { ...row, ...patch } as IssueLite, [...(this.#shows.get(row) ?? []), w])
+    return w
+  }
+
+  /** A field a later write has set since is that write's to take back, to the
+   *  value it had before this one. */
+  #unpaint(key: string, w: OptimisticWrite): void {
+    const row = issues.pool.get(key)
+    const writes = row && this.#shows.get(row)
+    if (!writes?.includes(w)) return
+    const later = writes.slice(writes.indexOf(w) + 1)
+    const back: Partial<IssueLite> = {}
+    for (const f of fieldsOf(w.patch)) {
+      const next = later.find((o) => f in o.patch)
+      Object.assign(next ? next.before : back, { [f]: w.before[f] })
+    }
+    this.#swap(key, { ...row, ...back } as IssueLite, writes.filter((o) => o !== w))
+  }
+
+  #swap(key: string, row: IssueLite, shows: OptimisticWrite[]): void {
+    this.#shows.set(row, shows)
+    issues.pool.set(key, row)
+  }
+
   async #writeIssue(
     key: string,
     patch: Partial<IssueLite> | null,
@@ -427,10 +469,7 @@ class WriteStore {
     onError?: (e: unknown) => void,
   ): Promise<boolean> {
     if (!(await this.ensureWritableFor(key))) return false
-    const snapshot = issues.pool.get(key)
-    if (snapshot && patch) {
-      issues.pool.set(key, { ...snapshot, ...patch })
-    }
+    const painted = patch && this.#paint(key, patch)
     // Demo: the optimistic patch is the whole result. Stop before the request —
     // catching the 501 afterwards would mean rolling back the change we want to
     // keep, and an error toast for something that worked as intended.
@@ -444,7 +483,7 @@ class WriteStore {
       invalidate(key) // refresh detail (history, …) on next open
       return true
     } catch (e) {
-      if (snapshot) issues.pool.set(key, snapshot) // rollback
+      if (painted) this.#unpaint(key, painted)
       if (onError) onError(e)
       else this.#handleError(e, failMsg)
       return false
@@ -465,7 +504,7 @@ class WriteStore {
     externalMoves.noteSelf(key)
     const ok = await this.#writeIssue(
       key,
-      { status: tr.to_status, status_category: tr.to_category },
+      { status: tr.to_status, status_id: tr.to_id, status_category: tr.to_category },
       () => api.doTransition(key, tr.id, fields),
       failMsg,
       (e) => {

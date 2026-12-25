@@ -3,9 +3,10 @@
    * Freshness chip — the server↔Jira leg, the one nothing else on screen shows.
    *  The 15s delta poll already keeps browser↔server current, so a list that
    *  looks live can still be a live view of a mirror that stopped an hour ago.
-   *  Source: sync_health's jira source, whose synced_at is the last sync run
-   *  that finished without an error, and whose status carries the server's own
-   *  staleness rule (10 missed watch ticks). GDK-460: this chip is the only
+   *  Source: the worst of sync_health's issue sources (issues.mirrorHealth),
+   *  whose synced_at is the last sync run that finished without an error, and
+   *  whose status carries the server's own staleness rule (10 missed watch
+   *  ticks). GDK-460: this chip is the only
    *  surface that speaks that sentence; the sidebar row is the history entry
    *  and does not repeat it.
    *  Click runs the same sync-now the palette does.
@@ -15,6 +16,7 @@
   import { t, relativeTime, absTime } from '../../lib/i18n'
   import { config, isHostedDemo, isBuiltIn, originTrackerName } from '../../lib/config'
   import { mirrorLabel } from '../../lib/mirror-status'
+  import { issueSources } from '../../lib/source-health'
   import { subscribeWallClock } from '../../lib/clock.svelte'
 
   /** Relabel cadence rides the app's one wall clock (GDK-1584) — its 10s
@@ -53,27 +55,30 @@
     return mirrorLabel()
   })
 
+  /** GDK-1325: the tracker is named by its single owner, never assumed to be
+      Jira. That owner names the workspace's main one; Linear beside it goes by
+      the label its own row carries. */
+  const tracker = $derived(health?.key === 'linear' ? health.label : originTrackerName())
+  /** With two trackers the line is about one of them, so it says which. */
+  const about = $derived(issueSources(issues.syncHealth?.sources).length > 1 ? `${tracker}\n` : '')
+
   const title = $derived.by(() => {
     void tick
+    const failed = () => about + t('sync.failedTitle', { message: health?.message ?? '' })
     if (token?.message) {
-      if (level === 'failed' && health?.message) {
-        return `${token.message}\n${t('sync.failedTitle', { message: health.message })}`
-      }
-      return token.message
+      return level === 'failed' && health?.message ? `${token.message}\n${failed()}` : token.message
     }
-    if (level === 'failed') return t('sync.failedTitle', { message: health?.message ?? '' })
-    if (level === 'never') return t('sync.neverTitle')
-    // GDK-1325: the tracker is named by its single owner, never assumed to
-    // be Jira — a Linear mirror said "pulled from Jira" for a month.
+    if (level === 'failed') return failed()
+    if (level === 'never') return about + t('sync.neverTitle')
     const when = relativeTime(syncedAt, 'long')
     const line =
       level === 'stale'
         ? t('sync.staleTitle', { when })
         : isBuiltIn(config())
           ? t('sync.freshLocalTitle', { when })
-          : t('sync.freshTitle', { when, tracker: originTrackerName() })
+          : t('sync.freshTitle', { when, tracker })
     const abs = absTime(syncedAt)
-    return `${line}${abs ? `\n${abs}` : ''}`
+    return `${about}${line}${abs ? `\n${abs}` : ''}`
   })
 
   // Same semantic tones as the sidebar sync badge — no new colors. While a pull

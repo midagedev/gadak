@@ -142,6 +142,9 @@ const ALLOWED: Exception[] = [
     // kind flattens — written by the same three lines and for the same
     // reason. Added to the existing claim, not a new one.
     'error',
+    // GDK-2220: and `staleKind` is what a failed refetch says instead, while
+    // the data stays.
+    'staleKind',
     'loading',
   ),
   {

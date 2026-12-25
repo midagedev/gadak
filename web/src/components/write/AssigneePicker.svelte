@@ -256,7 +256,7 @@
           disabled={busy}
           class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-body text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary disabled:opacity-50"
         >
-          <span class="flex h-5 w-5 flex-none items-center justify-center rounded-full border border-dashed border-border-strong text-micro">–</span>
+          <Avatar email={null} size={20} />
           {t('common.unassigned')}
         </button>
 

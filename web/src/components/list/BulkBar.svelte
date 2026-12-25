@@ -3,9 +3,8 @@
    * Bulk action bar. Appears above the list (under the filter bar) when ≥1 selected.
    *  "N selected · [change status] [change priority] [change assignee] [change labels] [deselect]"
    *
-   *  - Status: union selected issues' transitionsFor (local map) by to_status name →
-   *      dropdown. On pick, resolve each issue's transition to that to_status; skip
-   *      missing (if local map empty, one remote GET fallback).
+   *  - Status: BulkStatusMenu asks the origin when it opens. On pick, each issue gets the transition its own
+   *      workflow offered; one the origin did not answer for is asked again.
    *  - Priority: site catalog (write.priorities / loadPriorities), keyed by catalog
    *      id — not the filter facet, which would hide unused priorities.
    *  - Assignee: same candidate groups + ≥2-char GET users/ as AssigneePicker;
@@ -15,14 +14,17 @@
    *  - Run: write store's per-issue optimistic methods, concurrency 3, progress counter.
    *      Failed issues roll back via existing optimistic pattern. End toast: ok/fail/skip.
    *
-   * Credential/login gate is a single write.ensureWritable() (same guidance as elsewhere).
+   * Credential gate: one per tracker in the selection, before anything is sent.
    *
    * Which popover is open lives in the triage store, not here: `s`/`a`/`l`/`p` open the
    * same menus from the keyboard, and a component-local flag would leave them
    * with nothing to set.
    */
   import { t, collator, formatNumber } from '../../lib/i18n'
-  import type { IssueLite, JiraUser, PriorityOption, Transition } from '../../lib/types'
+  import type { IssueLite, JiraUser, PriorityOption } from '../../lib/types'
+  import { moveTo, questionsOf, type BulkStatus, type Offers } from '../../lib/bulk-status'
+  import { eachLimited } from '../../lib/each-limited'
+  import { labelOnEnter, normalizeLabel } from '../../lib/label-pick'
   import * as api from '../../lib/api'
   import { ApiError } from '../../lib/api'
   import {
@@ -39,12 +41,14 @@
   import { me } from '../../stores/me.svelte'
   import { recentOf } from '../../lib/recency'
   import { priorityMeta } from '../../lib/format'
-  import { effectiveCategory } from '../../lib/view-config'
   import { ESC_TIER, isEscapeKey, onEscape, onOutsideClick } from '../../lib/dom-actions'
+  import { keepInWindow } from '../../lib/menu-fit'
   import { MenuOriginTimeout, withMenuTimeout } from '../../lib/menu-loading'
   import { createSkeletonGrace } from '../../lib/skeleton-grace.svelte'
   import LoadingState from '../ui/LoadingState.svelte'
+  import Icon from '../ui/Icon.svelte'
   import Avatar from './Avatar.svelte'
+  import BulkStatusMenu from './BulkStatusMenu.svelte'
 
   const menu = $derived(triage.menu)
   let assigneeQuery = $state('')
@@ -69,48 +73,6 @@
   // ── Batch progress ──
   let running = $state(false)
   let progress = $state<{ done: number; total: number }>({ done: 0, total: 0 })
-
-  /** Category rank (forward-direction sort priority), via the category owner. */
-  function jiraRank(key: string): number {
-    const c = effectiveCategory(key)
-    return c === 'new' ? 0 : c === 'done' ? 2 : 1
-  }
-  /** Jira statusCategory key → dot color class (via the single category owner). */
-  function catDot(key: string): string {
-    const c = effectiveCategory(key)
-    return c === 'done' ? 'bg-status-done' : c === 'new' ? 'bg-status-new' : 'bg-status-inprogress'
-  }
-
-  interface StatusOption {
-    to_status: string
-    to_category: string
-    count: number // selected issues that can reach this status (local map)
-  }
-
-  /** Union selected issues' transitions by to_status name. */
-  const statusOptions = $derived.by<StatusOption[]>(() => {
-    const map = new Map<string, StatusOption>()
-    for (const key of bulk.selected) {
-      const issue = issues.pool.get(key)
-      if (!issue) continue
-      const list = write.transitionsFor(issue)
-      if (!list) continue
-      const seen = new Set<string>()
-      for (const t of list) {
-        if (seen.has(t.to_status)) continue // dedupe same target status within one issue
-        seen.add(t.to_status)
-        const e = map.get(t.to_status)
-        if (e) e.count++
-        else map.set(t.to_status, { to_status: t.to_status, to_category: t.to_category, count: 1 })
-      }
-    }
-    return [...map.values()].sort((a, b) => {
-      const fa = jiraRank(a.to_category)
-      const fb = jiraRank(b.to_category)
-      if (fa !== fb) return fa - fb // new → inprogress → done
-      return b.count - a.count // statuses that apply to more issues first
-    })
-  })
 
   const selectedIssues = $derived.by<IssueLite[]>(() => {
     const out: IssueLite[] = []
@@ -155,10 +117,6 @@
     triage.closeMenu()
     assigneeQuery = ''
     labelQuery = ''
-  }
-
-  function normalizeLabel(raw: string): string {
-    return raw.trim().replace(/\s+/g, '-')
   }
 
   /** Labels on the selection, most-shared first. Click removes from those that have it. */
@@ -251,20 +209,26 @@
     loadSitePriorities()
   })
 
-  /** Concurrency-3 batch. fn tallies each key's outcome itself. */
+  /** What the open status menu asks about. A sync can put a selected issue at a
+   *  place nobody asked about: the menu starts over then. */
+  const statusAsked = $derived([...questionsOf(selectedIssues).keys()].sort().join('\0'))
+
+  /** Each tracker has its own credential. */
+  async function ensureSelectionWritable(): Promise<boolean> {
+    const oneOf = new Map(selectedIssues.map((it) => [it.source, it.issue_key]))
+    for (const key of oneOf.values()) if (!(await write.ensureWritableFor(key))) return false
+    return true
+  }
+
+  /** Counted batch. fn tallies each key's outcome itself. */
   async function runBatch(keys: string[], fn: (key: string) => Promise<void>): Promise<void> {
     running = true
     progress = { done: 0, total: keys.length }
-    let idx = 0
-    const worker = async () => {
-      while (idx < keys.length) {
-        const k = keys[idx++]
+    try {
+      await eachLimited(keys, async (k) => {
         await fn(k)
         progress = { ...progress, done: progress.done + 1 }
-      }
-    }
-    try {
-      await Promise.all([worker(), worker(), worker()])
+      })
     } finally {
       running = false
     }
@@ -287,7 +251,7 @@
    * runner's own 'skip', decided once for every verb. */
   async function mutateEach(fn: (issue: IssueLite) => Promise<'ok' | 'fail' | 'skip'>) {
     closeMenu()
-    if (!(await write.ensureWritable())) return
+    if (!(await ensureSelectionWritable())) return
     let ok = 0
     let fail = 0
     let skip = 0
@@ -305,20 +269,20 @@
     finish(ok, fail, skip)
   }
 
-  function runStatus(opt: StatusOption) {
+  function runStatus(target: BulkStatus, known: Offers) {
     void mutateEach(async (issue) => {
-      let list: Transition[] | null = write.transitionsFor(issue)
-      if (!list) {
-        // Empty local map → one remote check (not a new API).
+      let move = moveTo(issue, target.id, known)
+      if (move === 'unread') {
         try {
-          list = (await api.getTransitions(issue.issue_key)).transitions
-        } catch {
-          list = []
+          const { transitions } = await api.getTransitions(issue.issue_key)
+          move = moveTo(issue, target.id, new Map([...questionsOf([issue]).keys()].map((id) => [id, transitions])))
+        } catch (e) {
+          console.warn('[bulk] transitions', issue.issue_key, e)
+          return 'fail'
         }
       }
-      const t = list?.find((x) => x.to_status === opt.to_status)
-      if (!t) return 'skip'
-      return (await write.transition(issue.issue_key, t)) ? 'ok' : 'fail'
+      if (typeof move === 'string') return 'skip'
+      return (await write.transition(issue.issue_key, move)) ? 'ok' : 'fail'
     })
   }
 
@@ -369,9 +333,11 @@
   }
 
   function onLabelKeydown(e: KeyboardEvent) {
+    if (e.isComposing) return
     if (e.key === 'Enter' || e.key === ',') {
       e.preventDefault()
-      void runAddLabel(labelSuggestions[0] ?? typedLabel)
+      const label = labelOnEnter(labelQuery, labelFreq.keys())
+      if (label) runAddLabel(label)
     }
   }
 
@@ -427,7 +393,7 @@
        outside click and close the menu at once. -->
   <div
     data-testid="bulk-bar"
-    class="anim-enter flex flex-none items-center gap-2 border-b border-border-strong/70 bg-bg-elevated px-4 py-2 text-body"
+    class="anim-enter flex flex-none flex-wrap items-center gap-2 border-b border-border-strong/70 bg-bg-elevated px-4 py-2 text-body"
     use:onEscape={{ handler: onMenuEsc, priority: ESC_TIER.menu, label: 'bulk-menu' }}
     use:onOutsideClick={{ handler: closeMenu, enabled: !!menu, defer: true }}
   >
@@ -446,33 +412,14 @@
       </button>
       <kbd aria-hidden="true" class="rounded border border-border-subtle px-1 text-micro text-text-muted">s</kbd>
       {#if menu === 'status'}
-        <div
-          class="anim-enter absolute left-0 top-full z-30 mt-1 max-h-72 w-56 overflow-y-auto rounded-lg border border-border-strong bg-bg-elevated py-1 shadow-overlay"
-          role="listbox"
-          aria-label={t('bulk.changeStatus')}
-          data-testid="bulk-status-menu"
-        >
-          {#if statusOptions.length === 0}
-            <div class="px-3 py-2 text-micro text-text-muted">{t('bulk.noCommonTransitions')}</div>
-          {:else}
-            {#each statusOptions as opt (opt.to_status)}
-              <!-- aria-selected = the whole selection already at this status
-                   (the run would skip every issue) — the "current value" of a
-                   multi-target listbox, mirroring runStatus's skip test. -->
-              <button
-                type="button"
-                role="option"
-                aria-selected={selectedIssues.every((it) => it.status === opt.to_status)}
-                onclick={() => runStatus(opt)}
-                class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-body text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
-              >
-                <span class="h-1.5 w-1.5 flex-none rounded-full {catDot(opt.to_category)}"></span>
-                <span class="min-w-0 flex-1 truncate">{opt.to_status}</span>
-                <span class="flex-none text-micro text-text-muted">{formatNumber(opt.count)}</span>
-              </button>
-            {/each}
-          {/if}
-        </div>
+        {#key statusAsked}
+          <BulkStatusMenu
+            selected={selectedIssues}
+            ensureWritable={ensureSelectionWritable}
+            onpick={runStatus}
+            onclose={closeMenu}
+          />
+        {/key}
       {/if}
     </div>
 
@@ -489,6 +436,7 @@
       <kbd aria-hidden="true" class="rounded border border-border-subtle px-1 text-micro text-text-muted">p</kbd>
       {#if menu === 'priority'}
         <div
+          use:keepInWindow
           class="anim-enter absolute left-0 top-full z-30 mt-1 max-h-72 w-48 overflow-y-auto rounded-lg border border-border-strong bg-bg-elevated py-1 shadow-overlay"
           role="listbox"
           aria-label={t('common.priority')}
@@ -565,6 +513,7 @@
              expects Esc-focus-trap semantics these never had. The input stays
              a filter for the list, not a dialog field. -->
         <div
+          use:keepInWindow
           class="anim-enter absolute left-0 top-full z-30 mt-1 w-64 rounded-lg border border-border-strong bg-bg-elevated shadow-overlay"
           role="listbox"
           aria-label={t('write.pickAssignee')}
@@ -588,10 +537,7 @@
               onclick={() => pickAssignee(null)}
               class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-body text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary"
             >
-              <span
-                class="flex h-5 w-5 flex-none items-center justify-center rounded-full border border-dashed border-border-strong text-micro"
-                >–</span
-              >
+              <Avatar email={null} size={20} />
               {t('common.unassigned')}
             </button>
             {#if assigneeSearching}
@@ -633,6 +579,7 @@
       <kbd aria-hidden="true" class="rounded border border-border-subtle px-1 text-micro text-text-muted">l</kbd>
       {#if menu === 'labels'}
         <div
+          use:keepInWindow
           class="anim-enter absolute left-0 top-full z-30 mt-1 w-64 rounded-lg border border-border-strong bg-bg-elevated shadow-overlay"
           role="listbox"
           aria-label={t('bulk.pickLabel')}
@@ -660,10 +607,9 @@
                   class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-body text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
                   title={t('write.removeLabel', { label: item.label })}
                 >
-                  <span
-                    class="flex h-5 w-5 flex-none items-center justify-center rounded-full border border-dashed border-border-strong text-micro text-text-muted"
-                    >–</span
-                  >
+                  <span class="flex h-5 w-5 flex-none items-center justify-center text-text-muted">
+                    <Icon name="x" size={12} />
+                  </span>
                   <span class="min-w-0 flex-1 truncate">{item.label}</span>
                   <span class="flex-none text-micro text-text-muted">{formatNumber(item.count)}</span>
                 </button>

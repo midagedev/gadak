@@ -1355,8 +1355,8 @@ interface SyncRunsDoc {
 /**
  * GET sync/runs/ — newest first. Older servers 404 → treat as empty.
  *
- * `source` selects which connector's history to read; omitted means Jira, the
- * only one the endpoint used to serve. A server that predates the parameter
+ * `source` selects which connector's history to read; omitted means the
+ * workspace's main issue source. A server that predates the parameter
  * ignores it and answers with Jira's runs, so callers asking for Confluence
  * must not read a non-empty answer as proof Confluence ever ran — check
  * `source` on the response.
@@ -1364,7 +1364,7 @@ interface SyncRunsDoc {
  * last_checked_at is omitted on a 404 or a server that does not send it —
  * callers hide the "Last checked" line rather than inventing a timestamp.
  */
-export async function getSyncRuns(source?: 'jira' | 'confluence'): Promise<SyncRunsDoc> {
+export async function getSyncRuns(source?: 'jira' | 'linear' | 'confluence'): Promise<SyncRunsDoc> {
   try {
     const path = source ? `sync/runs/?source=${source}` : 'sync/runs/'
     const res = await jsonW<SyncRunsDoc>(path)

@@ -39,6 +39,7 @@ export function widenToServerSearch(query: string, leave?: () => void): void {
 export function applyServerSearchOutcome(outcome: ServerSearchOutcome): void {
   switch (outcome.status) {
     case 'empty':
+    case 'superseded':
       return
     case 'ok':
       pages.setSearchHits(outcome.pages)

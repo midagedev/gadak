@@ -5,6 +5,9 @@
  * key change → async reload, generation race guard, errorKind mapping, clear
  * when the key is empty. Optional `watch` re-triggers without changing the key
  * (e.g. write.detailNonce after a comment lands in the detail cache).
+ *
+ * A refetch that fails leaves the key's data where it is and marks it stale
+ * (GDK-2220): the reader did not ask for it, and an editor may stand on it.
  */
 
 import { ApiError } from './api'
@@ -19,7 +22,10 @@ export interface ResourceOptions {
 
 export interface Resource<T> {
   readonly data: T | null
+  /** There is no data for this key, because its load failed. */
   readonly errorKind: null | ResourceErrorKind
+  /** `data` is this key's, but the last refetch failed: say so beside it. */
+  readonly staleKind: null | ResourceErrorKind
   /**
    * The rejection itself, kept alongside the coarse kind (GDK-1713). Some
    * refusals are answers a surface has to act on — a 409 that hands over the
@@ -37,7 +43,10 @@ export function createResource<T>(
   opts?: ResourceOptions,
 ): Resource<T> {
   let data = $state<T | null>(null)
+  /** What `data` was loaded for. A new key shows the old data until it loads. */
+  let dataKey: string | null = null
   let errorKind = $state<null | ResourceErrorKind>(null)
+  let staleKind = $state<null | ResourceErrorKind>(null)
   let error = $state<unknown>(null)
   let loading = $state(false)
   let gen = 0
@@ -46,17 +55,27 @@ export function createResource<T>(
     const my = ++gen
     errorKind = null
     error = null
+    // The same key's mark stays until an answer, or a Retry would blink.
+    if (k !== dataKey) staleKind = null
     loading = true
     try {
       const d = await loader(k)
       if (my !== gen) return
       data = d
+      dataKey = k
+      staleKind = null
     } catch (e) {
       if (my !== gen) return
       const status = e instanceof ApiError ? e.status : 0
-      errorKind = status === 404 ? 'notfound' : 'network'
+      const kind = status === 404 ? 'notfound' : 'network'
+      if (k === dataKey) {
+        staleKind = kind
+        return
+      }
+      errorKind = kind
       error = e
       data = null
+      dataKey = null
     } finally {
       if (my === gen) loading = false
     }
@@ -74,7 +93,9 @@ export function createResource<T>(
     if (!k) {
       gen++ // invalidate in-flight
       data = null
+      dataKey = null
       errorKind = null
+      staleKind = null
       error = null
       loading = false
       return
@@ -87,7 +108,7 @@ export function createResource<T>(
   let wasOffline = false
   $effect(() => {
     const down = reachability.offline
-    if (wasOffline && !down && errorKind === 'network') reload()
+    if (wasOffline && !down && (errorKind ?? staleKind) === 'network') reload()
     wasOffline = down
   })
 
@@ -97,6 +118,9 @@ export function createResource<T>(
     },
     get errorKind() {
       return errorKind
+    },
+    get staleKind() {
+      return staleKind
     },
     get error() {
       return error
