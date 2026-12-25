@@ -9,6 +9,85 @@ A cycle's section carries four things: the base SHA the census measured, the
 fourteen axes with a verdict each (an axis nobody ran says so and why), the
 baseline numbers against the previous cycle, and where the findings went.
 
+## v0.26 cycle — base `1367c68e`, census 2026-12-24
+
+**5 commits** had landed after `v0.25.1`, about 2,400 lines, all of them the
+slow-Jira work that follows #121. Nine read-only Claude rounds ran at once, cut
+by area instead of by axis, because the last cycles had read axes and left
+whole areas unopened: sync, store, origin writes, CLI, serve, web, phone,
+tests, and the diff itself. Each defect had to be reproduced on a scratch
+workspace or a fake origin before it counted. Nine fix rounds followed, then
+four for the backlog the first ones left. Parent issue: GDK-2142.
+
+| # | axis | verdict |
+|---|---|---|
+| 1 | Go philosophy | **numbers only** — five functions at cyclomatic ≥ 60 (`cmdInit` 76, `retro.Compute` 71, jql `matchIn` 69, `runJiraPass` 64, `cmdSync` 60); no import cycle |
+| 2 | Svelte philosophy | **through the defects** — seven of the web's have one shape: an answer or a draft that outlives the issue it was for |
+| 3 | App shells | **ran for the phone** — capabilities match SECURITY.md; the phone's TLS stack was old and is updated. Desktop: no new wails advisory looked for beyond the pin at v3.0.0 |
+| 4 | Simplify | **ran** — about 210 lines that only tests reached; GDK-2236 |
+| 5 | Test pyramid | **ran, by mutation** — 246 single edits: 15 tests that name a behaviour and stay green when it is broken, 33 behaviours with no test; GDK-2237 |
+| 6 | UX consistency | **ran** — 30 web surfaces and 20 phone screens in en, ko and ja; seven findings, all fixed |
+| 7 | Agent surface | **ran** — fifteen requests answered from SKILL.md alone. Six met a defect in the code, seven a gap in the text, two were right. One example stored the characters `\n` where a line break was meant |
+| 8 | Changelog | **ran, by the lead** — three themes, the same keys in three editions |
+| 9 | CI cost | **ran** — staticcheck spent 86 s on two builds that cannot finish on Linux; GDK-2238 |
+| 10 | Leverage residue | **ran, by the lead** — see *What this cycle taught* |
+| 11 | i18n completeness | **ran** — 1,517 keys, 0 missing, 0 identical outside the allowlist. No finding |
+| 12 | Fact ledger | **ran** — every `path:line` citation in the living documents was opened: about 100 pointed at other code. They cite symbols now, and `internal/archcite` resolves them; GDK-2239 |
+| 13 | Invariants | **ran** — no host outside the five destinations, no write past the origin, no secret in a log. Four statements of SECURITY.md did not hold for serve; the code or the text is corrected |
+| 14 | Schema | **ran** — migration 58 on v0.25.1's file, on a synthetic 1.3 GB cache (0.05 s), with an older binary, and killed on the way: no finding. Migration 59 came with the fixes, after this axis had run; it has its own upgrade test |
+
+**Defects.** 105 issues, GDK-2143 to GDK-2252, most of them older than this
+release. They gather in four places:
+
+- *The cache fell behind and said nothing*: time zones, an offset page that
+  shifts during a long catch-up, a read that failed once and was never tried
+  again, an epic on Jira Server.
+- *A save undid somebody else's work, or the writer's own*: whole sets and whole
+  documents sent where one value had changed; tables lost to a one-word edit.
+- *A write that landed was reported as lost*, which makes people write twice.
+- *Boundaries of a running serve and of the phone app*, six issues, kept off the public backlog
+  until a release carries the fixes.
+
+Four were new in the audited diff itself, one of them High: wiki pages that
+could not be read during a first sync were skipped for good.
+
+**Left open, by decision**: GDK-2244 (a page moved out of a wiki folder keeps
+its old place until it is edited), GDK-2251 (the bulk status menu asks one issue
+per project, type and status), GDK-2252 (issuetap's conformance suite against a
+real gadak).
+
+**`audit-rejected` ledger**: no additions; GDK-2021, GDK-2022 and GDK-2023 stand.
+
+### Measures
+
+| measure | v0.25 base (`80fe59aa`) | v0.26 base (`1367c68e`) |
+|---|---|---|
+| Go lines, non-test · test | 117,505 · 162,587 | 120,240 · 165,182 |
+| Svelte · TS lines | 40,244 · 141,984 | 40,255 · 144,803 |
+| mean non-test cyclomatic | 6.31 over 3,025 | 6.28 over 3,117 |
+| functions at cyclomatic ≥ 60 · ≥ 69 | 5 · 3 | 5 · 3 |
+| CI wall / billable | 664 / 4,109 | 397 / 2,655 |
+
+### What this cycle taught
+
+- **Cut the rounds by area when the last cycles were cut by axis.** The axes
+  find what is untidy; a reader who owns one area and must reproduce finds what
+  is wrong. This cycle found about four times as many defects as the one before,
+  most of them in code that release already had.
+- **"What did it look like before I sent it" is the question for every write.**
+  Labels, descriptions, settings, custom fields and migrations had the same
+  defect, found separately by three rounds. After the first one, look for the
+  class.
+- **A passing test proves something only after it has failed.** Every fix was
+  taken out again to see its test go red; the mutation run did the same for the
+  tests that were already there.
+- **Nine rounds on one machine need a queue.** Load reached 100, and tests
+  failed for no other reason. Heavy commands now wait for one of three slots.
+- **A round must not kill processes by name.** One `pkill` ended other sessions
+  on the machine. Briefs say: only your own process ids.
+- **Check which tree a log came from before reading its result.** An old
+  Playwright log with 615 passes was nearly taken for the new run.
+
 ## v0.25 cycle — base `80fe59aa`, census 2026-12-22
 
 **155 commits** landed after `v0.24.0`, across four patch releases that carry
