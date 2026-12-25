@@ -7,8 +7,8 @@
  * how j/k and Esc used to fight each other.
  *
  *  - cursorKey: row under the keyboard cursor (highlight + scroll follow).
- *  - listActive: IssueList is mounted. Feed / onboarding / empty states replace
- *      it, and the triage keys must stay inert there.
+ *  - listActive: the list or the board is mounted. Feed / onboarding / empty
+ *      states replace them, and the triage keys must stay inert there.
  *  - keysReady / startupViewApplied: the boot-time first view has committed
  *      (GDK-46). j/k/x arriving earlier are held and replayed against the
  *      committed list; they never land on the unfiltered pool.
@@ -34,8 +34,9 @@ class TriageStore {
   movedTo = $state<string | null>(null)
   /** The order keepCursor saw last. */
   #order: string[] = []
-  /** IssueList is on screen. */
+  /** A screen of issues (the list or the board) is up. */
   listActive = $state(false)
+  #keysOwner: object | null = null
   /**
    * App has run applyStartupView (keep-url or write). The list is not a
    * keyboard target until it has observed this and flipped keysReady.
@@ -48,6 +49,23 @@ class TriageStore {
   /** Quick-comment target issue, or null. */
   commentKey = $state<string | null>(null)
   #heldBootKeys: string[] = []
+
+  /**
+   * A screen of issues came up. Returns what to call when it goes: that ends
+   * the keys only if no other such screen has taken them since, so list and
+   * board can replace each other in either order.
+   */
+  takeKeys(): () => void {
+    const me = {}
+    this.#keysOwner = me
+    this.listActive = true
+    return () => {
+      if (this.#keysOwner !== me) return
+      this.#keysOwner = null
+      this.listActive = false
+      this.resetCursor()
+    }
+  }
 
   setCursor(key: string | null): void {
     this.cursorKey = key

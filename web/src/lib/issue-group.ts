@@ -112,6 +112,12 @@ const IN_RANK: Record<string, number> = { inprogress: 0, new: 1, done: 2 }
 export const BOARD_COLUMN_ORDER = ['new', 'inprogress', 'done'] as const
 const BOARD_RANK: Record<string, number> = Object.fromEntries(BOARD_COLUMN_ORDER.map((k, i) => [k, i]))
 
+/** The board's columns, left to right. */
+export function orderBoardColumns<T extends { key: string }>(groups: readonly T[], by: string): T[] {
+  if (by !== 'status_category') return [...groups]
+  return [...groups].sort((a, b) => (BOARD_RANK[a.key] ?? 99) - (BOARD_RANK[b.key] ?? 99))
+}
+
 /**
  * The breakdown strip's chip order. Every axis is count-descending except
  * `status_category`, which follows the sections or columns drawn below it:

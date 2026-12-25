@@ -118,11 +118,6 @@ const ALLOWED: Exception[] = [
     why: 'a once-per-key latch whose whole job is to record that the quiet editmeta prefetch already fired for this issue',
   },
   {
-    file: 'components/list/IssueList.svelte',
-    name: 'scrollTop',
-    why: 'the scroll position is this effect’s output, not its input — a real view change scrolls to top, and a derivation would fight the person scrolling',
-  },
-  {
     file: 'components/list/SessionStrip.svelte',
     name: 'snapshot',
     why: 'the session-start count is a snapshot taken once at the boundary (G3); a derivation over the pool would grow it with every mid-session delta and re-say itself on remount',
@@ -211,7 +206,7 @@ const ALLOWED: Exception[] = [
   {
     file: 'components/list/IssueList.svelte',
     name: 'scrollToRow',
-    why: 'cursor-follow scrolling writes scroller.scrollTop — the position is this effect’s output, the same reason as the scrollTop entry above',
+    why: 'cursor-follow scrolling writes scroller.scrollTop — the position is this effect’s output, not its input, and a derivation would fight the person scrolling',
   },
   {
     file: 'components/list/SearchSection.svelte',

@@ -12,8 +12,7 @@
    *  Perf: scroll only computes top(translate); no full recompute.
    */
   import { onMount, untrack } from 'svelte'
-  import { startupViewTick } from '../../lib/startup-view'
-  import { visibleKeys } from '../../lib/visible-order'
+  import { ownIssueCursor } from '../../lib/issue-cursor.svelte'
   import { filters, type IssueGroup } from '../../stores/filters.svelte'
   import { selection } from '../../stores/selection.svelte'
   import { triage } from '../../stores/triage.svelte'
@@ -106,8 +105,6 @@
   let scrollTop = $state(0)
   let viewportH = $state(0)
   let scroller = $state<HTMLDivElement | null>(null)
-  /** Last viewKey we already handled. A re-run from scroller bind must not reset. */
-  let lastHandledViewKey = ''
   const cursorKey = $derived(triage.cursorKey)
 
   // Offset sheet: offsets[i] is row i's top, offsets[n] the total height.
@@ -180,34 +177,9 @@
   })
 
   // Real view (filter/group/sort) changes scroll to top (ignore data deltas).
-  // The boot-time first commit is not a user view change: wait until App has
-  // applied the startup view, then mark keys ready (replay held j/k/x) instead
-  // of wiping a cursor that never belonged to this view.
-  $effect(() => {
-    const vk = filters.viewKey
-    const applied = triage.startupViewApplied
-    // scroller bind is not a view change — do not subscribe.
-    untrack(() => {
-      if (scroller) scroller.scrollTop = 0
-    })
+  ownIssueCursor(() => {
+    if (scroller) scroller.scrollTop = 0
     scrollTop = 0
-    // untrack keysReady: markKeysReady flips it; tracking would re-run and
-    // resetCursor the keys we just replayed.
-    const tick = startupViewTick(applied, untrack(() => triage.keysReady), vk, lastHandledViewKey)
-    if (tick === 'wait' || tick === 'same-view') return
-    if (tick === 'mark-ready') {
-      triage.markKeysReady()
-      lastHandledViewKey = vk
-      return
-    }
-    lastHandledViewKey = vk
-    triage.resetCursor()
-  })
-
-  // After the reset above: a new view has no cursor to keep.
-  $effect(() => {
-    const order = visibleKeys()
-    untrack(() => triage.keepCursor(order))
   })
 
   // ── GDK-1077: the option-column break ladder, regenerated for the enabled
@@ -249,20 +221,15 @@
     return () => ro.disconnect()
   })
 
-  // Tell the shell the triage keys have a list to act on. Feed / onboarding /
-  // empty states render instead of this component, and there they do nothing.
   // The metrics subscription re-snapshots the token-sourced heights when a
   // user dims override lands at runtime (GDK-842) — the offsets deriveds
   // cascade and the window re-renders at the new geometry.
   onMount(() => {
-    triage.listActive = true
     const offMetrics = onRowMetricsInvalidated(() => {
       metrics = rowMetrics()
     })
     return () => {
       offMetrics()
-      triage.listActive = false
-      triage.resetCursor()
       syncTrailBreakStyle('')
     }
   })

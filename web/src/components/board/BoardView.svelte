@@ -35,7 +35,8 @@
   import type { TerminalSessionState } from '../../lib/terminal/strip'
   import { categoryMetaOf } from '../../lib/format'
   import type { StatusCategory } from '../../lib/view-config'
-  import { BOARD_COLUMN_ORDER } from '../../lib/issue-group'
+  import { BOARD_COLUMN_ORDER, orderBoardColumns } from '../../lib/issue-group'
+  import { ownIssueCursor } from '../../lib/issue-cursor.svelte'
   import { boardDrag } from '../../lib/board-drag.svelte'
   import BoardColumn from './BoardColumn.svelte'
   import BoardDropChoice from './BoardDropChoice.svelte'
@@ -84,6 +85,8 @@
   }
 
 
+  ownIssueCursor()
+
   // One poll for the whole board (refcounted with the detail panel's).
   onMount(() => shells.track())
 
@@ -110,18 +113,17 @@
     const groups = filters.groups
     if (!byStatusCategory) return groups
     const found = new Map(groups.map((g) => [g.key, g]))
-    const padded = CATEGORIES.map(
-      (c) =>
-        found.get(c) ?? {
-          key: c,
-          label: categoryMetaOf(c).label,
-          items: [],
-          counts: { total: 0, category: { new: 0, inprogress: 0, done: 0 }, severity: {} },
-        },
+    const missing = CATEGORIES.filter((c) => !found.has(c)).map(
+      (c): IssueGroup => ({
+        key: c,
+        label: categoryMetaOf(c).label,
+        items: [],
+        counts: { total: 0, category: { new: 0, inprogress: 0, done: 0 }, severity: {} },
+      }),
     )
     // Anything the mirror carries that is not one of the three keeps its place
     // after them rather than being dropped.
-    return [...padded, ...groups.filter((g) => !CATEGORIES.includes(g.key as StatusCategory))]
+    return orderBoardColumns([...groups, ...missing], 'status_category')
   })
 
   /** Card rects as they were before this layout change. */

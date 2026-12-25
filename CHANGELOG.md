@@ -43,7 +43,9 @@ somebody gadak does not know is refused where it used to list every issue
 ([GDK-2173]), `currentUser()` works on Jira Server and on the built-in tracker
 ([GDK-2174]), and issues without a priority come last ([GDK-2181]).
 `gadak retro` counts the issues of a Linear workspace, and an issue created inside
-a sprint counts in that sprint ([GDK-2180], [GDK-2184]). Once this version
+a sprint counts in that sprint ([GDK-2180], [GDK-2184]). A board of 17,000 issues
+opens at once, where it used to freeze the window for two seconds ([GDK-2261]), and the keys of the list,
+`j`, `k`, `x` and Enter, work there too ([GDK-2262]). Once this version
 has opened a cache, an older gadak cannot.
 
 **A save keeps what others wrote, and what you were writing.**
@@ -2199,3 +2201,5 @@ priority sorting keyed on `priority_rank`.
 [GDK-2248]: https://gadak.dev/backlog/#/?ks=GDK-2248
 [GDK-2256]: https://gadak.dev/backlog/#/?ks=GDK-2256
 [GDK-2258]: https://gadak.dev/backlog/#/?ks=GDK-2258
+[GDK-2261]: https://gadak.dev/backlog/#/?ks=GDK-2261
+[GDK-2262]: https://gadak.dev/backlog/#/?ks=GDK-2262

@@ -18,6 +18,8 @@
   import type { TerminalSessionState } from '../../lib/terminal/strip'
   import { issues } from '../../stores/issues.svelte'
   import { selection } from '../../stores/selection.svelte'
+  import { triage } from '../../stores/triage.svelte'
+  import { bulk } from '../../stores/bulk.svelte'
   import { boardDrag } from '../../lib/board-drag.svelte'
   import { prefetchDetail } from '../../lib/detail-cache.svelte'
   import { shellForIssue } from '../../lib/issue-shells'
@@ -37,6 +39,9 @@
   } = $props()
 
   const active = $derived(selection.selectedKey === issue.issue_key)
+  // The list row's two marks: a tint for picked, a ring for the cursor.
+  const cursor = $derived(triage.cursorKey === issue.issue_key)
+  const picked = $derived(bulk.has(issue.issue_key))
 
   /* At most two actors: the point is "an agent is on this", not a roster.
    * `actor_ids` are account ids — the member catalog owns the names. The id
@@ -116,13 +121,20 @@
   type="button"
   data-testid="board-card"
   data-board-key={issue.issue_key}
+  data-cursor={cursor ? 'true' : undefined}
+  data-picked={picked ? 'true' : undefined}
   data-shell={shell ?? undefined}
   data-dragging={boardDrag.draggingKey === issue.issue_key ? '1' : undefined}
   class="board-card group relative w-full flex-none overflow-hidden rounded-md border px-2.5 py-2 text-left
     transition-colors duration-150
-    {active
-      ? 'border-accent bg-bg-active'
-      : 'border-border-subtle bg-bg-panel hover:border-border-strong hover:bg-bg-hover'}"
+    {picked
+      ? 'border-accent bg-accent-subtle/30'
+      : active
+        ? 'border-accent bg-bg-active'
+        : cursor
+          ? 'border-accent bg-bg-hover'
+          : 'border-border-subtle bg-bg-panel hover:border-border-strong hover:bg-bg-hover'}
+    {cursor ? 'shadow-[inset_0_0_0_1px_var(--color-accent)]' : ''}"
   onmouseenter={() => prefetchDetail(issue.issue_key)}
   onpointerdown={(e) => boardDrag.start(e, issue)}
   onclick={() => {

@@ -41,7 +41,6 @@ type IssueRow = Record<string, unknown> & { issue_key: string; status_category?:
 
 interface Rig {
   rowFor(key: string): IssueRow | null
-  keys(): string[]
   /** Serve `rows` on every delta from now on, and bump the mirror version. */
   echo(rows: IssueRow[]): void
 }
@@ -87,7 +86,6 @@ async function installRig(page: Page): Promise<Rig> {
 
   return {
     rowFor: (key) => state.rows.get(key) ?? null,
-    keys: () => [...state.rows.keys()],
     echo: (rows) => {
       state.inject = rows
       state.version = `v${Number(state.version.slice(1)) + 1}`
@@ -181,7 +179,12 @@ test.describe('GDK-1176 board drag', () => {
     // The race, made deterministic: the POST is still held, so the pool still
     // holds the optimistic row (old status_id) when the echo lands. A second
     // row's summary edit rides along as the sentinel that the delta applied.
-    const sentinelKey = rig.keys().find((k) => k !== key)!
+    // It has to be a card that is on screen: a column draws its first cards
+    // only (GDK-2261), and any other row could be further down.
+    const drawn = await page
+      .locator('[data-board-key]')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-board-key') ?? ''))
+    const sentinelKey = drawn.find((k) => k !== '' && k !== key)!
     const sentinel = { ...rig.rowFor(sentinelKey)!, summary: 'e2e echo sentinel' }
     rig.echo([confirmed, sentinel])
     await expect(page.locator(`[data-board-key="${sentinelKey}"]`)).toContainText(

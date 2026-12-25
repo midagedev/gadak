@@ -115,7 +115,7 @@ export function applyStartupView(
  * reset-cursor: a user (or post-boot) view change — intended reset
  *
  * Owned here so a future view source that writes the hash during boot cannot
- * invent another meaning; IssueList is the only caller.
+ * invent another meaning; ownIssueCursor is the only caller.
  */
 export type StartupViewTick = 'wait' | 'mark-ready' | 'same-view' | 'reset-cursor'
 

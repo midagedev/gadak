@@ -83,7 +83,10 @@ async function measure(page: Page, label: string): Promise<Measure> {
         const r = b.getBoundingClientRect()
         return { h: r.height, cls: String(b.className).split(' ')[0] }
       })
-      .filter((x) => x.h > 0 && x.h < 44)
+      // A 44px box under a fractional offset can read 43.99994 (CI run
+      // 51744345508, a button nobody had touched). A hundredth of a pixel is
+      // that rounding; a control that is really short is off by far more.
+      .filter((x) => x.h > 0 && x.h < 43.99)
     // Named, not just counted (GDK-902 debuggability): when this axis
     // fails, "which control is the way out" is the whole question, and a
     // boolean makes it a hunt through a screenshot.

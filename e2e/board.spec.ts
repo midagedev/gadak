@@ -122,9 +122,9 @@ async function installRig(page: Page): Promise<Rig> {
  * The toggle and the grouping menu are driven by hand in the first test;
  * this is the deterministic starting point for the move.
  */
-async function gotoBoard(page: Page): Promise<void> {
+async function gotoBoard(page: Page, extra = ''): Promise<void> {
   await forceLocale(page, 'en')
-  await page.goto('/#/?sc=new,inprogress,done&g=status_category&ly=board')
+  await page.goto('/#/?sc=new,inprogress,done&g=status_category&ly=board' + extra)
   await expect(page.getByTestId('issue-layout')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(DEMO_ISSUE_COUNT_EN_RE).first()).toBeVisible({ timeout: 30_000 })
   await expect(page.getByTestId('board')).toBeVisible({ timeout: 30_000 })
@@ -269,5 +269,94 @@ test.describe('GDK-1175 status board', () => {
       .toBeGreaterThanOrEqual(400)
 
     expect(appConsoleErrors(errors)).toEqual([])
+  })
+
+  // GDK-2261: 17,000 cards drawn at once froze the window for two seconds.
+  test('a long column draws its first cards, and the rest as it is scrolled', async ({ page }) => {
+    const errors = attachConsoleErrors(page)
+    await gotoBoard(page)
+    const done = page.locator('[data-board-column="done"]')
+    const cards = done.locator('[data-board-key]')
+    await expect(cards.first()).toBeVisible()
+    const total = await page.evaluate(async () => {
+      const res = await fetch('/api/v1/issues/bootstrap/')
+      const body = (await res.json()) as { issues: { status_category: string }[] }
+      return body.issues.filter((i) => i.status_category === 'done').length
+    })
+    const drawn = await cards.count()
+    expect(drawn, 'enough for the window').toBeGreaterThan(10)
+    expect(drawn, `the ${total} cards of the column are not all drawn`).toBeLessThan(total / 2)
+
+    const scroller = done.locator('.scroll-region')
+    await expect
+      .poll(async () => {
+        await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight))
+        return cards.count()
+      })
+      .toBe(total)
+    expect(new Set(await cards.evaluateAll((els) => els.map((e) => e.getAttribute('data-board-key')))).size).toBe(total)
+    expect(appConsoleErrors(errors)).toEqual([])
+  })
+
+  test('a card moved from outside is drawn and marked where it lands, however far down', async ({ page }) => {
+    const errors = attachConsoleErrors(page)
+    const rig = await installRig(page)
+    await gotoBoard(page, '&s=created&d=asc')
+    const done = page.locator('[data-board-column="done"]')
+    await expect(done.locator('[data-board-key]').first()).toBeVisible()
+    const before = await done.locator('[data-board-key]').count()
+    const key = (await page.locator('[data-board-column="new"] [data-board-key]').last().getAttribute('data-board-key')) ?? ''
+    rig.move(key, 'done')
+    const card = done.locator(`[data-board-key="${key}"]`)
+    await expect(card).toHaveAttribute('data-moved', '1', { timeout: 5_000 })
+    await expect(card).toBeInViewport()
+    const at = await done.locator('[data-board-key]').evaluateAll((els, k) => els.findIndex((e) => e.getAttribute('data-board-key') === k), key)
+    expect(at, 'it landed past the cards that were drawn').toBeGreaterThanOrEqual(before)
+    expect(appConsoleErrors(errors)).toEqual([])
+  })
+
+  // GDK-2262: only the list took the keys, so on a board they did nothing.
+  test('j, k, x and Enter work on the board, and the cursor stays in sight', async ({ page }) => {
+    const errors = attachConsoleErrors(page)
+    await gotoBoard(page)
+    const cursor = page.locator('[data-board-key][data-cursor="true"]')
+    const first = page.locator('[data-board-column="new"] [data-board-key]')
+    const keys = await first.evaluateAll((els) => els.map((e) => e.getAttribute('data-board-key') ?? ''))
+
+    await page.keyboard.press('j')
+    await expect(cursor, 'the first card of the first column').toHaveAttribute('data-board-key', keys[0])
+    // Past the cards that were drawn at first (GDK-2261).
+    for (let i = 0; i < keys.length + 2; i++) await page.keyboard.press('j')
+    await expect(cursor).toHaveCount(1)
+    expect(keys).not.toContain(await cursor.getAttribute('data-board-key'))
+    await expect(cursor).toBeInViewport({ ratio: 0.9 })
+    await page.keyboard.press('k')
+    await page.keyboard.press('k')
+    await page.keyboard.press('k')
+    await expect(cursor).toHaveAttribute('data-board-key', keys[keys.length - 1])
+
+    await page.keyboard.press('x')
+    await expect(page.locator('[data-board-key][data-picked="true"]')).toHaveCount(1)
+    await page.keyboard.press('x')
+    await expect(page.locator('[data-board-key][data-picked="true"]')).toHaveCount(0)
+
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(new RegExp(`issue=${keys[keys.length - 1]}`))
+    expect(appConsoleErrors(errors)).toEqual([])
+  })
+
+  test('the keys still work after going from list to board and back', async ({ page }) => {
+    await gotoBoard(page)
+    for (const [layout, mark] of [
+      ['layout-list', '[data-issue-key][data-cursor="true"]'],
+      ['layout-board', '[data-board-key][data-cursor="true"]'],
+    ] as const) {
+      await page.getByTestId('view-settings').click()
+      await page.getByTestId(layout).click()
+      await page.keyboard.press('Escape')
+      await expect(page.getByTestId('board')).toHaveCount(layout === 'layout-board' ? 1 : 0)
+      await page.keyboard.press('j')
+      await expect(page.locator(mark)).toHaveCount(1)
+    }
   })
 })

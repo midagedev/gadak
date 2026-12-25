@@ -80,6 +80,14 @@ in the active spaces alone, because older caches hold no stamp for a wiki file
 the same 521 pages and they were taken for repairs: ask why a row was read again,
 not only whether the end state agrees.
 
+`gadak serve` then ran on that copy as it will after the upgrade. Its first check
+read 1,681 pages and took 12 min 28 s; the two after it took about 2 min and read
+one page each. v0.25.1 took 7 to 8 min every hour. The web app was walked on the
+same copy, 17 screens, with nothing in the console but one attached page asking
+for a script it may not load. The board drew all 17,000 cards and
+froze the window for 1.9 s (GDK-2261, fixed; 21 ms now); the demo has 534. Reading
+that code showed that no key of the list worked on the board (GDK-2262, fixed).
+
 **`audit-rejected` ledger**: no additions; GDK-2021, GDK-2022 and GDK-2023 stand.
 
 ### Measures

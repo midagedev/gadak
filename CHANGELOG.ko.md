@@ -36,7 +36,9 @@
 거절합니다([GDK-2173]). `currentUser()`는 Jira Server와 내장 트래커에서도 동작하고
 ([GDK-2174]), 우선순위가 없는 이슈는 맨 뒤에 옵니다([GDK-2181]). `gadak retro`는 Linear
 워크스페이스의 이슈도 세고, 스프린트 안에서 만든 이슈를 그 스프린트에 넣습니다([GDK-2180],
-[GDK-2184]). 이 버전으로 한 번 연 캐시는 이전 버전으로 열 수 없습니다.
+[GDK-2184]). 이슈가 1만 7천 건인 보드도 바로 열립니다. 전에는 창이 2초 가까이 멈췄습니다([GDK-2261]).
+`j`, `k`, `x`, Enter처럼 목록에서 쓰는 키도 보드에서 동작합니다([GDK-2262]).
+이 버전으로 한 번 연 캐시는 이전 버전으로 열 수 없습니다.
 
 **저장해도 다른 사람이 쓴 것과 내가 쓰던 것이 남습니다.**
 라벨, 컴포넌트, 수정 버전을 더하거나 뺄 때 그사이 다른 사람이 붙인 것이 지워지지
@@ -2070,3 +2072,5 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-2248]: https://gadak.dev/backlog/#/?ks=GDK-2248
 [GDK-2256]: https://gadak.dev/backlog/#/?ks=GDK-2256
 [GDK-2258]: https://gadak.dev/backlog/#/?ks=GDK-2258
+[GDK-2261]: https://gadak.dev/backlog/#/?ks=GDK-2261
+[GDK-2262]: https://gadak.dev/backlog/#/?ks=GDK-2262
