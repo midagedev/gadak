@@ -208,10 +208,10 @@ test.describe('edit-fields', () => {
     await expect(row).toHaveAttribute('data-kind', 'component_array')
     await expect(row).toHaveAttribute('data-editable', 'true')
 
-    let patch: { field?: string; value?: string[] } | null = null
+    let patch: { field?: string; value?: string[]; add?: string[]; remove?: string[] } | null = null
     await page.route(`**/api/v1/issues/${KEY}/fields/`, async (route) => {
       if (route.request().method() !== 'PATCH') return route.continue()
-      patch = route.request().postDataJSON() as { field?: string; value?: string[] }
+      patch = route.request().postDataJSON() as typeof patch
       await fulfillJSON(route, {
         issue: { ...issue, components: ['Dashboard', 'API'] },
       })
@@ -229,6 +229,8 @@ test.describe('edit-fields', () => {
     await expect.poll(() => patch).not.toBeNull()
     expect(patch!.field).toBe('components')
     expect(patch!.value).toEqual(['10000', '10001'])
+    // What changed goes along: a component added elsewhere survives (GDK-2158).
+    expect(patch).toMatchObject({ add: ['10001'], remove: [] })
     await expect(row).toContainText('API')
     await expect(page.getByTestId('toast').and(page.getByRole('status'))).toHaveCount(0)
 

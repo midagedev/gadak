@@ -454,7 +454,7 @@ test.describe('write-through', () => {
     await input.fill(`${marker}\n\nedited note\n\n<!-- /adf:1 -->`)
     await editor.getByTestId('description-save').click()
     await expect.poll(() => puts.length).toBe(1)
-    expect(puts[0]).toEqual({ description: `${marker}\n\nedited note\n\n<!-- /adf:1 -->` })
+    expect(puts[0]).toEqual({ description: `${marker}\n\nedited note\n\n<!-- /adf:1 -->`, base: source, force: false })
     await expect(editor).toHaveAttribute('data-description-editing', 'false')
 
     // 2. Every marker gone: the server refuses once, the banner asks, the
@@ -470,7 +470,7 @@ test.describe('write-through', () => {
     await expect(editor.getByTestId('description-save')).toHaveText('Save and drop them')
     await editor.getByTestId('description-save').click()
     await expect.poll(() => puts.length).toBe(3)
-    expect(puts[2]).toEqual({ description: 'plain rewrite', force: true })
+    expect(puts[2]).toEqual({ description: 'plain rewrite', base: source, force: true })
     await expect(editor).toHaveAttribute('data-description-editing', 'false')
 
     // 3. A stale marker: the refusal is shown in the server's words; the

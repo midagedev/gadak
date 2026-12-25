@@ -116,7 +116,16 @@ type fakeJira struct {
 	// intercept answers a request itself when it returns true; the call and
 	// its body are recorded either way.
 	intercept func(w http.ResponseWriter, tag string) bool
+
+	// description is NMB-1's body, on search and on GET
+	// /issue/NMB-1?fields=description; a PUT replaces it. descriptionStatus,
+	// when non-zero, fails that GET.
+	description       string
+	descriptionStatus int
 }
+
+// nmb1DescriptionADF is the body mirror() caches and the fake starts with.
+const nmb1DescriptionADF = `{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"retry drops the key"}]}]}`
 
 // recordEdit keeps the scalar fields of a PUT /issue/NMB-1 so the re-read
 // shows them: the fake honours writes the way Jira does, because the CLI
@@ -132,6 +141,9 @@ func (f *fakeJira) recordEdit(body []byte) {
 	}
 	if f.edits == nil {
 		f.edits = map[string]json.RawMessage{}
+	}
+	if d, ok := put.Fields["description"]; ok {
+		f.description = string(d)
 	}
 	for _, k := range []string{"summary", "priority", "parent", "duedate"} {
 		if v, ok := put.Fields[k]; ok {
@@ -188,7 +200,7 @@ type recordedUpload struct {
 
 func newFakeJira(t *testing.T) *fakeJira {
 	f := &fakeJira{t: t, bodies: map[string]string{}, created: map[string]createdIssue{},
-		attachmentBytes: map[string]string{}, nextCreateN: 42}
+		attachmentBytes: map[string]string{}, nextCreateN: 42, description: nmb1DescriptionADF}
 	f.Server = httptest.NewServer(cloudtest.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -244,7 +256,7 @@ func (f *fakeJira) route(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		_, _ = w.Write([]byte(`{"issues":[{"id":"1001","key":"NMB-1","fields":{` + f.nmb1Edits() + `
-			"summary":` + f.nmb1Summary() + `,
+			"summary":` + f.nmb1Summary() + `,"description":` + f.description + `,
 			"status":{"id":"10001","name":"완료","statusCategory":{"key":"done"}},
 			"project":{"key":"NMB"},"issuetype":{"id":"10004","name":"Bug"},
 			"assignee":{"accountId":"acc-hc","displayName":"Dana Whitfield"},
@@ -356,6 +368,13 @@ func (f *fakeJira) route(w http.ResponseWriter, r *http.Request) {
 	// editmeta or any other /issue/…/… subroute above.
 	case strings.HasPrefix(path, "/issue/") && r.Method == http.MethodGet && !strings.Contains(strings.TrimPrefix(path, "/issue/"), "/"):
 		raw := f.issueStatusJSON
+		if r.URL.Query().Get("fields") == "description" {
+			if f.descriptionStatus != 0 {
+				w.WriteHeader(f.descriptionStatus)
+				return
+			}
+			raw = `{"id":"1001","key":"NMB-1","fields":{"description":` + f.description + `}}`
+		}
 		if raw == "" {
 			raw = `{"fields":{"status":{"id":"3","name":"진행 중","statusCategory":{"key":"indeterminate"}},
 				"assignee":{"accountId":"acc-hc","displayName":"Dana Whitfield"}}}`
@@ -558,7 +577,7 @@ func mirror(t *testing.T, site string) *config.Config {
 				Status: "진행 중", StatusID: "3", StatusCategory: "inprogress",
 				Priority: "High", Assignee: "Dana Whitfield", AssigneeID: "acc-hc",
 				Labels:         []string{"batch"},
-				DescriptionADF: json.RawMessage(`{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"retry drops the key"}]}]}`),
+				DescriptionADF: json.RawMessage(nmb1DescriptionADF),
 			},
 			Comments: []store.Comment{{
 				ID: "jira:c-1", ExternalID: "c-1", Author: "Marco Reyes",

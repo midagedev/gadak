@@ -2,8 +2,8 @@
   /*
    * Detail-header label row: chips you can filter on or remove, plus an add
    * field. Suggestions are the same ranking as the new-issue dialog — recent
-   * first, then this project's frequency. Writes go through write.setLabels
-   * (full-array replace, optimistic).
+   * first, then this project's frequency. Writes go through
+   * write.changeLabels, which sends only the change (optimistic).
    */
   import { t } from '../../lib/i18n'
   import { INLINE_ACTION } from '../../lib/chrome'
@@ -77,7 +77,7 @@
       return
     }
     busy = true
-    const ok = await write.setLabels(issue.issue_key, [...issue.labels, v])
+    const ok = await write.changeLabels(issue.issue_key, { add: [v] })
     busy = false
     if (ok) labelInput = ''
   }
@@ -85,10 +85,7 @@
   async function remove(label: string) {
     if (busy) return
     busy = true
-    await write.setLabels(
-      issue.issue_key,
-      issue.labels.filter((x) => x !== label),
-    )
+    await write.changeLabels(issue.issue_key, { remove: [label] })
     busy = false
   }
 

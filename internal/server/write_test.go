@@ -67,8 +67,8 @@ type fakeJira struct {
 	// linkTypesJSON overrides GET /issueLinkType. Empty keeps the Blocks
 	// catalog the CLI link tests use (GDK-19 / GDK-85).
 	linkTypesJSON string
-	// description, when set, is the ADF the search answers with for NMB-1 —
-	// what origin.CurrentDescription reads before a description write.
+	// description is NMB-1's body as the search and GET /issue answer it; a
+	// PUT that carries one replaces it, the way Jira does.
 	description string
 }
 
@@ -256,6 +256,13 @@ func (f *fakeJira) route(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`{"errorMessages":["Issue does not exist or you do not have permission to see it."]}`))
 			return
 		}
+		if strings.HasSuffix(path, "/NMB-1") && r.URL.Query().Get("fields") == "description" {
+			desc := f.description
+			if desc == "" {
+				desc = "null"
+			}
+			raw = `{"id":"1001","key":"NMB-1","fields":{"description":` + desc + `}}`
+		}
 		if raw == "" {
 			raw = `{"fields":{"status":{"id":"3","name":"진행 중","statusCategory":{"key":"indeterminate"}},
 				"assignee":{"accountId":"acc-hc","displayName":"김현철"}}}`
@@ -263,6 +270,14 @@ func (f *fakeJira) route(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(raw))
 	default:
 		// transitions POST, assignee PUT, issue PUT: 204, like Jira.
+		var edit struct {
+			Fields map[string]json.RawMessage `json:"fields"`
+		}
+		if tag == "PUT /issue/NMB-1" && json.Unmarshal(f.bodies[tag], &edit) == nil {
+			if d, ok := edit.Fields["description"]; ok {
+				f.description = strings.TrimPrefix(string(d), "null")
+			}
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -866,6 +881,9 @@ func TestDescriptionSetAndClear(t *testing.T) {
 	if got := string(f.bodies["PUT /issue/NMB-1"]); !strings.Contains(got, `"description":null`) {
 		t.Fatalf("null body %s", got)
 	}
+	if rec := send(t, h, http.MethodPut, apiBase+"NMB-1/description/", `{"description":"again"}`); rec.Code != http.StatusOK {
+		t.Fatalf("set again → %d: %s", rec.Code, rec.Body.String())
+	}
 	if rec := send(t, h, http.MethodPut, apiBase+"NMB-1/description/", `{"description":""}`); rec.Code != http.StatusOK {
 		t.Fatalf("empty clear → %d: %s", rec.Code, rec.Body.String())
 	}
@@ -882,13 +900,13 @@ func TestLabelsSetAndClear(t *testing.T) {
 	if rec := send(t, h, http.MethodPut, apiBase+"NMB-1/labels/", `{"labels":[" batch ","tech-debt","batch"]}`); rec.Code != http.StatusOK {
 		t.Fatalf("set → %d: %s", rec.Code, rec.Body.String())
 	}
-	if got := string(f.bodies["PUT /issue/NMB-1"]); !strings.Contains(got, `"labels":["batch","tech-debt"]`) {
+	if got := string(f.bodies["PUT /issue/NMB-1"]); got != `{"update":{"labels":[{"add":"tech-debt"}]}}` {
 		t.Fatalf("set body %s", got)
 	}
 	if rec := send(t, h, http.MethodPut, apiBase+"NMB-1/labels/", `{"labels":[]}`); rec.Code != http.StatusOK {
 		t.Fatalf("clear → %d: %s", rec.Code, rec.Body.String())
 	}
-	if got := string(f.bodies["PUT /issue/NMB-1"]); !strings.Contains(got, `"labels":[]`) {
+	if got := string(f.bodies["PUT /issue/NMB-1"]); got != `{"update":{"labels":[{"remove":"batch"}]}}` {
 		t.Fatalf("clear body %s", got)
 	}
 	if rec := send(t, h, http.MethodPut, apiBase+"NMB-1/labels/", `{}`); rec.Code != http.StatusBadRequest {

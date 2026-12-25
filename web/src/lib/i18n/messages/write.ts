@@ -226,6 +226,42 @@ export const write = {
     ko: '설명 변경에 실패했습니다. 다시 시도하세요.',
     ja: '説明を更新できませんでした。再試行してください。',
   },
+  // GDK-2159: the origin's text is not the one the editor was opened with.
+  'write.descriptionChanged': {
+    en: 'Somebody changed this description in the meantime. Nothing was saved; your text is still here.',
+    ko: '그사이 다른 사람이 이 설명을 바꿨습니다. 저장하지 않았고, 쓰던 글은 그대로 있습니다.',
+    ja: 'その間に、ほかの人がこの説明を変更しました。まだ保存していません。入力した文章はそのまま残っています。',
+  },
+  'write.descriptionShowCurrent': {
+    en: 'Show the current text',
+    ko: '현재 글 보기',
+    ja: '現在の文章を見る',
+  },
+  'write.descriptionHideCurrent': {
+    en: 'Hide the current text',
+    ko: '현재 글 접기',
+    ja: '現在の文章を閉じる',
+  },
+  'write.descriptionTakeCurrent': {
+    en: 'Use the current text',
+    ko: '현재 글 가져오기',
+    ja: '現在の文章を使う',
+  },
+  'write.descriptionSaveMine': {
+    en: 'Save mine anyway',
+    ko: '내 글로 저장',
+    ja: '自分の文章で保存',
+  },
+  'write.descriptionTaken': {
+    en: 'The editor has the current text now. Yours is kept until you save or cancel.',
+    ko: '현재 글로 바꿨습니다. 쓰던 글은 저장하거나 취소할 때까지 남아 있습니다.',
+    ja: '現在の文章に置き換えました。入力していた文章は、保存するかキャンセルするまで残っています。',
+  },
+  'write.descriptionRestoreMine': {
+    en: 'Put my text back',
+    ko: '내 글 되돌리기',
+    ja: '自分の文章に戻す',
+  },
   'write.descriptionFormatWarn': {
     en: 'Placeholders stand for what markdown cannot carry ({loss}). Keep a marker to keep its part; delete it to remove that part. Text between read-only markers cannot be changed here.',
     ko: '마크다운이 담지 못하는 것({loss})은 자리표시자로 서 있습니다. 마커를 두면 그 부분이 남고, 지우면 그 부분이 사라집니다. read-only 마커 사이의 글은 여기서 고칠 수 없습니다.',

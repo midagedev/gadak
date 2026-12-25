@@ -57,6 +57,7 @@ describe('writeErrorMessage', () => {
       issue_type_required: en['write.issueTypeRequired'],
       priority_required: en['write.priorityRequired'],
       project_not_mirrored: en['write.projectNotMirrored'],
+      description_changed: en['write.descriptionChanged'],
       field_not_editable: en['write.fieldNotEditable'],
       site_required: en['write.siteRequired'],
       file_too_large: en['write.fileTooLarge'],

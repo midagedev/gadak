@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1873,42 +1872,21 @@ const plainDescADF = `{"type":"doc","version":1,"content":[` +
 	`{"type":"paragraph","content":[{"type":"text","text":"line one"}]},` +
 	`{"type":"paragraph","content":[{"type":"text","text":"line two"}]}]}`
 
-// seedDescriptionADF answers POST /search/jql with the single issue whose
-// description is the given ADF, so the guard's pre-PUT read (and the
-// write-through re-read) both see it. Same wrapping shape as
-// overrideCreateMeta; the call/body recording matches f.route so f.called
-// keeps working.
-func seedDescriptionADF(t *testing.T, f *fakeJira, key, desc string) {
+// seedDescriptionADF gives NMB-1 this body at the origin and in the cache:
+// a copy read just now. Set f.description alone for one that moved since.
+func seedDescriptionADF(t *testing.T, f *fakeJira, desc string) {
 	t.Helper()
-	inner := f.Config.Handler
-	f.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path := strings.TrimPrefix(r.URL.Path, "/rest/api/3")
-		if r.Method == http.MethodPost && path == "/search/jql" {
-			tag := r.Method + " " + path
-			f.calls = append(f.calls, tag)
-			body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-			if len(body) > 0 {
-				f.bodies[tag] = string(body)
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"issues":[{"id":"1001","key":"` + key + `","fields":{
-				"summary":"batch worker drops the last page",
-				"description":` + desc + `,
-				"status":{"id":"10001","name":"완료","statusCategory":{"key":"done"}},
-				"project":{"key":"NMB"},"issuetype":{"id":"10004","name":"Bug"},
-				"assignee":{"accountId":"acc-hc","displayName":"Dana Whitfield"},
-				"created":"2026-07-01T00:00:00.000+0900","updated":"2026-08-04T12:00:00.000+0900"
-			}}],"isLast":true}`))
-			return
-		}
-		inner.ServeHTTP(w, r)
-	})
+	f.description = desc
+	if _, err := capture(t, func() error { return cmdSync([]string{"--issue", "NMB-1"}) }); err != nil {
+		t.Fatalf("seed the cache: %v", err)
+	}
+	f.calls = nil
 }
 
 func TestEditMRefusesFormattedDescription(t *testing.T) {
 	f := newFakeJira(t)
 	mirror(t, f.URL)
-	seedDescriptionADF(t, f, "NMB-1", formattedDescADF)
+	seedDescriptionADF(t, f, formattedDescADF)
 
 	_, err := capture(t, func() error {
 		return cmdEdit([]string{"NMB-1", "-m", "rewritten"})
@@ -1925,7 +1903,7 @@ func TestEditMRefusesFormattedDescription(t *testing.T) {
 	if f.called("PUT /issue/NMB-1") {
 		t.Fatalf("refused edit still reached Jira: %v", f.calls)
 	}
-	if !f.called("POST /search/jql") {
+	if !f.called("GET /issue/NMB-1") {
 		t.Fatalf("guard must read the current description from the origin: %v", f.calls)
 	}
 }
@@ -1933,7 +1911,7 @@ func TestEditMRefusesFormattedDescription(t *testing.T) {
 func TestEditMForcePlainReplacesFormattedDescription(t *testing.T) {
 	f := newFakeJira(t)
 	mirror(t, f.URL)
-	seedDescriptionADF(t, f, "NMB-1", formattedDescADF)
+	seedDescriptionADF(t, f, formattedDescADF)
 
 	_, err := capture(t, func() error {
 		return cmdEdit([]string{"NMB-1", "-m", "rewritten", "--force-plain"})
@@ -1950,7 +1928,7 @@ func TestEditMForcePlainReplacesFormattedDescription(t *testing.T) {
 func TestEditMPassesPlainDescriptionWithoutFlag(t *testing.T) {
 	f := newFakeJira(t)
 	mirror(t, f.URL)
-	seedDescriptionADF(t, f, "NMB-1", plainDescADF)
+	seedDescriptionADF(t, f, plainDescADF)
 
 	_, err := capture(t, func() error {
 		return cmdEdit([]string{"NMB-1", "-m", "rewritten"})
@@ -1966,7 +1944,7 @@ func TestEditMPassesPlainDescriptionWithoutFlag(t *testing.T) {
 func TestEditMClearRefusesFormattedDescription(t *testing.T) {
 	f := newFakeJira(t)
 	mirror(t, f.URL)
-	seedDescriptionADF(t, f, "NMB-1", formattedDescADF)
+	seedDescriptionADF(t, f, formattedDescADF)
 
 	_, err := capture(t, func() error {
 		return cmdEdit([]string{"NMB-1", "-m", ""})
@@ -1985,7 +1963,7 @@ func TestEditMClearRefusesFormattedDescription(t *testing.T) {
 func TestEditMClearForcePlainClears(t *testing.T) {
 	f := newFakeJira(t)
 	mirror(t, f.URL)
-	seedDescriptionADF(t, f, "NMB-1", formattedDescADF)
+	seedDescriptionADF(t, f, formattedDescADF)
 
 	_, err := capture(t, func() error {
 		return cmdEdit([]string{"NMB-1", "-m", "", "--force-plain"})
@@ -2002,10 +1980,9 @@ func TestEditMClearForcePlainClears(t *testing.T) {
 func TestEditMGuardGETFailureAborts(t *testing.T) {
 	f := newFakeJira(t)
 	mirror(t, f.URL)
-	// 404, not 500: reads retry 429/500/502/503/504 (httppolicy.IsRetryable),
-	// so a 5xx burns the retry budget for nothing — 404 fails the same GET
-	// without the wait. Either way the guard must not wave it through.
-	f.rereadStatus = 404
+	// 403, not 500: reads retry 429/500/502/503/504 (httppolicy.IsRetryable),
+	// so a 5xx burns the retry budget for nothing.
+	f.descriptionStatus = 403
 
 	_, err := capture(t, func() error {
 		return cmdEdit([]string{"NMB-1", "-m", "rewritten"})
@@ -2021,7 +1998,7 @@ func TestEditMGuardGETFailureAborts(t *testing.T) {
 func TestEditBatchDescriptionGuard(t *testing.T) {
 	f := newFakeJira(t)
 	mirror(t, f.URL)
-	seedDescriptionADF(t, f, "NMB-1", formattedDescADF)
+	seedDescriptionADF(t, f, formattedDescADF)
 
 	withStdin(t, `{"key":"NMB-1","description":"batch body"}`+"\n")
 	out, err := capture(t, func() error {
@@ -2055,10 +2032,7 @@ func TestEditMGuardSkipsLinear(t *testing.T) {
 	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
-	// A Jira description GET needs an Atlassian credential this workspace does
-	// not have — the guard must skip Linear (descriptions are plain text end
-	// to end), not fail the edit.
-	if err := guardDescriptionReplace(context.Background(), cfg, "linear", "FIX-1", false); err != nil {
+	if err := guardDescriptionReplace(cfg, "linear", "FIX-1", json.RawMessage(formattedDescADF), false); err != nil {
 		t.Fatalf("linear descriptions are plain end to end; guard must skip: %v", err)
 	}
 }
@@ -2088,7 +2062,7 @@ func TestEditHelpListsForcePlainFlag(t *testing.T) {
 func TestEditADFFileSendsTheDocumentAsItIs(t *testing.T) {
 	f := newFakeJira(t)
 	mirror(t, f.URL)
-	seedDescriptionADF(t, f, "NMB-1", formattedDescADF)
+	seedDescriptionADF(t, f, formattedDescADF)
 	path := filepath.Join(t.TempDir(), "body.json")
 	doc := `{"type":"doc","version":1,"content":[{"type":"panel","attrs":{"panelType":"note"},"content":[{"type":"paragraph","content":[{"type":"text","text":"kept"}]}]}]}`
 	if err := os.WriteFile(path, []byte(doc+"\n"), 0o644); err != nil {
@@ -2156,7 +2130,7 @@ func TestCommentADFFilePostsTheDocumentAsItIs(t *testing.T) {
 func TestEditMWithPlaceholdersKeepsThePreservedNodes(t *testing.T) {
 	f := newFakeJira(t)
 	mirror(t, f.URL)
-	seedDescriptionADF(t, f, "NMB-1", formattedDescADF)
+	seedDescriptionADF(t, f, formattedDescADF)
 	src := adf.Source(json.RawMessage(formattedDescADF))
 	kept := adf.Preserved(json.RawMessage(formattedDescADF))
 	if len(kept) != 3 || kept[0].Type != "textColor" || kept[1].Type != "panel" || kept[2].Type != "mention" {
@@ -2182,7 +2156,7 @@ func TestEditMWithPlaceholdersKeepsThePreservedNodes(t *testing.T) {
 	}
 
 	// A stale marker is refused, not written over.
-	seedDescriptionADF(t, f, "NMB-1", strings.Replace(formattedDescADF, `"panelType":"info"`, `"panelType":"note"`, 1))
+	seedDescriptionADF(t, f, strings.Replace(formattedDescADF, `"panelType":"info"`, `"panelType":"note"`, 1))
 	_, err = capture(t, func() error { return cmdEdit([]string{"NMB-1", "-m", src}) })
 	if err == nil || !strings.Contains(err.Error(), "changed since the body was read") {
 		t.Fatalf("stale placeholder must be refused, got %v", err)
@@ -2414,7 +2388,7 @@ func TestEditRepeatedUserFieldRefuses(t *testing.T) {
 // GDK-2157: `edit -m` on a Linear issue sends the typed markdown.
 func TestLinearDescriptionIsTheTypedMarkdown(t *testing.T) {
 	const typed = "- [ ] open\n- [x] done\n\nuse \\*args"
-	got, err := descriptionFromMarkdown(t.Context(), &config.Config{}, "linear", "MID-1", typed, false)
+	got, err := descriptionFromMarkdown(&config.Config{}, "linear", "MID-1", typed, nil, false)
 	want, _ := json.Marshal(typed)
 	if err != nil || string(got) != string(want) {
 		t.Fatalf("got %s (err %v), want %s", got, err, want)

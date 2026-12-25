@@ -335,7 +335,7 @@ No local queue, ever.
 | `<key>/comment/` | POST | `POST /issue/{key}/comment` (ADF) | R |
 | `<key>/attachments/` | POST | `POST /issue/{key}/attachments` | R |
 | `<key>/assignee/` | PUT | `PUT /issue/{key}/assignee` | R |
-| `<key>/labels/` | PUT | `PUT /issue/{key}` (`fields.labels`) | R |
+| `<key>/labels/` | PUT | `PUT /issue/{key}` (`update.labels`, add/remove) | R |
 | `<key>/priority/` | PUT | `PUT /issue/{key}` (`fields.priority`) | R |
 | `<key>/summary/` | PUT | `PUT /issue/{key}` (`fields.summary`) | R |
 | `<key>/description/` | PUT | `PUT /issue/{key}` (`fields.description`, ADF-wrapped) | R |
@@ -376,18 +376,32 @@ Implementation notes that are part of the contract:
 - `<key>/comment/` accepts `attachment_ids` and ignores them. The files are
   already attached by the upload endpoint; embedding them in the body needs the
   ADF media id, which Jira only exposes through the attachment redirect.
-- `<key>/labels/` is a full replace. Send `{"labels":[]}` to clear. The server
-  trims and de-duplicates. This is not the custom-field allowlist
-  (`PATCH <key>/fields/`).
+- `<key>/labels/` takes `{"add":["ui"],"remove":["old"]}` and sends Jira those
+  operations, so a label only the origin has survives. The server trims and
+  de-duplicates; both empty, or one label in both lists, is `400 invalid_body`.
+  The older `{"labels":[…]}` (the whole wished set, `[]` clears) is still
+  accepted and turned into the same operations against the mirror row. This is
+  not the custom-field allowlist (`PATCH <key>/fields/`).
+- `<key>/fields/` takes `{"field","value"}`. For a field with several values it
+  also takes `add` and `remove` (ids): when the issue's editmeta lists both
+  operations those are sent instead of `value`, the whole set. The built-in
+  tracker does that for components and fix versions only.
 - `<key>/priority/` takes `{"priority_id":"<id>"}` from `GET priorities/`
   (site order, most urgent first). `null` or `""` clears. Names are not
   accepted: Jira localizes them per account.
 - `<key>/summary/` takes `{"summary":"…"}`. Trim; empty is `400 summary_required`.
   Longer than 255 runes is `400 summary_too_long`.
-- `<key>/description/` takes `{"description": "plain text" | null}`. The server
-  wraps plain text into a one-paragraph ADF doc (the same shape `create/` sends);
-  `null` or an empty/whitespace string clears the field. Rich ADF is not accepted
-  here — this endpoint is the plain-text slice.
+- `<key>/description/` takes `{"description": "markdown" | null, "base": "…",
+  "force": false}`. The server turns the markdown into ADF; `null` or an
+  empty/whitespace string clears the field. The origin's body is read first and
+  compared with `base`, the `description_md` the editor was opened with (without
+  `base`, with the mirror's copy). Another text there is `409
+  description_changed`: nothing is written, the row is refreshed, and `current`
+  holds the text now at the origin. The same text there is `200` with
+  `"noop": true` and no write. `409 format_loss` and `409 placeholder` are about
+  what markdown cannot carry (decision 0012). `force` saves past
+  `description_changed` and `format_loss`. A save answers with `description_md`,
+  the `base` of the next one.
 - `<key>/duedate/` takes `{"duedate":"YYYY-MM-DD" | null}`. Anything that is not
   a bare date literal is `400`; `null` or `""` clears. Timestamps are rejected on
   purpose: due date is a calendar day, not an instant.

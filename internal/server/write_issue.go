@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -404,44 +405,72 @@ func (s *server) handleSummary(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// PUT <key>/description/ — {"description": markdown | null, "force": bool}.
+// PUT <key>/description/ — {"description": markdown | null, "base": string,
+// "force": bool}. The body on the origin is read first and compared with
+// `base`, the description_md the editor was opened with; without it, with the
+// cache's copy (origin.CheckDescription, GDK-2159). Another text there is 409
+// description_changed with it in `current`, the row refreshed and nothing
+// written; the text being saved is already there → 200 with "noop": true.
+//
 // The markdown becomes ADF; the placeholders the detail's description_md
-// carried put the body's preserved nodes back (adf, GDK-1396), read from the
-// origin now. A text with no placeholder over a body that has preserved
-// nodes is a plain replace: 409 format_loss unless force. A placeholder the
-// current body cannot honour (changed since read, unknown, misplaced) is
-// 409 placeholder with the reason in `message`. Deleted placeholders delete
-// their nodes and the response names them in `dropped`.
+// carried put the body's preserved nodes back (adf, GDK-1396), taken from
+// the same read. A text with no placeholder over a body that has preserved
+// nodes is a plain replace: 409 format_loss. A placeholder the current body
+// cannot honour (unknown, misplaced) is 409 placeholder with the reason in
+// `message`. Deleted placeholders delete their nodes and the response names
+// them in `dropped`. `force` is "save anyway": it answers both
+// description_changed and format_loss. A save's response carries
+// description_md, the base of the next one.
 func (s *server) handleDescription(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Description json.RawMessage `json:"description"`
+		Base        *string         `json:"base"`
 		Force       bool            `json:"force"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Description) == 0 {
 		fail(w, http.StatusBadRequest, "invalid_body")
 		return
 	}
-	var text string
-	clear := string(body.Description) == "null"
-	if !clear {
-		if err := json.Unmarshal(body.Description, &text); err != nil {
-			fail(w, http.StatusBadRequest, "invalid_body")
-			return
-		}
-		// Only the end: spaces before the first line are an indent.
-		text = strings.TrimRight(text, " \t\r\n")
-		clear = text == ""
+	var text string // null clears, and so does blank text
+	if err := json.Unmarshal(body.Description, &text); err != nil {
+		fail(w, http.StatusBadRequest, "invalid_body")
+		return
 	}
+	// Only the end: spaces before the first line are an indent.
+	text = strings.TrimRight(text, " \t\r\n")
 	key := r.PathValue("key")
-	var doc json.RawMessage
+	_, cfg, src, ok := s.keyWriter(w, r, key)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	check, err := origin.CheckDescription(ctx, cfg, s.db, src, key, body.Base, text, body.Force)
+	if err != nil {
+		failJira(w, r, cfg, err)
+		return
+	}
+	switch check.Verdict {
+	case origin.DescriptionSame:
+		s.refreshUnwritten(ctx, cfg, key, src)
+		s.respondIssue(w, r, key, map[string]any{
+			"noop": true, "origin": writeOriginLabel(src), "description_md": check.Source,
+		})
+		return
+	case origin.DescriptionChanged:
+		s.refreshUnwritten(ctx, cfg, key, src)
+		log.Printf("server: write failed %s %s key=%s status=%d: description_changed",
+			r.Method, r.URL.Path, key, http.StatusConflict)
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error":   "description_changed",
+			"message": "Somebody changed this description in the meantime. Nothing was saved.",
+			"current": check.Source,
+		})
+		return
+	}
+	var doc json.RawMessage // nil clears
 	var dropped []string
-	if !clear {
-		_, cfg, src, ok := s.keyWriter(w, r, key)
-		if !ok {
-			return
-		}
-		var err error
-		doc, dropped, err = descriptionFromMarkdown(r.Context(), cfg, src, key, text, body.Force)
+	if text != "" {
+		doc, dropped, err = descriptionFromMarkdown(cfg, src, check.Raw, text, body.Force)
 		if err != nil {
 			var pe *adf.PlaceholderError
 			switch {
@@ -456,10 +485,10 @@ func (s *server) handleDescription(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.mutate(w, r, key, func(ctx context.Context, c origin.Writer) (map[string]any, error) {
-		if clear {
-			return nil, c.UpdateFields(ctx, key, map[string]any{"description": nil})
+		if doc == nil {
+			return map[string]any{"description_md": ""}, c.UpdateFields(ctx, key, map[string]any{"description": nil})
 		}
-		extra := map[string]any{}
+		extra := map[string]any{"description_md": origin.SentDescriptionSource(cfg, src, doc)}
 		if len(dropped) > 0 {
 			extra["dropped"] = dropped
 		}
@@ -467,19 +496,28 @@ func (s *server) handleDescription(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// refreshUnwritten re-reads a row a preflight found the cache wrong about,
+// so the answer and the next read show the origin. Best-effort: nothing was
+// written, and the answer stands without it.
+func (s *server) refreshUnwritten(ctx context.Context, cfg *config.Config, key, src string) {
+	if err := sync.RefreshIssue(ctx, cfg, s.db, key, src); err != nil {
+		log.Printf("server: preflight refresh %s: %v", key, err)
+	}
+}
+
 // errFormatLoss: the text has no placeholders and the body has preserved
 // nodes — the plain replace GDK-1001 refuses without force.
 var errFormatLoss = errors.New("format_loss")
 
 // descriptionFromMarkdown is the server's half of the CLI's function of the
-// same name (cmd/gadak/edit.go): the ADF for a markdown description, with the
-// current body's preserved nodes back in place. dropped names the ones the
-// text no longer references ("panel #1").
-func descriptionFromMarkdown(ctx context.Context, cfg *config.Config, src, key, text string, force bool) (json.RawMessage, []string, error) {
+// same name (cmd/gadak/edit.go): the ADF for a markdown description, with
+// the preserved nodes of cur, the origin's body now, back in place. dropped
+// names the ones the text no longer references ("panel #1").
+func descriptionFromMarkdown(cfg *config.Config, src string, cur json.RawMessage, text string, force bool) (json.RawMessage, []string, error) {
 	// A Jira Server body is wiki markup carried verbatim (GDK-1637): the
 	// save sends the typed characters as a string, and the placeholder
-	// machinery below — markers, preserved nodes, the origin read they
-	// need — has nothing to do on an origin whose bodies lose nothing.
+	// machinery below — markers, preserved nodes — has nothing to do on an
+	// origin whose bodies lose nothing.
 	if origin.BodyDialect(cfg) == adf.DialectWiki {
 		return origin.BodyValue(cfg, text, nil), nil, nil
 	}
@@ -489,11 +527,7 @@ func descriptionFromMarkdown(ctx context.Context, cfg *config.Config, src, key, 
 		}
 		return origin.TypedBody(text), nil, nil // markdown there too (GDK-2157)
 	}
-	cur, found, err := origin.CurrentDescription(ctx, cfg, key)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !found || len(adf.Preserved(cur)) == 0 {
+	if len(adf.Preserved(cur)) == 0 {
 		if adf.HasPlaceholders(text) {
 			return nil, nil, &adf.PlaceholderError{Msg: "the current description has no preserved nodes — drop the markers"}
 		}
@@ -516,19 +550,68 @@ func descriptionFromMarkdown(ctx context.Context, cfg *config.Config, src, key, 
 	return doc, dropped, nil
 }
 
+// PUT <key>/labels/ — {"add": [...], "remove": [...]}, what the person did
+// (GDK-2158). {"labels": [...]}, the whole wished set older phones send, is
+// turned into the same two lists against the cache row it was built from, so
+// neither form deletes a label only the origin has.
 func (s *server) handleLabels(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Labels *[]string `json:"labels"`
+		Add    []string  `json:"add"`
+		Remove []string  `json:"remove"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Labels == nil {
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		fail(w, http.StatusBadRequest, "invalid_body")
 		return
 	}
-	labels := normalizeLabels(*body.Labels)
 	key := r.PathValue("key")
+	add, remove := normalizeLabels(body.Add), normalizeLabels(body.Remove)
+	delta := len(add)+len(remove) > 0
+	if delta == (body.Labels != nil) || slices.ContainsFunc(add, func(l string) bool { return slices.Contains(remove, l) }) {
+		fail(w, http.StatusBadRequest, "invalid_body")
+		return
+	}
+	if body.Labels != nil {
+		cached, err := s.cachedLabels(r.Context(), key)
+		if err != nil {
+			serverError(w, r, err)
+			return
+		}
+		wished := normalizeLabels(*body.Labels)
+		add, remove = without(wished, cached), without(cached, wished)
+	}
+	ops := make([]any, 0, len(add)+len(remove))
+	for _, l := range add {
+		ops = append(ops, map[string]string{"add": l})
+	}
+	for _, l := range remove {
+		ops = append(ops, map[string]string{"remove": l})
+	}
 	s.mutate(w, r, key, func(ctx context.Context, c origin.Writer) (map[string]any, error) {
-		return nil, c.UpdateFields(ctx, key, map[string]any{"labels": labels})
+		if len(ops) == 0 {
+			return nil, nil // the set the cache already showed: only the re-read
+		}
+		return nil, c.EditIssue(ctx, key, nil, map[string]any{"labels": ops})
 	})
+}
+
+func (s *server) cachedLabels(ctx context.Context, key string) ([]string, error) {
+	lites, err := s.db.IssueLitesByKeys(ctx, []string{key})
+	if err != nil || len(lites) == 0 {
+		return nil, err
+	}
+	return lites[0].Labels, nil
+}
+
+// without is the elements of a that are not in b.
+func without(a, b []string) []string {
+	var out []string
+	for _, v := range a {
+		if !slices.Contains(b, v) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func normalizeLabels(in []string) []string {
@@ -595,17 +678,13 @@ func (s *server) handleAssignee(w http.ResponseWriter, r *http.Request) {
 			// A no-op changes nothing on the origin; refresh anyway so the
 			// row the answer carries names the holder the read just saw (the
 			// CLI's no-op pays the same refresh, best-effort).
-			if err := sync.RefreshIssue(ctx, cfg, s.db, key, src); err != nil {
-				log.Printf("server: assign noop refresh %s: %v", key, err)
-			}
+			s.refreshUnwritten(ctx, cfg, key, src)
 			s.respondIssue(w, r, key, map[string]any{"noop": true, "origin": writeOriginLabel(src)})
 			return
 		case origin.AssignStale:
 			// The refusal's tail is the refresh a landed write pays, so the
 			// 409 can carry the truth it just named and the next pick passes.
-			if err := sync.RefreshIssue(ctx, cfg, s.db, key, src); err != nil {
-				log.Printf("server: assign stale refresh %s: %v", key, err)
-			}
+			s.refreshUnwritten(ctx, cfg, key, src)
 			log.Printf("server: write failed %s %s key=%s status=%d: assignee_changed holder=%s cache=%s",
 				r.Method, r.URL.Path, key, http.StatusConflict, origin.AssigneeID(cur), cacheID)
 			s.writeAssigneeStale(w, r, key, cur)
@@ -699,8 +778,10 @@ func (s *server) handleEditMeta(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleFields(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Field string          `json:"field"`
-		Value json.RawMessage `json:"value"`
+		Field  string          `json:"field"`
+		Value  json.RawMessage `json:"value"`
+		Add    []string        `json:"add"`
+		Remove []string        `json:"remove"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		fail(w, http.StatusBadRequest, "invalid_body")
@@ -734,7 +815,37 @@ func (s *server) handleFields(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid_value")
 		return
 	}
+	set, update := map[string]any{id: value}, map[string]any(nil)
+	if ops := selectionOps(kind, body.Add, body.Remove); len(ops) > 0 && takesSelectionOps(cfg, id, meta[id]) {
+		set, update = nil, map[string]any{id: ops}
+	}
 	s.mutate(w, r, key, func(ctx context.Context, c origin.Writer) (map[string]any, error) {
-		return nil, c.UpdateFields(ctx, key, map[string]any{id: value})
+		return nil, c.EditIssue(ctx, key, set, update)
 	})
+}
+
+// selectionOps is a multi-value edit as add/remove operations: what the
+// person changed, so a value only the origin has survives (GDK-2158).
+func selectionOps(kind string, add, remove []string) []any {
+	if !fields.IsMultiKind(kind) {
+		return nil
+	}
+	var ops []any
+	for _, id := range add {
+		ops = append(ops, map[string]any{"add": map[string]string{"id": id}})
+	}
+	for _, id := range remove {
+		ops = append(ops, map[string]any{"remove": map[string]string{"id": id}})
+	}
+	return ops
+}
+
+// takesSelectionOps: the origin says so in editmeta — except gadak's own
+// tracker, which advertises add and remove on custom fields and then refuses
+// them, so there the whole set still goes out.
+func takesSelectionOps(cfg *config.Config, id string, m jira.FieldMeta) bool {
+	if cfg.OriginType() == config.OriginGadak && id != "components" && id != "fixVersions" {
+		return false
+	}
+	return slices.Contains(m.Operations, "add") && slices.Contains(m.Operations, "remove")
 }

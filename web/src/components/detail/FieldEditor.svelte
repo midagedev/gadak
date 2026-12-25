@@ -114,6 +114,8 @@
   const searching = $derived(userSearch.searching)
 
   let draft = $state<Set<string>>(new Set())
+  /** The selection the multi editor opened with: the save sends the difference. */
+  let opened = new Set<string>()
   let vquery = $state('')
 
   const isMulti = $derived(
@@ -172,7 +174,10 @@
     vquery = ''
     parentQuery = ''
     draftText = values[0] ?? ''
-    if (isMulti) draft = new Set(currentSelectedIds())
+    if (isMulti) {
+      opened = new Set(currentSelectedIds())
+      draft = new Set(opened)
+    }
     open = true
     queueMicrotask(() => {
       placeMenu()
@@ -203,9 +208,21 @@
 
   async function applyMulti() {
     const ids = [...draft]
+    const add = ids.filter((id) => !opened.has(id))
+    const remove = [...opened].filter((id) => !draft.has(id))
+    if (!add.length && !remove.length) {
+      close()
+      return
+    }
     const names = options.filter((o) => draft.has(o.id)).map((o) => o.value)
     busy = true
-    const ok = await write.setField(key, field, ids, { [field]: names } as Partial<IssueLite>)
+    const ok = await write.setField(
+      key,
+      field,
+      ids,
+      { [field]: names } as Partial<IssueLite>,
+      { add, remove },
+    )
     busy = false
     if (ok) close()
   }

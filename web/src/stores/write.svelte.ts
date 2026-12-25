@@ -48,7 +48,8 @@ const WRITE_META_MS = 15 * 60 * 1000 // write-meta reload interval
 
 /** setDescription's outcome: saved, refused for the editor to resolve, or failed (toasted). */
 export type DescriptionSaveResult =
-  | { kind: 'ok' }
+  | { kind: 'ok'; md?: string }
+  | { kind: 'changed'; current: string }
   | { kind: 'format_loss' }
   | { kind: 'placeholder'; message: string }
   | { kind: 'failed' }
@@ -524,21 +525,21 @@ class WriteStore {
   /* ── Labels ── */
 
   /**
-   * Replace the issue's label array (optimistic). Empty clears. Trim and
-   * de-dupe match the server so the chip row does not flash a form the PUT
-   * would have dropped.
+   * Add and remove labels (optimistic). Only the change is sent: the set in
+   * the cache may lack a label somebody else added (GDK-2158).
    */
-  async setLabels(key: string, labels: string[]): Promise<boolean> {
-    const next = normalizeLabels(labels)
+  async changeLabels(key: string, change: { add?: string[]; remove?: string[] }): Promise<boolean> {
     const prev = issues.pool.get(key)?.labels ?? []
+    const add = normalizeLabels(change.add ?? [])
+    const next = normalizeLabels([...prev.filter((l) => !change.remove?.includes(l)), ...add])
     const ok = await this.#writeIssue(
       key,
       { labels: next },
-      () => api.setLabels(key, next),
+      () => api.changeLabels(key, change),
       t('write.labelsFailed'),
     )
     if (ok) {
-      for (const l of next) {
+      for (const l of add) {
         if (!prev.includes(l)) recordRecent('label', l)
       }
     }
@@ -618,33 +619,32 @@ class WriteStore {
   }
 
   /**
-   * Replace the description as plain text. `null`/blank clears. No IssueLite
+   * Save a markdown description (GDK-1396); `null`/blank clears. No IssueLite
    * patch — description_adf is not on the row, and the client must not forge
    * ADF; #writeIssue's invalidate() re-reads detail the same way setSummary
-   * does. In-place section — no success toast (GDK-301).
-   */
-  /**
-   * Save a markdown description (GDK-1396). The server puts the body's
-   * preserved nodes back where the text's placeholders stand; the two
-   * refusals it can answer with are the editor's to handle — `format_loss`
-   * (no placeholder left, a plain replace: ask, then `force`) and
-   * `placeholder` (a marker the current body cannot honour: show the
-   * message). Any other failure toasts here as before.
+   * does. In-place section — no success toast (GDK-301). The server puts the
+   * body's preserved nodes back where the text's placeholders stand; three
+   * refusals are the editor's to handle — `format_loss` (no placeholder left,
+   * a plain replace: ask, then `force`), `placeholder` (a marker the current
+   * body cannot honour: show the message) and `changed` (the origin's text is
+   * no longer `base`, GDK-2159). Any other failure toasts here as before.
    */
   async setDescription(
     key: string,
     text: string | null,
-    force = false,
+    opts: { base: string; force?: boolean },
   ): Promise<DescriptionSaveResult> {
     const next = text?.trim() ? text : null
     let refusal: DescriptionSaveResult | null = null
     let dropped: string[] | undefined
+    let md: string | undefined
     const ok = await this.#writeIssue(
       key,
       null,
       async () => {
-        const res = await api.setDescription(key, next, force)
+        const res = await api.setDescription(key, next, opts)
         dropped = res.dropped
+        md = res.description_md
         return res
       },
       t('write.descriptionFailed'),
@@ -657,6 +657,12 @@ class WriteStore {
           refusal = { kind: 'placeholder', message: e.message }
           return
         }
+        if (e instanceof ApiError && e.status === 409 && e.code === 'description_changed') {
+          const current = (e.body as { current?: string } | null)?.current ?? ''
+          refusal = { kind: 'changed', current }
+          invalidate(key) // the body under the editor and its placeholders are the new ones
+          return
+        }
         this.#handleError(e, t('write.descriptionFailed'))
       },
     )
@@ -664,7 +670,7 @@ class WriteStore {
       if (dropped?.length) {
         this.toast(t('write.descriptionDropped', { dropped: dropped.join(', ') }), 'info')
       }
-      return { kind: 'ok' }
+      return { kind: 'ok', md }
     }
     return refusal ?? { kind: 'failed' }
   }
@@ -719,11 +725,12 @@ class WriteStore {
     field: string,
     value: string | string[] | null,
     patch: Partial<IssueLite>,
+    change?: { add: string[]; remove: string[] },
   ): Promise<boolean> {
     return this.#writeIssue(
       key,
       patch,
-      () => api.setIssueField(key, field, value),
+      () => api.setIssueField(key, field, value, change),
       t('write.fieldFailed'),
     )
   }

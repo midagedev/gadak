@@ -996,12 +996,15 @@ export function setAssignee(
 
 /* ── Labels ── */
 
-/** PUT <key>/labels/ — full replace. Send `[]` to clear. */
-export function setLabels(issueKey: string, labels: string[]): Promise<IssueWriteResponse> {
+/** PUT <key>/labels/ — what changed, never the whole set (GDK-2158). */
+export function changeLabels(
+  issueKey: string,
+  change: { add?: string[]; remove?: string[] },
+): Promise<IssueWriteResponse> {
   return jsonW<IssueWriteResponse>(`${encodeURIComponent(issueKey)}/labels/`, {
     method: 'PUT',
     headers: JSON_HEADERS,
-    body: JSON.stringify({ labels }),
+    body: JSON.stringify(change),
   })
 }
 
@@ -1057,16 +1060,19 @@ export function previewMarkdown(
  * placeholders stand (GDK-1396). 409 format_loss: the text has no
  * placeholder and the body has preserved nodes — `force` replaces anyway.
  * 409 placeholder: a marker the current body cannot honour (message says).
+ * 409 description_changed: the origin's text is not `base`, the source the
+ * editor was opened with; it is in the body as `current` (GDK-2159). `force`
+ * saves past that too. The answer's description_md is the next `base`.
  */
 export function setDescription(
   issueKey: string,
   description: string | null,
-  force = false,
+  opts: { base: string; force?: boolean },
 ): Promise<IssueWriteResponse> {
   return jsonW<IssueWriteResponse>(`${encodeURIComponent(issueKey)}/description/`, {
     method: 'PUT',
     headers: JSON_HEADERS,
-    body: JSON.stringify(force ? { description, force } : { description }),
+    body: JSON.stringify({ description, ...opts }),
   })
 }
 
@@ -1081,16 +1087,21 @@ export function setDuedate(issueKey: string, duedate: string | null): Promise<Is
 
 /* ── QA field inline edit ── */
 
-/** PATCH <key>/fields/ — change an allowed QA field (option id / accountId / version id array). */
+/**
+ * PATCH <key>/fields/ — change an allowed QA field (option id / accountId /
+ * version id array). A multi-value edit also says what changed; `value`, the
+ * whole set, is for an origin that can only replace it.
+ */
 export function setIssueField(
   issueKey: string,
   field: string,
   value: string | string[] | null,
+  change?: { add: string[]; remove: string[] },
 ): Promise<IssueWriteResponse> {
   return jsonW<IssueWriteResponse>(`${encodeURIComponent(issueKey)}/fields/`, {
     method: 'PATCH',
     headers: JSON_HEADERS,
-    body: JSON.stringify({ field, value }),
+    body: JSON.stringify({ field, value, ...change }),
   })
 }
 

@@ -25,6 +25,7 @@ export const WRITE_ERROR_KEYS = {
   issue_type_required: 'write.issueTypeRequired',
   priority_required: 'write.priorityRequired',
   project_not_mirrored: 'write.projectNotMirrored',
+  description_changed: 'write.descriptionChanged',
   field_not_editable: 'write.fieldNotEditable',
   site_required: 'write.siteRequired',
   file_too_large: 'write.fileTooLarge',

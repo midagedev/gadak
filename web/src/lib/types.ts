@@ -1137,6 +1137,8 @@ interface CreatedComment {
 export interface IssueWriteResponse {
   /** Preserved nodes the saved text no longer referenced — deleted by this write (GDK-1396), e.g. "panel #1". */
   dropped?: string[]
+  /** A description save's text as an editor opens it: the `base` of the next save (GDK-2159). */
+  description_md?: string
   issue: IssueLite
 }
 

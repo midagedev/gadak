@@ -35,7 +35,7 @@ func cmdEdit(args []string) error {
 	fs := newFlagSet("edit")
 	summary := fs.String("summary", "", "replace the summary")
 	text := fs.String("m", "", "replace the description with markdown; `-` reads stdin; empty clears")
-	forcePlain := fs.Bool("force-plain", false, "with -m: replace or clear a description that has formatting markdown cannot carry (panels, media, mentions, colours) anyway — that formatting is discarded")
+	forcePlain := fs.Bool("force-plain", false, "with -m: replace or clear a description that has formatting markdown cannot carry (panels, media, mentions, colours), or that somebody changed since your copy was read, anyway — what is there is discarded")
 	adfFile := fs.String("adf-file", "", "replace the description with an ADF JSON document file, sent to the origin as it is (the raw round trip: `gadak issue KEY --json` → description_adf → edit); exclusive with -m and --force-plain")
 	var labels labelFlags
 	fs.Var(&labels, "label", "`+name` or `-name` (repeatable)")
@@ -187,8 +187,8 @@ type editChange struct {
 	hasParent, hasDue, hasField                           bool
 	summary, body, typeWant, priority, dueDate, parentKey string
 	clearDue, clearParent                                 bool
-	// forcePlain skips guardDescriptionReplace: the user told the plain
-	// replace to go ahead and drop the formatting (GDK-1001).
+	// forcePlain replaces the description without descriptionEdit's read and
+	// checks: whatever is there may go (GDK-1001, GDK-2159).
 	forcePlain bool
 	// adfRaw is --adf-file's document (GDK-1395): the user holds the ADF, so
 	// it replaces the description as it is and guardDescriptionReplace does
@@ -296,30 +296,14 @@ func applyEditChange(ctx context.Context, cfg *config.Config, db *store.DB, c or
 	if ch.hasSummary {
 		fields["summary"] = strings.TrimSpace(ch.summary)
 	}
-	if ch.adfRaw != nil {
-		fields["description"] = ch.adfRaw
-	}
-	if ch.hasM {
-		// GDK-1001: a markdown replace (or clear) of a description that
-		// carries formatting is data loss, so it is refused unless the user
-		// named the loss with --force-plain. The read is the origin's, not
-		// the mirror's — the mirror can be stale and this is a decision
-		// about the write's next instant.
-		// A draft that carries placeholders is not a plain replace — its
-		// preserved nodes go back in descriptionFromMarkdown, which also
-		// refuses a stale or misplaced marker (GDK-1396).
-		if !ch.forcePlain && !adf.HasPlaceholders(ch.body) {
-			if err := guardDescriptionReplace(ctx, cfg, src, key, strings.TrimSpace(ch.body) == ""); err != nil {
-				return err
-			}
+	if ch.hasM || ch.adfRaw != nil {
+		doc, send, err := descriptionEdit(ctx, cfg, db, src, ch, dryRun)
+		if err != nil {
+			return err
 		}
-		if strings.TrimSpace(ch.body) == "" {
-			fields["description"] = nil
-		} else {
-			doc, err := descriptionFromMarkdown(ctx, cfg, src, key, ch.body, ch.forcePlain)
-			if err != nil {
-				return err
-			}
+		if send && doc == nil {
+			fields["description"] = nil // an untyped nil: what every writer reads as clear
+		} else if send {
 			fields["description"] = doc
 		}
 	}
@@ -395,6 +379,9 @@ func applyEditChange(ctx context.Context, cfg *config.Config, db *store.DB, c or
 			return err
 		}
 		return errDryRun
+	}
+	if len(fields)+len(update) == 0 {
+		return nil // the origin already holds the one thing asked for
 	}
 	err := c.EditIssue(ctx, key, fields, update)
 	err = withParentHint(ctx, err, ch.parentKey)
@@ -702,32 +689,80 @@ func fixVersionUpdateOps(ctx context.Context, c origin.Writer, issueKey string, 
 	return ops, nil
 }
 
+// exitDescriptionStale: the description moved on the origin since the cache's
+// copy was read. The claim and assign refusals' code, for the same reading.
+const exitDescriptionStale = exitClaimConflict
+
+// descriptionEdit is what an edit sends as the description; nil clears, and
+// send is false when the origin already holds the text. The body on the
+// origin is read first — never the cache's, this is a decision about the
+// write's next instant — and a text the cache did not have refuses the whole
+// command (origin.CheckDescription, GDK-2159). --force-plain replaces the
+// body without that read.
+func descriptionEdit(ctx context.Context, cfg *config.Config, db *store.DB, src string, ch editChange, dryRun bool) (doc json.RawMessage, send bool, err error) {
+	key, next := ch.key, ch.body
+	if ch.adfRaw != nil {
+		next = origin.SentDescriptionSource(cfg, src, ch.adfRaw)
+	}
+	var check origin.DescriptionCheck
+	if !ch.forcePlain {
+		check, err = origin.CheckDescription(ctx, cfg, db, src, key, nil, next, false)
+		if err != nil {
+			// "Could not verify" is not "nothing to destroy".
+			return nil, false, fmt.Errorf("refusing to change %s's description without reading it first: %w", key, err)
+		}
+	}
+	if check.Verdict == origin.DescriptionChanged {
+		return nil, false, staleDescription(ctx, cfg, db, src, ch, dryRun)
+	}
+	if ch.adfRaw != nil {
+		return ch.adfRaw, true, nil // equal text can still differ in attributes
+	}
+	if check.Verdict == origin.DescriptionSame {
+		return nil, false, nil
+	}
+	clearing := strings.TrimSpace(ch.body) == ""
+	// A draft that carries placeholders is not a plain replace: its
+	// preserved nodes go back in descriptionFromMarkdown (GDK-1396).
+	if !ch.forcePlain && !adf.HasPlaceholders(ch.body) {
+		if err := guardDescriptionReplace(cfg, src, key, check.Raw, clearing); err != nil {
+			return nil, false, err
+		}
+	}
+	if clearing {
+		return nil, true, nil
+	}
+	doc, err = descriptionFromMarkdown(cfg, src, key, ch.body, check.Raw, ch.forcePlain)
+	return doc, err == nil, err
+}
+
+// staleDescription is the refusal. The real run refreshes the row, so
+// `gadak issue` shows the text to edit from; a dry run leaves the cache
+// alone, or the run it rehearses would no longer refuse.
+func staleDescription(ctx context.Context, cfg *config.Config, db *store.DB, src string, ch editChange, dryRun bool) error {
+	key := ch.key
+	msg := fmt.Sprintf("%s: somebody changed the description at the origin after this copy was read. Nothing was written, no other field of this command either. ", key)
+	if dryRun {
+		msg = "dry run: " + msg + fmt.Sprintf("Run `gadak sync --issue %s`, read `gadak issue %s` and edit from that text", key, key)
+	} else {
+		if err := syncer.RefreshIssue(ctx, cfg, db, key, src); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: refreshing %s failed (run `gadak sync`): %v\n", key, err)
+		}
+		msg += fmt.Sprintf("Read `gadak issue %s` and edit from that text; the same command again replaces it", key)
+	}
+	if ch.hasM {
+		msg += ", and so does --force-plain, which also drops formatting markdown cannot carry"
+	}
+	return &exitCodeError{code: exitDescriptionStale, msg: msg}
+}
+
 // guardDescriptionReplace is GDK-1001's data-loss gate: edit -m writes plain
-// text, so before the PUT the current description is read from the origin —
-// never the mirror, which is a stale cache while this decision is about the
-// write's next instant — and the edit is refused when that description
+// text, so the edit is refused when cur, the origin's description now,
 // carries formatting a markdown replace would destroy. --force-plain
-// callers skip this entirely; so do Linear keys: a Linear description is
-// markdown end to end, and a Jira description GET there would need an
-// Atlassian credential a Linear-only workspace does not have. A Jira Server workspace skips it for the same
-// reason (GDK-1637): its descriptions are verbatim strings, and replacing
-// the typed characters destroys nothing.
-func guardDescriptionReplace(ctx context.Context, cfg *config.Config, src, key string, clearing bool) error {
-	if src == "linear" {
-		return nil
-	}
-	if origin.BodyDialect(cfg) == adf.DialectWiki {
-		return nil
-	}
-	cur, found, err := origin.CurrentDescription(ctx, cfg, key)
-	if err != nil {
-		// A current description that could not be read aborts the edit:
-		// "could not verify" is not "nothing to destroy".
-		return fmt.Errorf("refusing to change %s's description without reading it first: %w", key, err)
-	}
-	if !found {
-		// No row came back: the origin, not this guard, is the authority on
-		// whether the issue exists — the PUT answers that.
+// callers skip this entirely. A Linear or Jira Server description (GDK-1637)
+// is the typed text end to end, and replacing it destroys nothing.
+func guardDescriptionReplace(cfg *config.Config, src, key string, cur json.RawMessage, clearing bool) error {
+	if src == "linear" || origin.BodyDialect(cfg) == adf.DialectWiki {
 		return nil
 	}
 	loss := adf.FormatLoss(string(cur))
@@ -743,20 +778,15 @@ func guardDescriptionReplace(ctx context.Context, cfg *config.Config, src, key s
 }
 
 // descriptionFromMarkdown builds the body an `edit -m` sends (GDK-1396). The
-// body's preserved nodes — what `gadak issue` printed as placeholders — are
-// read from the origin now and put back where the markers stand; a draft
-// that carries none of them while the body has some is the plain replace
-// GDK-1001 refuses (guardDescriptionReplace ran already unless forcePlain).
-// Deleted markers delete their nodes, and stderr says which. --force-plain
-// and Linear skip the origin read: a marker in that text has nothing behind
-// it and is refused rather than written as text. A Jira Server origin is
-// verbatim end to end (GDK-1637): the typed characters are the body, so
-// none of that machinery runs there.
-func descriptionFromMarkdown(ctx context.Context, cfg *config.Config, src, key, body string, forcePlain bool) (json.RawMessage, error) {
-	// A Jira Server body is wiki markup carried verbatim (GDK-1637): the send
-	// is the typed characters as a string, and the placeholder machinery —
-	// markers, preserved nodes, the origin read they need — has nothing to do
-	// on an origin whose bodies lose nothing.
+// preserved nodes of cur — what `gadak issue` printed as placeholders — go
+// back where the markers stand; a draft that carries none of them while the
+// body has some is the plain replace GDK-1001 refuses
+// (guardDescriptionReplace ran already unless forcePlain). Deleted markers
+// delete their nodes, and stderr says which. With --force-plain and on
+// Linear a marker has nothing behind it and is refused rather than written
+// as text. A Jira Server origin is verbatim end to end (GDK-1637): the typed
+// characters are the body, so none of that machinery runs there.
+func descriptionFromMarkdown(cfg *config.Config, src, key, body string, cur json.RawMessage, forcePlain bool) (json.RawMessage, error) {
 	if origin.BodyDialect(cfg) == adf.DialectWiki {
 		return origin.BodyValue(cfg, body, nil), nil
 	}
@@ -772,11 +802,7 @@ func descriptionFromMarkdown(ctx context.Context, cfg *config.Config, src, key, 
 		}
 		return origin.BodyValue(cfg, body, jira.Doc(body, nil)), nil
 	}
-	cur, found, err := origin.CurrentDescription(ctx, cfg, key)
-	if err != nil {
-		return nil, fmt.Errorf("refusing to change %s's description without reading it first: %w", key, err)
-	}
-	if !found || len(adf.Preserved(cur)) == 0 {
+	if len(adf.Preserved(cur)) == 0 {
 		if adf.HasPlaceholders(body) {
 			return nil, fmt.Errorf("edit %s: the text carries placeholders but the current description has no preserved nodes — drop the markers", key)
 		}

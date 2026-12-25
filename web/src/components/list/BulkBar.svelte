@@ -357,21 +357,14 @@
     if (!v) return
     void mutateEach(async (issue) => {
       if (issue.labels.includes(v)) return 'skip'
-      return (await write.setLabels(issue.issue_key, [...issue.labels, v])) ? 'ok' : 'fail'
+      return (await write.changeLabels(issue.issue_key, { add: [v] })) ? 'ok' : 'fail'
     })
   }
 
   function runRemoveLabel(label: string) {
     void mutateEach(async (issue) => {
       if (!issue.labels.includes(label)) return 'skip'
-      return (
-        await write.setLabels(
-          issue.issue_key,
-          issue.labels.filter((x) => x !== label),
-        )
-      )
-        ? 'ok'
-        : 'fail'
+      return (await write.changeLabels(issue.issue_key, { remove: [label] })) ? 'ok' : 'fail'
     })
   }
 

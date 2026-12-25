@@ -122,8 +122,10 @@ func TestDescriptionPlaceholdersRoundTrip(t *testing.T) {
 		t.Fatalf("fixture: %d kept", len(kept))
 	}
 
+	// Each save starts from an editor opened on `rich`.
 	put := func(body string) *httptest.ResponseRecorder {
-		b, _ := json.Marshal(map[string]any{"description": body})
+		f.description = rich
+		b, _ := json.Marshal(map[string]any{"description": body, "base": src})
 		return send(t, h, http.MethodPut, apiBase+"NMB-1/description/", string(b))
 	}
 	// No placeholders: the plain replace, refused.
@@ -153,11 +155,10 @@ func TestDescriptionPlaceholdersRoundTrip(t *testing.T) {
 	if sent := string(f.bodies["PUT /issue/NMB-1"]); strings.Contains(sent, `"mention"`) {
 		t.Fatalf("deleted mention came back: %s", sent)
 	}
-	// A stale placeholder: the body changed since it was read.
-	f.description = strings.Replace(rich, `"panelType":"info"`, `"panelType":"error"`, 1)
-	rec = put(src)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"placeholder"`) || !strings.Contains(rec.Body.String(), "changed since") {
-		t.Fatalf("stale placeholder → %d %s", rec.Code, rec.Body.String())
+	// A placeholder the body does not hold.
+	rec = put(strings.Replace(src, kept[1].Hash, "ffffffff", 1))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"placeholder"`) {
+		t.Fatalf("unknown placeholder → %d %s", rec.Code, rec.Body.String())
 	}
 	// force: the plain replace, allowed.
 	b, _ := json.Marshal(map[string]any{"description": "rewritten", "force": true})

@@ -720,7 +720,7 @@ var helps = map[string]cmdHelp{
 		seeAlso: []string{"gadak issue", "gadak create", "gadak edit"},
 	},
 	"edit": {
-		summary: "edit summary, description, labels, components, fix versions, issue type, priority, parent, due date, or a configured custom field",
+		summary: "edit summary, description, labels, components, fix versions, issue type, priority, parent, due date, or a configured custom field; refuses (exit 75) a description somebody changed since your copy was read",
 		usage: "gadak [--workspace <name>] edit <KEY> [--summary S] [-m <text|->] [--force-plain]\n" +
 			"[--label +x|-x]... [--component +x|-x]...\n" +
 			"[--fix-version +id-or-name|-id-or-name]...\n" +

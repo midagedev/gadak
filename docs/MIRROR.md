@@ -447,9 +447,9 @@ curl -s -X POST localhost:7777/api/v1/issues/NMB-140/transition/ \
 curl -s -X PUT localhost:7777/api/v1/issues/NMB-140/assignee/ \
   -H 'Content-Type: application/json' -d '{"account_id":"5b10a2…"}'
 
-# Full replace. Empty array clears. Trim and de-dupe happen server-side.
+# What to add and what to remove; labels you do not name stay.
 curl -s -X PUT localhost:7777/api/v1/issues/NMB-140/labels/ \
-  -H 'Content-Type: application/json' -d '{"labels":["batch","tech-debt"]}'
+  -H 'Content-Type: application/json' -d '{"add":["tech-debt"],"remove":["batch"]}'
 
 # priority_id comes from `GET priorities/`; null clears. Do not send the name.
 curl -s -X PUT localhost:7777/api/v1/issues/NMB-140/priority/ \
@@ -460,6 +460,7 @@ curl -s -X PUT localhost:7777/api/v1/issues/NMB-140/summary/ \
 
 curl -s -X PUT localhost:7777/api/v1/issues/NMB-140/duedate/ \
   -H 'Content-Type: application/json' -d '{"duedate":"2026-09-01"}'
+# 409 description_changed when somebody changed it since the mirror's copy.
 curl -s -X PUT localhost:7777/api/v1/issues/NMB-140/description/ \
   -H 'Content-Type: application/json' -d '{"description":"plain text"}'
 curl -s -X PATCH localhost:7777/api/v1/issues/NMB-140/fields/ \

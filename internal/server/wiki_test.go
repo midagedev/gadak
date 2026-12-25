@@ -63,6 +63,7 @@ func wikiWorkspace(t *testing.T) (*fakeJira, http.Handler) {
 	}); err != nil {
 		t.Fatalf("rewrite NMB-1 to the v2 mirror shape: %v", err)
 	}
+	f.description = string(descJSON)
 	return f, New(db, cfg)
 }
 
@@ -134,27 +135,20 @@ func TestWikiServerDetailCarriesVerbatim(t *testing.T) {
 
 // The writer's half: a description save and a comment send the typed
 // characters as a JSON string — the field the markdown dialects fill with an
-// ADF document — and neither the placeholder gate nor an origin read runs
-// first (the fake would have recorded the read).
+// ADF document — and the placeholder gate does not run first.
 func TestWikiServerWritesSendVerbatimString(t *testing.T) {
 	f, h := wikiWorkspace(t)
-	b, _ := json.Marshal(map[string]any{"description": serverWikiBody})
+	body := serverWikiBody + "\n* three\n"
+	b, _ := json.Marshal(map[string]any{"description": body})
 	rec := send(t, h, http.MethodPut, apiBase+"NMB-1/description/", string(b))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("description PUT = %d: %s", rec.Code, rec.Body.String())
 	}
 	// The handler trims the text it accepts (same trim every markdown
 	// description save takes) — the carry is verbatim, not byte-untouched.
-	wantDesc, _ := json.Marshal(map[string]any{"fields": map[string]any{"description": strings.TrimSpace(serverWikiBody)}})
+	wantDesc, _ := json.Marshal(map[string]any{"fields": map[string]any{"description": strings.TrimSpace(body)}})
 	if got := string(f.bodies["PUT /issue/NMB-1"]); got != string(wantDesc) {
 		t.Fatalf("description wire = %s, want %s", got, wantDesc)
-	}
-	for _, c := range f.calls {
-		// No origin description read before the send: the verbatim carry has
-		// no preserved nodes to put back and no format loss to weigh.
-		if c == "GET /issue/NMB-1" {
-			t.Fatalf("wiki description write read the origin issue first: %v", f.calls)
-		}
 	}
 
 	cb, _ := json.Marshal(map[string]any{"text": serverWikiComment})
@@ -196,7 +190,7 @@ func TestWikiServerPreviewIsCodeBlock(t *testing.T) {
 // leading spaces included.
 func TestLinearDescriptionIsTheTypedMarkdown(t *testing.T) {
 	const typed = "  - [ ] open\n- [x] done\n\nuse \\*args\n"
-	got, dropped, err := descriptionFromMarkdown(t.Context(), &config.Config{}, "linear", "MID-1", typed, false)
+	got, dropped, err := descriptionFromMarkdown(&config.Config{}, "linear", nil, typed, false)
 	want, _ := json.Marshal(typed)
 	if err != nil || len(dropped) > 0 || string(got) != string(want) {
 		t.Fatalf("got %s (dropped %v, err %v), want %s", got, dropped, err, want)
