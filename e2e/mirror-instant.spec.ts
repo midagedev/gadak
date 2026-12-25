@@ -91,7 +91,7 @@ async function installRig(page: Page): Promise<Rig> {
     async (route) => {
       state.deltas++
       const response = await route.fetch()
-      const body = (await response.json()) as { upserted?: IssueRow[]; total: number }
+      const body = (await response.json()) as { upserted?: IssueRow[]; total?: number }
       if (state.armed && state.template) {
         const injected: IssueRow = {
           ...state.template,
@@ -100,7 +100,10 @@ async function installRig(page: Page): Promise<Rig> {
           summary: 'written while the board was open',
         }
         body.upserted = [...(body.upserted ?? []), injected]
-        body.total++
+        // Absent while a first sync runs, and an earlier spec's settings save
+        // can have started one: `undefined++` is NaN, which arrives as null and
+        // makes the store read everything again, without the injected issue.
+        if (body.total !== undefined) body.total++
       }
       await route.fulfill({ response, json: body })
     },
