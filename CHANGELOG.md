@@ -2,7 +2,7 @@
 
 <sub>English · <a href="CHANGELOG.ko.md">한국어</a></sub>
 
-## Unreleased
+## v0.26.0 — 2026-12-25
 
 **A slow Jira no longer means a lost sync or a doubled issue.**
 A page of issues that does not arrive within 60 seconds is asked for again with
