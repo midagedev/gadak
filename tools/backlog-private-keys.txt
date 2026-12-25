@@ -22,3 +22,4 @@ GDK-2197	security: the body says how to do it; publish it once a release with th
 GDK-2198	security: the body says how to do it; publish it once a release with the fix is out
 GDK-2199	security: the body says how to do it; publish it once a release with the fix is out
 GDK-2206	security: the body says how to do it; publish it once a release with the fix is out
+GDK-2253	security: the body says what was exposed; publish it once a release with the fix is out

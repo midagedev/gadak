@@ -3,6 +3,7 @@ package migrate
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -517,5 +518,56 @@ func TestToJiraUploadsAttachmentBytesUnlessSkipped(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(rep.NotMigrated, "\n"), "--skip-attachments") {
 		t.Fatalf("the skip must be reported: %q", rep.NotMigrated)
+	}
+}
+
+// An issue with a security level would be open to everyone at the target, so
+// it goes only when that is asked for, and the report names it either way.
+func TestRestrictedIssuesAreNotSentUnasked(t *testing.T) {
+	path := seedMirror(t)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key string
+	err = db.QueryRow(`UPDATE issues_raw SET security_level_id = '10100', security_level = 'Staff'
+		WHERE key = (SELECT MIN(key) FROM issues_raw) RETURNING key`).Scan(&key)
+	_ = db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ro, err := store.OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	doc, st, err := Build(context.Background(), ro, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.RestrictedIssues != 1 {
+		t.Errorf("stats count %d restricted issues, want 1", st.RestrictedIssues)
+	}
+	for _, include := range []bool{false, true} {
+		jr, err := ToJira(context.Background(), nil, doc, st, JiraOptions{ProjectKey: "ENG", DryRun: true, IncludeRestricted: include})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lr, err := ToLinear(context.Background(), nil, doc, st, LinearOptions{TeamKey: "ENG", DryRun: true, IncludeRestricted: include})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, says := len(doc.Issues)-1, "issues with a security level 1 ("+key+"): not sent"
+		if include {
+			want, says = len(doc.Issues), "security levels of 1 issues (--include-restricted)"
+		}
+		for to, rep := range map[string]reportCore{"jira": jr.reportCore, "linear": lr.reportCore} {
+			if rep.Counts[0].Metric != "issues" || rep.Counts[0].Source != want {
+				t.Errorf("%s, include=%v: %+v, want %d issues", to, include, rep.Counts[0], want)
+			}
+			if !strings.Contains(strings.Join(rep.NotMigrated, "\n"), says) {
+				t.Errorf("%s, include=%v: %q does not say %q", to, include, rep.NotMigrated, says)
+			}
+		}
 	}
 }

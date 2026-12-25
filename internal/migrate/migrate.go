@@ -118,6 +118,9 @@ type Issue struct {
 	// AssigneeEmail is the row's own email column — the fallback when the
 	// users catalog has no row for the account (scrubbed fixtures).
 	AssigneeEmail string `json:"-"`
+	// SecurityLevel is set when only some people may see the issue. Never
+	// emitted: no destination has the source's levels.
+	SecurityLevel string `json:"-"`
 }
 
 type Comment struct {
@@ -251,7 +254,9 @@ type Stats struct {
 	// Sprinted issues, the source side of the verify table's membership row
 	// (GDK-1961). Sprints themselves travel after the seed through the
 	// Agile write API — the fields below are that pass's honest half.
-	SprintIssues int
+	// RestrictedIssues have a security level at the source.
+	RestrictedIssues int
+	SprintIssues     int
 	// Sprints is how many sprints the migrated issues reference (the verify
 	// table's sprints row source side); SprintsCreated is what the pass
 	// actually created on the target.
@@ -377,7 +382,8 @@ func buildIssues(ctx context.Context, db *sql.DB, doc *Doc, st *Stats) error {
 		       COALESCE(reopen_count,0), COALESCE(epic_key,''),
 		       COALESCE(custom,''), COALESCE(sprint_id,0),
 		       COALESCE(status_category,''), COALESCE(priority_rank,0), COALESCE(assignee_email,''),
-		       COALESCE(priority,'')
+		       COALESCE(priority,''),
+		       COALESCE(NULLIF(security_level,''), security_level_id, '')
 		FROM issues_full WHERE project_key IN (`+marks+`) ORDER BY key`, args...)
 	if err != nil {
 		return err
@@ -397,7 +403,7 @@ func buildIssues(ctx context.Context, db *sql.DB, doc *Doc, st *Stats) error {
 			&is.Assignee, &is.Reporter, &is.Parent,
 			&labels, &comps, &fixes, &is.Duedate, &is.Resolution,
 			&is.Created, &is.Updated, &reopen, &epic, &custom, &sprintID,
-			&is.StatusCategory, &is.PriorityRank, &is.AssigneeEmail, &is.PriorityName); err != nil {
+			&is.StatusCategory, &is.PriorityRank, &is.AssigneeEmail, &is.PriorityName, &is.SecurityLevel); err != nil {
 			return err
 		}
 		is.Labels = jsonStrings(labels)
@@ -408,6 +414,9 @@ func buildIssues(ctx context.Context, db *sql.DB, doc *Doc, st *Stats) error {
 		st.ReopenSum += reopen
 		if epic != "" {
 			st.EpicKeys++
+		}
+		if is.SecurityLevel != "" {
+			st.RestrictedIssues++
 		}
 		if custom != "" && custom != "{}" && custom != "null" {
 			st.CustomIssues++

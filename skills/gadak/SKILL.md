@@ -611,7 +611,10 @@ does not have of its comments, attachments, parent and relations is sent.
 A refused item is listed under `failed:` with its key, the rest goes on, and
 the exit code is non-zero. Not migrated, and said so in the report:
 history (Linear has no changelog write API), wiki pages, attachment bytes
-(linked by URL), real authorship. `--dry-run` prints the mapping and counts
+(linked by URL), real authorship, and comments that only a role, a group or the
+service agents may read (Jira keeps those restricted). Issues with a security
+level are not sent to Linear or Jira, where everyone could read them; the
+report names them, and `--include-restricted` sends them. `--dry-run` prints the mapping and counts
 with no network call; `--limit N` takes the first N issues.
 
 The third destination is Jira: `gadak --workspace <jira workspace> migrate

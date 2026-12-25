@@ -558,7 +558,10 @@ Markers:
     GDK-1265): issues, comments, parents and relations land; a re-run finds
     its issues by a `gadak-migrate: KEY` footer and sends only what is
     missing under them (GDK-2154); change history, wiki pages, dev links,
-    custom fields and sprints stay behind and the report says so.
+    custom fields and sprints stay behind and the report says so. Linear
+    cannot restrict a comment, so restricted ones stay behind too, and an
+    issue with a security level goes only with `--include-restricted`
+    (`internal/migrate/jira.go#levelReport`).
 
 [^149]: `--to jira --project KEY` sends a mirror's issues into a Jira Cloud
     project through the Jira credential of the workspace the command runs in

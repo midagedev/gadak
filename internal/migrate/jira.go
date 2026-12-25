@@ -48,15 +48,21 @@ import (
 // path and this one is written against it; if a third destination arrives
 // they want a file of their own.
 
-// scopeIssues applies opt.Limit and re-cuts parents and links to the kept
-// set. Build already cut to the project set, so this only bites under
-// --limit. The returned slice is a copy: the caller's Doc is not edited.
-func scopeIssues(all []Issue, limit int) (issues []Issue, keyset map[string]bool, droppedParents, droppedLinks int) {
-	issues = all
+// scopeIssues leaves out what only some people may see at the source, unless
+// restricted asks for it, applies opt.Limit, and re-cuts parents and links to
+// the kept set. held is the keys left out for the first reason. The returned
+// slice is a copy: the caller's Doc is not edited.
+func scopeIssues(all []Issue, limit int, restricted bool) (issues []Issue, keyset map[string]bool, droppedParents, droppedLinks int, held []string) {
+	for _, is := range all {
+		if is.SecurityLevel != "" && !restricted {
+			held = append(held, is.Key)
+			continue
+		}
+		issues = append(issues, is)
+	}
 	if limit > 0 && limit < len(issues) {
 		issues = issues[:limit]
 	}
-	issues = append(issues[:0:0], issues...)
 	keyset = map[string]bool{}
 	for _, is := range issues {
 		keyset[is.Key] = true
@@ -77,7 +83,26 @@ func scopeIssues(all []Issue, limit int) (issues []Issue, keyset map[string]bool
 		}
 		is.Links = kept
 	}
-	return issues, keyset, droppedParents, droppedLinks
+	return issues, keyset, droppedParents, droppedLinks, held
+}
+
+// levelReport is the line about issues with a security level: neither
+// destination has the source's levels, so there everyone who sees the project
+// or team would read them.
+func levelReport(issues []Issue, held []string) []string {
+	if len(held) > 0 {
+		return []string{fmt.Sprintf("issues with a security level %d (%s): not sent, because everyone at the target could read them; --include-restricted sends them", len(held), strings.Join(held, ", "))}
+	}
+	n := 0
+	for _, is := range issues {
+		if is.SecurityLevel != "" {
+			n++
+		}
+	}
+	if n > 0 {
+		return []string{fmt.Sprintf("security levels of %d issues (--include-restricted): everyone at the target can read them", n)}
+	}
+	return nil
 }
 
 // sourceTally is the network-free half of both destinations' count table.
@@ -154,6 +179,8 @@ type JiraOptions struct {
 	// SkipAttachments keeps attachment metadata in the count table but
 	// uploads no bytes.
 	SkipAttachments bool
+	// IncludeRestricted also sends issues that have a security level.
+	IncludeRestricted bool
 	// Progress receives one line per created issue ("NMS-1 → ABC-42").
 	Progress io.Writer
 	// Target is the workspace the run writes to. It decides what a body is
@@ -375,6 +402,7 @@ type jiraRun struct {
 	// loadSource: the migrated set and the source-side numbers.
 	issues         []Issue
 	keyset         map[string]bool
+	withheld       []string // issues with a security level, not sent
 	droppedParents int
 	droppedLinks   int
 	tally          sourceTally
@@ -421,7 +449,7 @@ type jiraLink struct{ typeID, from, to string }
 // loadSource is stage 1: cut the doc to the migrated set and tally every
 // source-side number the report and the count table need. No network.
 func (r *jiraRun) loadSource() {
-	r.issues, r.keyset, r.droppedParents, r.droppedLinks = scopeIssues(r.doc.Issues, r.opt.Limit)
+	r.issues, r.keyset, r.droppedParents, r.droppedLinks, r.withheld = scopeIssues(r.doc.Issues, r.opt.Limit, r.opt.IncludeRestricted)
 	r.tally = tallyIssues(r.issues)
 	r.relations = foldRelations(r.issues, jiraLinkName, jiraSymmetricLink)
 
@@ -472,6 +500,7 @@ func (r *jiraRun) sourceReport() {
 		fmt.Sprintf("history %d (Jira has no changelog write API — reopen counts and time-in-status start over at the target)", r.tally.history),
 		fmt.Sprintf("authorship: the reporter and the authors of %d comments are text in the body; the credential's own user is the creator, and created/updated are the migration's own", r.tally.comments),
 		fmt.Sprintf("assignees %d (the source's account ids do not exist on the target site; assign after the move)", r.tally.assigned))
+	r.rep.NotMigrated = append(r.rep.NotMigrated, levelReport(r.issues, r.withheld)...)
 	if origin.BodyDialect(r.opt.Target) == adf.DialectWiki {
 		r.rep.NotMigrated = append(r.rep.NotMigrated, "formatting: a Jira Server keeps bodies as wiki markup, so descriptions and comments arrive as the source's text")
 	}

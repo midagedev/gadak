@@ -40,6 +40,8 @@ type LinearOptions struct {
 	Limit int
 	// DryRun computes the mapping and counts without one network call.
 	DryRun bool
+	// IncludeRestricted also sends issues that have a security level.
+	IncludeRestricted bool
 	// Progress receives one line per created issue ("NMS-1 → MID-42").
 	Progress io.Writer
 	// AttachmentURL turns a Jira attachment content id into the URL a
@@ -239,6 +241,7 @@ type linearRun struct {
 	// loadSource: the migrated set and the source-side numbers.
 	issues         []Issue
 	keyset         map[string]bool
+	withheld       []string // issues with a security level, not sent
 	droppedParents int
 	droppedLinks   int
 	tally          sourceTally
@@ -273,7 +276,7 @@ type linearRun struct {
 // destination's loadSource plus the axes only Linear has (emails for
 // assignees, type names as labels). No network.
 func (r *linearRun) loadSource() {
-	r.issues, r.keyset, r.droppedParents, r.droppedLinks = scopeIssues(r.doc.Issues, r.opt.Limit)
+	r.issues, r.keyset, r.droppedParents, r.droppedLinks, r.withheld = scopeIssues(r.doc.Issues, r.opt.Limit, r.opt.IncludeRestricted)
 
 	r.names = map[string]string{}
 	r.emails = map[string]string{}
@@ -344,6 +347,7 @@ func (r *linearRun) sourceReport() {
 		fmt.Sprintf("history %d (Linear has no changelog write API — reopen counts and time-in-status start over)", r.tally.history),
 		fmt.Sprintf("authorship: reporter and the authors of %d comments are text in the body; the API key's user is the creator (timestamps are backdated)", r.tally.comments),
 		fmt.Sprintf("attachment bytes %d (linked by URL to the source when it has one; never uploaded)", r.tally.attachments))
+	r.rep.NotMigrated = append(r.rep.NotMigrated, levelReport(r.issues, r.withheld)...)
 	if r.tally.restricted > 0 {
 		r.rep.NotMigrated = append(r.rep.NotMigrated, fmt.Sprintf("restricted comments %d (only a role, a group or the service agents may read them; Linear would show them to everyone, so they are not sent)", r.tally.restricted))
 	}

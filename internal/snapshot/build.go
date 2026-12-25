@@ -926,6 +926,8 @@ var (
 		"status_changed_at", "resolved_at", "reopen_count", "reopened_at",
 		"assignee_changed_at", "comment_count", "custom",
 		"reopen_reason", "cloned_from", "hierarchy_level", "epic_key",
+		// Who may see the issue.
+		"security_level_id", "security_level",
 	}
 	// The documents live beside their rows since schema 57.
 	issueBodyColumns = []string{"item_id", "description_adf", "raw"}

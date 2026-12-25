@@ -791,8 +791,8 @@ var helps = map[string]cmdHelp{
 	"migrate": {
 		summary: "export a workspace's mirror into a new workspace on the built-in tracker — issues, comments, history, links, attachments, and wiki pages leave with you; ends with a source-vs-migrated count report. --to linear --team <KEY> and --to jira --project <KEY> send the issues into an existing Linear team or Jira project instead, through the credential of the workspace the command runs in (history and wiki pages stay behind either way, and the report says so); run it again to finish one that was cut off — only what is missing is sent",
 		usage: "gadak --workspace <new name> migrate --from <workspace> [--projects A,B] [--spaces X,Y] [--skip-attachments] [--json]\n" +
-			"| gadak --workspace <linear workspace> migrate --from <workspace> --to linear --team <KEY> [--projects A,B] [--limit N] [--dry-run] [--json]\n" +
-			"| gadak --workspace <jira workspace> migrate --from <workspace> --to jira --project <KEY> [--projects A,B] [--limit N] [--skip-attachments] [--dry-run] [--json]",
+			"| gadak --workspace <linear workspace> migrate --from <workspace> --to linear --team <KEY> [--projects A,B] [--limit N] [--include-restricted] [--dry-run] [--json]\n" +
+			"| gadak --workspace <jira workspace> migrate --from <workspace> --to jira --project <KEY> [--projects A,B] [--limit N] [--skip-attachments] [--include-restricted] [--dry-run] [--json]",
 		examples: []string{
 			"gadak --workspace local migrate --from work --projects GDK",
 			"gadak --workspace local migrate --from work --skip-attachments",

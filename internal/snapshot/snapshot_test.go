@@ -303,6 +303,9 @@ func TestCommentThreadParentSurvivesTheScrub(t *testing.T) {
 	if _, err := sdb.Exec(`UPDATE comments SET visibility_type = 'role', visibility_value = 'Administrators', jsd_public = 0 WHERE id = 'jira:c-1'`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := sdb.Exec(`UPDATE issues_raw SET security_level_id = '10100', security_level = 'Staff'`); err != nil {
+		t.Fatal(err)
+	}
 	sdb.Close()
 
 	out := filepath.Join(t.TempDir(), "snap.db")
@@ -319,6 +322,10 @@ func TestCommentThreadParentSurvivesTheScrub(t *testing.T) {
 	}
 	if restricted != "jira:c-1" {
 		t.Errorf("restricted comments in the snapshot = %q, want jira:c-1: it reads as open to everybody", restricted)
+	}
+	var open int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM issues WHERE security_level_id IS NOT '10100' OR security_level IS NOT 'Staff'`).Scan(&open); err != nil || open != 0 {
+		t.Errorf("%d issues lost their security level in the snapshot (%v)", open, err)
 	}
 	for _, want := range threaded {
 		var parent sql.NullString

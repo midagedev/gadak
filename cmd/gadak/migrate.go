@@ -25,8 +25,8 @@ import (
 )
 
 const migrateUsage = "usage: gadak --workspace <new name> migrate --from <workspace> [--projects A,B] [--spaces X,Y] [--skip-attachments] [--json]\n" +
-	"       gadak --workspace <linear workspace> migrate --from <workspace> --to linear --team <KEY> [--projects A,B] [--limit N] [--dry-run] [--json]\n" +
-	"       gadak --workspace <jira workspace> migrate --from <workspace> --to jira --project <KEY> [--projects A,B] [--limit N] [--skip-attachments] [--dry-run] [--json]"
+	"       gadak --workspace <linear workspace> migrate --from <workspace> --to linear --team <KEY> [--projects A,B] [--limit N] [--include-restricted] [--dry-run] [--json]\n" +
+	"       gadak --workspace <jira workspace> migrate --from <workspace> --to jira --project <KEY> [--projects A,B] [--limit N] [--skip-attachments] [--include-restricted] [--dry-run] [--json]"
 
 // cmdMigrate exports a workspace's mirror into a brand-new built-in
 // workspace (GDK-1264): mirror → issuetap fixture YAML → one-shot seed →
@@ -44,6 +44,7 @@ func cmdMigrate(args []string) error {
 	team := fs.String("team", "", "Linear team key that receives the issues (--to linear)")
 	project := fs.String("project", "", "Jira project key that receives the issues (--to jira)")
 	limit := fs.Int("limit", 0, "migrate only the first N issues by key (--to linear, --to jira)")
+	restricted := fs.Bool("include-restricted", false, "also send issues that have a security level; everyone at the target can read them there (--to linear, --to jira)")
 	dryRun := fs.Bool("dry-run", false, "print the mapping and counts without writing anything (--to linear, --to jira)")
 	jsonOut := fs.Bool("json", false, "emit JSON")
 	if wantsHelp(args) {
@@ -66,7 +67,7 @@ func cmdMigrate(args []string) error {
 		if *project != "" {
 			return fmt.Errorf("--project is the Jira destination's flag; --to linear takes --team <KEY>")
 		}
-		return migrateToLinear(target, *from, *team, *projectsFlag, *limit, *dryRun, *jsonOut)
+		return migrateToLinear(target, *from, *team, *projectsFlag, *limit, *restricted, *dryRun, *jsonOut)
 	case "jira":
 		if *team != "" {
 			return fmt.Errorf("--team is the Linear destination's flag; --to jira takes --project <KEY>")
@@ -74,7 +75,7 @@ func cmdMigrate(args []string) error {
 		if *project == "" {
 			return fmt.Errorf("--to jira needs the project that receives the issues: --project <KEY>")
 		}
-		return migrateToJira(target, *from, *project, *projectsFlag, *limit, *skipAttach, *dryRun, *jsonOut)
+		return migrateToJira(target, *from, *project, *projectsFlag, *limit, *skipAttach, *restricted, *dryRun, *jsonOut)
 	case "":
 		if *team != "" || *project != "" {
 			return fmt.Errorf("--team and --project name a destination's unit — add --to linear or --to jira (the default destination is a new built-in workspace)")
@@ -234,7 +235,7 @@ func cmdMigrate(args []string) error {
 // workspace this command runs in. No workspace is created — Linear is the
 // origin already, and `gadak sync` fills its mirror afterwards. --dry-run
 // makes no network call.
-func migrateToLinear(target, from, team, projects string, limit int, dryRun, jsonOut bool) error {
+func migrateToLinear(target, from, team, projects string, limit int, restricted, dryRun, jsonOut bool) error {
 	if team == "" {
 		return usageError("migrate", migrateUsage)
 	}
@@ -259,7 +260,7 @@ func migrateToLinear(target, from, team, projects string, limit int, dryRun, jso
 	if err != nil {
 		return err
 	}
-	opt := migrate.LinearOptions{TeamKey: team, Limit: limit, DryRun: dryRun, Progress: os.Stderr}
+	opt := migrate.LinearOptions{TeamKey: team, Limit: limit, DryRun: dryRun, IncludeRestricted: restricted, Progress: os.Stderr}
 	if srcCfg.Site != "" {
 		site := strings.TrimRight(srcCfg.Site, "/")
 		opt.AttachmentURL = func(id string) string {
@@ -406,6 +407,9 @@ func printMigrateReport(w *os.File, target, from, locale string, st *migrate.Sta
 			st.DevLinks, st.CustomIssues)
 	}
 	printSprintNotes(w, st)
+	if st.RestrictedIssues > 0 {
+		fmt.Fprintf(w, "security levels of %d issues are gone: everyone who can open the new workspace can read them\n", st.RestrictedIssues)
+	}
 	if st.DroppedLinks > 0 {
 		fmt.Fprintf(w, "links to issues outside the migrated set: %d dropped\n", st.DroppedLinks)
 	}
@@ -436,7 +440,7 @@ func printMigrateReport(w *os.File, target, from, locale string, st *migrate.Sta
 // this one carries them out first. No workspace is created; Jira is the
 // origin already, and `gadak sync` fills its mirror afterwards. --dry-run
 // makes no network call.
-func migrateToJira(target, from, project, projects string, limit int, skipAttach, dryRun, jsonOut bool) error {
+func migrateToJira(target, from, project, projects string, limit int, skipAttach, restricted, dryRun, jsonOut bool) error {
 	if target == from {
 		return fmt.Errorf("--from %s names the target workspace itself", from)
 	}
@@ -484,7 +488,7 @@ func migrateToJira(target, from, project, projects string, limit int, skipAttach
 
 	rep, runErr := migrate.ToJira(ctx, client, doc, stats, migrate.JiraOptions{
 		ProjectKey: project, Limit: limit, DryRun: dryRun, Target: tcfg,
-		SkipAttachments: skipAttach, Progress: os.Stderr, Fetch: fetch,
+		SkipAttachments: skipAttach, IncludeRestricted: restricted, Progress: os.Stderr, Fetch: fetch,
 	})
 	if rep == nil {
 		return runErr
