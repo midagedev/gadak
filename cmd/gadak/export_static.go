@@ -68,6 +68,33 @@ func demoFeaturesAllOff() map[string]bool {
 	return m
 }
 
+// dropRestricted removes from the working copy what only some people may read at
+// the origin: anybody can read the exported site.
+func dropRestricted(path string) (issues, comments int64, err error) {
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return 0, 0, err
+	}
+	defer db.Close()
+	for _, d := range []struct {
+		n     *int64
+		query string
+	}{
+		{&issues, `DELETE FROM items WHERE id IN (SELECT item_id FROM issues_raw
+			WHERE COALESCE(security_level_id, '') != '' OR COALESCE(security_level, '') != '')`},
+		{&comments, `DELETE FROM comments WHERE COALESCE(visibility_type, '') != '' OR jsd_public = 0`},
+	} {
+		res, err := db.Exec(d.query)
+		if err != nil {
+			return 0, 0, err
+		}
+		if *d.n, err = res.RowsAffected(); err != nil {
+			return 0, 0, err
+		}
+	}
+	return issues, comments, nil
+}
+
 func cmdExportStatic(args []string) error {
 	fs := newFlagSet("export-static")
 	dbPath := fs.String("db", "examples/demo.db", "snapshot database to freeze")
@@ -150,6 +177,13 @@ func cmdExportStatic(args []string) error {
 		return err
 	}
 	defer db.Close()
+	issues, comments, err := dropRestricted(workDB)
+	if err != nil {
+		return fmt.Errorf("leave out restricted content: %w", err)
+	}
+	if issues+comments > 0 {
+		fmt.Fprintf(os.Stderr, "export-static: left out %d issues with a security level and %d restricted comments\n", issues, comments)
+	}
 
 	projectList := strings.Split(*projects, ",")
 	for i := range projectList {

@@ -325,7 +325,7 @@ var helps = map[string]cmdHelp{
 		seeAlso: []string{"gadak issue", "gadak sync"},
 	},
 	"export-static": {
-		summary: "freeze a snapshot database into static JSON for a hosted demo",
+		summary: "freeze a snapshot database into static JSON for a hosted demo; issues with a security level and restricted comments are left out",
 		usage:   "gadak export-static [options] <outdir>",
 		examples: []string{
 			"gadak export-static dist/static-demo",

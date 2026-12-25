@@ -171,6 +171,52 @@ func TestExportStaticScrubProducesWhitelistOnly(t *testing.T) {
 	}
 }
 
+// Everybody can read an exported site, so what only some people may read at the
+// origin stays out, also without --scrub.
+func TestExportStaticLeavesOutRestricted(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "gadak.db")
+	if err := copyMirror(filepath.Join("..", "..", "examples", "demo.db"), src); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`
+		DELETE FROM attachments;
+		UPDATE issues_raw SET security_level_id = '10100', security_level = 'Staff' WHERE key = 'NMA-1';
+		UPDATE comments SET body_text = 'open words', body_adf = NULL WHERE item_id = (SELECT item_id FROM issues_raw WHERE key = 'NMB-140');
+		INSERT INTO comments (id, item_id, external_id, author, body_text, created_at, visibility_type, visibility_value)
+			SELECT 'c-role', item_id, 'c-role', 'Dana', 'secret words', '2026-01-01T00:00:00.000Z', 'role', 'Administrators' FROM issues_raw WHERE key = 'NMB-140';
+		INSERT INTO comments (id, item_id, external_id, author, body_text, created_at, jsd_public)
+			SELECT 'c-jsm', item_id, 'c-jsm', 'Dana', 'secret words', '2026-01-01T00:00:00.000Z', 0 FROM issues_raw WHERE key = 'NMB-140';`)
+	_ = db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := cmdExportStatic([]string{"--db", src, "--attachments", filepath.Join(t.TempDir(), "none"), out}); err != nil {
+		t.Fatal(err)
+	}
+	boot, err := os.ReadFile(filepath.Join(out, "bootstrap.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(boot), `"issue_key":"NMA-1"`) || !strings.Contains(string(boot), `"issue_key":"NMB-140"`) {
+		t.Error("the restricted issue is in bootstrap.json, or an open one is not")
+	}
+	if _, err := os.Stat(filepath.Join(out, "detail", "NMA-1.json")); !os.IsNotExist(err) {
+		t.Errorf("detail of the restricted issue: %v, want no file", err)
+	}
+	detail, err := os.ReadFile(filepath.Join(out, "detail", "NMB-140.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(detail), "secret words") || !strings.Contains(string(detail), "open words") {
+		t.Errorf("comments in the export: %.400s, want the open ones only", detail)
+	}
+}
+
 // GDK-430. The scrub bundled every content surface into one axis, and they are
 // not one axis: comments and history carry other people's words, a description
 // carries the reporter's. Publishing titles with no bodies made the backlog an
