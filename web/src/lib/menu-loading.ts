@@ -52,39 +52,65 @@ export function withMenuTimeout<T>(call: Promise<T>): Promise<T> {
   })
 }
 
+/** One id's requests, oldest first, and what they brought. */
+interface Asked<T> {
+  id: string
+  flights: Promise<T>[]
+  late: { value: T } | null
+  /** The last wait failed, so the next ask is a Retry. */
+  failed: boolean
+}
+
 /**
  * One menu's origin question, asked under the shared cap without losing a slow
  * answer (GDK-2136). On an origin that always needs longer than the cap, a menu
  * that dropped the late answer and asked again on Retry could never open.
  *
- * `id` is what the answer is valid for. A Retry joins the request still in
- * flight, and an answer that arrived after the cap is handed out once. The menu
- * that already shows its failure row is not changed under the reader.
+ * `id` is what the answer is valid for. A Retry races the request still in
+ * flight with one new one, because the old one may be dead, and an answer that
+ * arrived after the cap is handed out once. The menu that already shows its
+ * failure row is not changed under the reader.
  */
 export class LateAnswer<T> {
-  #flight: { id: string; call: Promise<T> } | null = null
-  #late: { id: string; value: T } | null = null
+  #asked: Asked<T> | null = null
 
   async ask(id: string, request: () => Promise<T>): Promise<T> {
-    const late = this.#late
-    this.#late = null
-    if (late?.id === id) return late.value
-    if (this.#flight?.id !== id) {
-      const flight = { id, call: request() }
-      this.#flight = flight
-      flight.call.then(
-        (value) => {
-          if (this.#flight !== flight) return
-          this.#flight = null
-          this.#late = { id, value }
-        },
-        () => {
-          if (this.#flight === flight) this.#flight = null
-        },
-      )
+    if (this.#asked?.id !== id) this.#asked = { id, flights: [], late: null, failed: false }
+    const asked = this.#asked
+    if (asked.late) {
+      const { value } = asked.late
+      asked.late = null
+      return value
     }
-    const value = await withMenuTimeout(this.#flight!.call)
-    this.#late = null // answered in time: the next open asks the origin again
-    return value
+    if (asked.flights.length === 0 || asked.failed) this.#send(asked, request)
+    asked.failed = false
+    // Only the newest request's refusal counts: an older one that gives up says
+    // nothing about the origin as it is now.
+    const [newest, ...older] = [...asked.flights].reverse()
+    const first = [newest!, ...older.map((call) => call.catch(() => new Promise<T>(() => {})))]
+    try {
+      const value = await withMenuTimeout(Promise.race(first))
+      asked.late = null // answered in time: the next open asks the origin again
+      return value
+    } catch (e) {
+      asked.failed = true
+      throw e
+    }
+  }
+
+  #send(asked: Asked<T>, request: () => Promise<T>): void {
+    const call = request()
+    asked.flights = [...asked.flights.slice(-1), call]
+    call.then(
+      (value) => {
+        // The first answer ends the question; a slower one is not kept for later.
+        if (!asked.flights.includes(call)) return
+        asked.flights = []
+        asked.late = { value }
+      },
+      () => {
+        asked.flights = asked.flights.filter((c) => c !== call)
+      },
+    )
   }
 }

@@ -22,6 +22,7 @@
   import { app, setOwner, terminalSession } from '../lib/store.svelte'
   import {
     createShellSession,
+    shellSessionGone,
     TERMINAL_CURSOR_BLINK_FALLBACK,
     TERMINAL_SCROLLBACK_FALLBACK,
   } from '../lib/terminal/api'
@@ -254,6 +255,7 @@
       keptSessionId = null
       void startNew().catch(onCreateFail)
     },
+    sessionGone: (id) => shellSessionGone(id, terminalSession()),
     onStatus: (s) => {
       status = s
     },

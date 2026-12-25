@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { en } from '../../../web/src/lib/i18n/en'
 import {
   apiUrl,
   absoluteApiUrl,
@@ -152,6 +153,43 @@ describe('request', () => {
     await expect(request('auth/me/', { session, fetchFn: fn })).rejects.toMatchObject({ code: 'network' })
   })
 
+  it('a write nobody answered may have been saved, a read may not (GDK-2202)', async () => {
+    const write = { session, method: 'POST', body: { text: 'x' } }
+    const dead: FetchLike = async () => {
+      throw new TypeError('Load failed')
+    }
+    const proxyPage: FetchLike = async () => new Response('<html>502</html>', { status: 502 })
+    const cutOff: FetchLike = async () => new Response('{"comm', { status: 201 })
+    for (const fetchFn of [dead, proxyPage, cutOff]) {
+      const err = await request('issues/STD-1/comment/', { ...write, fetchFn }).catch((e) => e)
+      expect(err).toMatchObject({ code: 'write_unanswered' })
+      expect(errorMessage(err)).toBe(en['write.unanswered'])
+    }
+    // Offline before the tap: nothing left the phone, so nothing to check.
+    vi.stubGlobal('navigator', { onLine: false })
+    const offline = request('issues/STD-1/comment/', { ...write, fetchFn: dead })
+    await expect(offline).rejects.toMatchObject({ code: 'network' })
+    vi.unstubAllGlobals()
+  })
+
+  it('limits the connect, follows no redirect, and puts no limit on a write', async () => {
+    const { fn, calls } = fakeFetch(200, {})
+    await request('issues/STD-1/comment/', { session, method: 'POST', body: {}, fetchFn: fn })
+    expect(calls[0].init).toMatchObject({ connectTimeout: 10_000, maxRedirections: 0 })
+    expect(calls[0].init.signal).toBeUndefined()
+    // The token must not follow a redirect to another address.
+    const moved: FetchLike = async () =>
+      new Response(null, { status: 302, headers: { Location: 'https://other.example.com/' } })
+    const read = request('auth/me/', { session, fetchFn: moved })
+    await expect(read).rejects.toMatchObject({ code: 'bad_response', status: 302 })
+  })
+
+  it('reads 204 as a success with no body', async () => {
+    const { fn } = fakeFetch(204, null)
+    const res = await request('x/', { session, method: 'DELETE', fetchFn: fn })
+    expect(res).toMatchObject({ status: 204, body: null })
+  })
+
   it('serializes POST bodies and bearer together', async () => {
     const { fn, calls } = fakeFetch(200, { changed: true })
     await request('issues/STD-1/transition/', {
@@ -233,6 +271,17 @@ describe('request', () => {
 })
 
 describe('error copy', () => {
+  it('says why a write was refused, in the words the desk uses (GDK-2202)', () => {
+    expect(errorMessage(new ApiError('jira_unavailable', 502))).toBe(en['write.jiraUnavailable'])
+    expect(errorMessage(new ApiError('credential_rejected', 401))).toBe(en['write.tokenRejected'])
+    expect(errorMessage(new ApiError('workspace_frozen', 409))).toBe(en['sync.frozen'])
+    // The origin's own sentence, with the field it names.
+    const prose = new ApiError('Not allowed here.', 400, null, {
+      error: 'Not allowed here.',
+      jira_errors: { duedate: 'Pick a later date.' },
+    })
+    expect(errorMessage(prose)).toBe('Not allowed here.; duedate: Pick a later date.')
+  })
   it('never contains the server body or a token', () => {
     for (const code of ['pairing_rejected', 'forbidden_host', 'not_found', 'weird_new_code']) {
       const msg = errorMessage(new ApiError(code, 400))

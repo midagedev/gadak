@@ -18,3 +18,4 @@
 // desk's own `category.*` words, not a phone-authored triple.
 export { categoryLabel, collator, fieldLabel, initLocale, locale, setLocale, t } from '../../../web/src/lib/i18n'
 export type { Locale, MessageKey } from '../../../web/src/lib/i18n'
+export { writeLanded, writeRejectionMessage } from '../../../web/src/lib/i18n/errors'

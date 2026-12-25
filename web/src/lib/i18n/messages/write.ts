@@ -126,8 +126,8 @@ export const write = {
   },
   'write.mirrorStale': {
     en: 'The change was saved in Jira, but the local copy could not be refreshed. Do not retry.',
-    ko: '변경은 Jira에 저장됐지만 로컬 사본을 갱신하지 못했습니다. 다시 시도하지 마세요.',
-    ja: '変更はJiraに保存されましたが、ローカルコピーを更新できませんでした。再試行しないでください。',
+    ko: '변경은 Jira에 저장됐지만 캐시를 갱신하지 못했습니다. 다시 시도하지 마세요.',
+    ja: '変更はJiraに保存されましたが、キャッシュを更新できませんでした。再試行しないでください。',
   },
   // GDK-828: the CLI sibling carries the recovery ("check the key, or run
   // `gadak sync`" — cmd/gadak/agent_issue.go); the web write path owes the same
@@ -295,6 +295,26 @@ export const write = {
     en: 'Replace',
     ko: '서식 버리고 저장',
     ja: '書式を捨てて保存',
+  },
+  'write.descriptionChanged': {
+    en: 'Somebody changed this description while you were editing. Your text is still here.',
+    ko: '편집하는 동안 다른 사람이 설명을 바꿨습니다. 입력한 내용은 그대로 있습니다.',
+    ja: '編集中にほかの人が説明を変更しました。入力した内容は残っています。',
+  },
+  'write.descriptionShowCurrent': {
+    en: 'Show current text',
+    ko: '현재 내용 보기',
+    ja: '現在の内容を見る',
+  },
+  'write.descriptionTakeCurrent': {
+    en: 'Use current text',
+    ko: '현재 내용 가져오기',
+    ja: '現在の内容を使う',
+  },
+  'write.descriptionSaveMine': {
+    en: 'Save mine anyway',
+    ko: '내 내용으로 저장',
+    ja: '自分の内容で保存',
   },
   'write.previewRefused': {
     en: 'No preview: {message}',

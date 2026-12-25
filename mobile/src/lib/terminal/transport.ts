@@ -283,20 +283,23 @@ function openDevSocket(id: string, handlers: SocketHandlers, opts: ShellSocketOp
  * The Rust dial boundary's JS half (GDK-897). shell_ws_connect
  * (src-tauri/src/shell.rs) owns the URL, the scope verdict and the Bearer
  * — the session id below is the only dial input this side ever supplies —
- * and answers with `shell-ws` events in the plugin's old message shapes,
- * so the parsing downstream did not move. Frames that arrive before the
- * first addListener are buffered and flushed on attach: the caller
- * registers its listener after connect resolves, and the serve's ring
- * replay starts the moment the socket opens.
+ * and answers with the socket's number, then with `shell-ws` events in the
+ * plugin's old message shapes, so the parsing downstream did not move. Every
+ * socket speaks through that one event; the number says whose words they are
+ * (GDK-2205). Frames that arrive before the first addListener are buffered
+ * and flushed on attach: the caller registers its listener after connect
+ * resolves, and the serve's ring replay starts the moment the socket opens.
  */
 async function rustConnect(sessionId: string): Promise<NativeWs> {
   const { invoke } = await import('@tauri-apps/api/core')
   const { listen } = await import('@tauri-apps/api/event')
   const listeners: Array<(msg: NativeWsMessage) => void> = []
-  let queued: NativeWsMessage[] | null = []
+  type Said = NativeWsMessage & { socket: number }
+  let queued: Said[] | null = []
   let closed = false
-  const unlisten = await listen<NativeWsMessage>('shell-ws', (ev) => {
-    if (closed) return
+  let socket: number | null = null
+  const unlisten = await listen<Said>('shell-ws', (ev) => {
+    if (closed || (socket !== null && ev.payload.socket !== socket)) return
     if (listeners.length === 0) {
       queued?.push(ev.payload)
       return
@@ -304,7 +307,7 @@ async function rustConnect(sessionId: string): Promise<NativeWs> {
     for (const cb of listeners) cb(ev.payload)
   })
   try {
-    await invoke('shell_ws_connect', { sessionId })
+    socket = await invoke<number>('shell_ws_connect', { sessionId })
   } catch (err) {
     unlisten()
     throw err
@@ -313,7 +316,7 @@ async function rustConnect(sessionId: string): Promise<NativeWs> {
     addListener(cb) {
       listeners.push(cb)
       if (queued) {
-        const backlog = queued
+        const backlog = queued.filter((msg) => msg.socket === socket)
         queued = null
         for (const msg of backlog) for (const cb2 of listeners) cb2(msg)
       }
@@ -324,7 +327,7 @@ async function rustConnect(sessionId: string): Promise<NativeWs> {
     },
     async send(message) {
       if (closed) return
-      await invoke('shell_ws_send', { message }).catch(() => {})
+      await invoke('shell_ws_send', { socket, message }).catch(() => {})
     },
     async disconnect() {
       if (closed) return
@@ -334,7 +337,7 @@ async function rustConnect(sessionId: string): Promise<NativeWs> {
       // only after this adapter has already stopped listening.
       for (const cb of listeners) cb({ type: 'Close' })
       unlisten()
-      await invoke('shell_ws_close').catch(() => {})
+      await invoke('shell_ws_close', { socket }).catch(() => {})
     },
   }
 }
@@ -386,9 +389,11 @@ function openPackagedSocket(
         return
       }
       native = ws
-      ws.addListener(onNativeMessage)
       opened = true
+      // Before the listener: the pane clears itself on open, and adding the
+      // listener delivers the ring replay that was already waiting.
       handlers.onOpen()
+      ws.addListener(onNativeMessage)
     })
     .catch(() => {
       finishClose()

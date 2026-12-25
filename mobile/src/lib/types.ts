@@ -364,6 +364,18 @@ export interface IssueWriteResponse {
   dropped?: string[]
 }
 
+/** `description_md` is the text as the server now presents it, the next
+ *  save's `base`: its spelling can differ from what was typed. Absent from an
+ *  older server. */
+export interface DescriptionWriteResponse extends IssueWriteResponse {
+  description_md?: string
+}
+
+/** POST `<key>/comment/`: the comment as it was filed, beside the row. */
+export interface CommentWriteResponse extends IssueWriteResponse {
+  comment?: Omit<DetailComment, 'raw_body'> & Partial<Pick<DetailComment, 'raw_body'>>
+}
+
 /** The four pick sheets' fields (GDK-1964): the word a landed save's toast
  *  names, resolved through the shared fieldLabel(). */
 export type WriteField = 'assignee' | 'priority' | 'labels' | 'due'

@@ -179,7 +179,7 @@ out; system back = the same edge; the root has no exit):
 
 | Screen | Enter from | Exit |
 |---|---|---|
-| PairGate | boot (no pairing) · token rejected | successful pair → the list |
+| PairGate | boot (no pairing) · token rejected | successful pair → the list · a tap on another host this phone is paired with |
 | List (owner = scope) | boot default · palette pick | — (root) |
 | This list (sheet) | the heading's chevron (44pt) | the chevron again · Cancel (44pt) · scrim · system back · its scope row (→ Palette) |
 | Palette | the header magnifier (44pt) · the sheet's scope row | the magnifier again · the heading · Cancel (44pt) · system back · picking an owner or a row |
@@ -340,8 +340,11 @@ the transition *action* lives with compose and send.
 - **Snapshot model.** `GET issues/bootstrap/` with `If-None-Match` is the
   read path; the full lite snapshot is the phone's mirror. Cached in
   `localStorage` (guarded try/catch — over-quota mirrors simply skip the
-  cache and refetch). Sync on boot, on foreground (`visibilitychange`), and
-  on freshness-chip tap. The view list is cached the same way and under the
+  cache and refetch). The tag is a version number, not a workspace, so it is
+  stored with its host and sent to that host only. Sync on boot, on
+  foreground (`visibilitychange`), and on freshness-chip tap. A sync with no
+  answer after 10 s is shown as offline and no longer holds up the next one;
+  its answer still counts if it comes. The view list is cached the same way and under the
   same guard, so a restored scope paints its own name on the first frame
   instead of flashing the default. `issues/delta/` is a v2 optimization once a mirror
   large enough to hurt is measured.
@@ -408,15 +411,24 @@ the transition *action* lives with compose and send.
   `GET issues/pages/{key}/`; the phone paints `body_text` (plain text, filled
   from ADF by the same walker FTS indexes) and never ADF. A page is read for
   its body, so comments follow the body here (issue Detail stays comments-first).
-  No composer, no page writes.
+  A comment is the only page write (GDK-1873).
 - **Search** is local-first: instant key/summary substring over the snapshot
   while typing, merged with debounced server `issues/search/` results (body
   and comment matches the snapshot cannot see). Page hits arrive with that
   reply in `pages[]` and paint a Documents section below the issue rows;
   they are not merged into one undifferentiated list.
-- **Writes** (`comment`, `transition`) go through origin and re-sync after —
-  the app never mutates the snapshot except as an optimistic overlay that a
-  failed write rolls back. Frequent writes get no confirm dialog (§7 of
+- **Sessions.** Everything that enters or leaves a host goes through one
+  reset, which raises a session number; an answer to a question from an
+  earlier session is dropped after every await.
+- **Writes** go through origin and re-sync after. The row a write brings back
+  goes into the list at once, and an open detail follows its row. `land()` in `lib/writes.ts` is the one owner of what the end of
+  a write means: saved, also when only the copy could not
+  be re-read, clears the typed text; refused or never answered keeps it, and
+  "never answered" says that it may be saved. A write has no time limit beyond
+  connecting, and nothing sends one twice by itself. A description is saved
+  over the text it was written on (`base`): when that changed meanwhile, the
+  editor shows the other text and leaves the choice to the person. Labels go
+  out as what was added and removed. Frequent writes get no confirm dialog (§7 of
   UX_PRINCIPLES); the one destructive rarity, Unpair, uses the house two-step
   arm (tap → armed red "Tap again" → 3s auto-disarm).
 - **Serve-scope pairing.** A serve-scope token opens the whole mirror REST
@@ -556,6 +568,8 @@ apologize, never quote server internals.
 - **iOS contract (§4.1–4.2)** — `npm run lint:ios`. Only `src/app.css` may
   mention `env(safe-area-inset-*)`. No CSS `vh` / `dvh` / `svh` / `lvh` units
   under `src/` (a comment that names the ban is not a unit).
+- **Shell socket** — `npm run test:rust`: `src-tauri/shell-socket/` against a
+  real WebSocket on loopback, without Tauri or a device.
 - **Viewport geometry** — `npm run viewport-gate` (from `mobile/`; also
   `bash mobile/scripts/viewport-gate.sh` from the repo root). Playwright at
   402×874 against `gadak demo` and a **built** bundle: the gate runs
@@ -632,7 +646,7 @@ apologize, never quote server internals.
   `npm test`. The packaged webview may only `connect` to its own origin:
   `'self'` and nothing else. Every network path is either same-origin
   (the demo bundle's `window.fetch`, the dev `/api` proxy) or native and
-  outside CSP entirely (`plugin-http`, `plugin-websocket`); tauri's own iOS
+  outside CSP entirely (`plugin-http`, the shell socket in Rust); tauri's own iOS
   IPC tries an `ipc://localhost` fetch, is refused by this same policy, and
   falls back to `window.ipc.postMessage` — measured in the tauri 2.11.5
   crate's `scripts/ipc-protocol.js`, so `'self'` costs nothing there. No dev
@@ -684,20 +698,21 @@ after the probe passes.
 | Build | Socket | Why |
 |---|---|---|
 | dev | plain `WebSocket` through vite's `/api` proxy | the proxy makes the serve loopback and same-origin, and a loopback peer needs no Bearer at all (`terminalGate`) |
-| packaged | native WebSocket (`tauri-plugin-websocket`) | a webview `WebSocket` cannot set `Authorization`, and its `tauri://localhost` origin is not the serve's — `browser_guard.go` origin-checks upgrades. A native client sends no `Origin`, which the guard allows, and can set the header. |
+| packaged | native WebSocket (the `shell_ws_*` commands in `src-tauri/src/shell.rs`) | a webview `WebSocket` cannot set `Authorization`, and its `tauri://localhost` origin is not the serve's — `browser_guard.go` origin-checks upgrades. A native client sends no `Origin`, which the guard allows, and can set the header. |
 
 The same split, for the same reason, as `lib/api.ts`'s `fetch`. The wire
 vocabulary is not re-spelled here: `web/src/lib/terminal/protocol.ts` is
 imported, the way `app.css` imports the web tokens.
 
-**The endpoint check is ours, not the platform's.** `http:default` in
-`capabilities/default.json` is URL-scoped to `https://*.ts.net` and
-loopback; the websocket permission has no such allowlist. The replacement is
-`assertPairedWsUrl(endpoint, url)` in `lib/terminal/transport.ts` — scheme,
-host and port must equal the stored pairing endpoint, so a shell can be
-opened only on the machine this phone paired with. It is a tested pure
-function rather than an inline `if` because it is the only thing standing
-where a platform allowlist would otherwise stand.
+**The endpoint check is ours, not the platform's.** No capability covers the
+socket, so the Rust side builds the URL from the stored pairing, holds it to
+the same list as `http:default` (`endpoint_in_scope`) and reads the token
+itself; the webview supplies a session id and nothing else (GDK-897).
+
+**One socket at a time**. `src-tauri/shell-socket/` closes the old
+socket when a new one is claimed, also one that is still dialling, and every
+`shell-ws` event carries its socket's number, so the last words of the shell
+just left cannot reach the pane that replaced it.
 
 ### 10.3 Input — the part that is phone-only
 
@@ -737,9 +752,11 @@ every time the screen locks. iOS freezes the webview when the app
 backgrounds, so the socket dies and the 60 s server-side grace starts. The
 phone therefore reattaches on `visibilitychange → visible` **immediately**,
 without waiting out the backoff schedule, and the ring replay is the first
-binary frame. Past the grace the session is gone and the phone says so and
-offers a new one — the same ended-state contract the desktop pane has, just
-reached far more often.
+binary frame. A dial that fails proves nothing about the session, because the
+tailnet needs a moment too: the phone keeps dialling the same one and asks the
+serve's session list, and only that answer ends it. Past the grace
+the session is gone and the phone says so and offers a new one — the same
+ended-state contract the desktop pane has, just reached far more often.
 
 ### 10.5 A refusal keeps its own sentence (GDK-1121)
 

@@ -85,6 +85,11 @@ export interface TerminalDriverHost {
   /** A kept-session socket never opened on activation: the surface
    *  recreates a session (its own startNew, with its own fail path). */
   onRecreate(): void
+  /** Asks the server whether `id` no longer exists. A socket that never
+   *  opened cannot tell a dead session from a network that is not up yet, so
+   *  with this hook the driver keeps reconnecting and recreates only on a
+   *  yes; a rejection is no answer. Absent = recreate at once. */
+  sessionGone?(id: string): Promise<boolean>
   /** Paint hook — the surface assigns this to its status state. */
   onStatus(status: DriverStatus): void
   /** The pane's "a socket is attached" flag (data-attached, and the
@@ -270,7 +275,12 @@ class Driver implements TerminalDriver {
           return
         }
         if (neverOpened && opts.recreateOnFail) {
-          this.#host.onRecreate()
+          if (!this.#host.sessionGone) {
+            this.#host.onRecreate()
+            return
+          }
+          this.#scheduleReconnect(id, true)
+          if (this.#phase === 'reconnecting') this.#recreateIfGone(id)
           return
         }
         if (neverOpened && opts.afterCreate) {
@@ -399,7 +409,23 @@ class Driver implements TerminalDriver {
     return { cols, rows }
   }
 
-  #scheduleReconnect(id: string): void {
+  #recreateIfGone(id: string): void {
+    this.#host.sessionGone?.(id).then(
+      (gone) => {
+        // The ladder ran on meanwhile: the pane may be live, over, or on
+        // another session by now.
+        if (!gone || this.#disposed || this.#currentId !== id || this.#liveNow) return
+        if (this.#phase === 'ended' || this.#phase === 'unavailable') return
+        clearTimeout(this.#reconnectTimer)
+        this.#reconnectTimer = undefined
+        this.detach()
+        this.#host.onRecreate()
+      },
+      () => {},
+    )
+  }
+
+  #scheduleReconnect(id: string, recreateOnFail = false): void {
     if (this.#since === 0) this.#since = Date.now()
     if (Date.now() - this.#since >= TERMINAL_GRACE_MS) {
       this.#phase = 'ended'
@@ -416,7 +442,7 @@ class Driver implements TerminalDriver {
     this.#attempt += 1
     this.#reconnectTimer = setTimeout(() => {
       if (this.#disposed) return
-      this.attach(id, { afterCreate: false })
+      this.attach(id, { afterCreate: false, recreateOnFail })
     }, delay)
   }
 }

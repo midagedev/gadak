@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { knownLabels, sameLabels, splitLabelInput } from './labels'
+import { applyLabelEdits, knownLabels, labelDelta, splitLabelInput, toggleLabel } from './labels'
 
 /*
  * The label picker's rows (GDK-1871). The serve has no labels catalog, so
@@ -57,16 +57,19 @@ describe('splitLabelInput — whitespace separates labels, it does not sit insid
   })
 })
 
-describe('sameLabels — the armed test on the Save', () => {
-  it('ignores order', () => {
-    expect(sameLabels(['b', 'a'], ['a', 'b'])).toBe(true)
+describe('label edits — what the person did, over a row that may move (GDK-2158)', () => {
+  it('a toggle on and off again is no edit', () => {
+    const on = toggleLabel(new Map(), ['a'], 'b')
+    expect(labelDelta(on)).toEqual({ add: ['b'], remove: [] })
+    expect(toggleLabel(on, ['a'], 'b').size).toBe(0)
+    const off = toggleLabel(new Map(), ['a'], 'a')
+    expect(labelDelta(off)).toEqual({ add: [], remove: ['a'] })
+    expect(toggleLabel(off, ['a'], 'a').size).toBe(0)
   })
-  it('sees an addition, a removal and a swap', () => {
-    expect(sameLabels(['a'], ['a', 'b'])).toBe(false)
-    expect(sameLabels(['a', 'b'], ['a'])).toBe(false)
-    expect(sameLabels(['a', 'b'], ['a', 'c'])).toBe(false)
-  })
-  it('two empty sets are the same set', () => {
-    expect(sameLabels([], [])).toBe(true)
+
+  it('a label somebody else put on meanwhile shows, and is not in the delta', () => {
+    const edits = toggleLabel(new Map(), ['a'], 'b')
+    expect(applyLabelEdits(['a', 'theirs'], labelDelta(edits))).toEqual(['a', 'theirs', 'b'])
+    expect(labelDelta(edits)).toEqual({ add: ['b'], remove: [] })
   })
 })

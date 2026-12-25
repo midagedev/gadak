@@ -54,6 +54,10 @@ export interface DraftRow {
   /** The composer's subject: an issue key, or a page id for 'page-comment'. */
   issueKey: string
   text: string
+  /** The server's text this one was written over (descriptions). Kept so a
+   *  draft restored days later cannot pass for an edit of today's text
+   *  (GDK-2201). Absent from the other kinds and from older builds' rows. */
+  base?: string
   /** ISO timestamp of the last save; eviction order. */
   updatedAt: string
 }
@@ -103,17 +107,22 @@ function isDraftRow(value: unknown): value is DraftRow {
   )
 }
 
-function storageKey(): string {
-  return hostKey(DRAFTS_KEY, getActiveHostId())
+/** A composer can outlive its host: switching moves the active pointer before
+ *  the screen is torn down, and the text it still owes belongs to the host it
+ *  was typed on (GDK-2204). Such a caller names the host. */
+type HostId = ReturnType<typeof getActiveHostId>
+
+function storageKey(host: HostId): string {
+  return hostKey(DRAFTS_KEY, host)
 }
 
 function emptyDoc(): DraftsDoc {
   return { schema: SCHEMA, drafts: [] }
 }
 
-function readDoc(): DraftsDoc {
+function readDoc(host: HostId): DraftsDoc {
   try {
-    const raw = localStorage.getItem(storageKey())
+    const raw = localStorage.getItem(storageKey(host))
     if (!raw) return emptyDoc()
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null) return emptyDoc()
@@ -130,9 +139,9 @@ function readDoc(): DraftsDoc {
  * address — an older build must not flatten a newer schema's drafts.
  * Unparseable bytes are replaced: they hold nothing this or any build reads.
  */
-function writeDoc(doc: DraftsDoc): void {
+function writeDoc(doc: DraftsDoc, host: HostId): void {
   try {
-    const key = storageKey()
+    const key = storageKey(host)
     const raw = localStorage.getItem(key)
     if (raw) {
       let parsed: unknown = null
@@ -152,11 +161,20 @@ function writeDoc(doc: DraftsDoc): void {
   }
 }
 
+function findDraft(kind: StoredDraftKind, issueKey: string): DraftRow | undefined {
+  if (isDemoSession()) return undefined
+  return readDoc(getActiveHostId()).drafts.find((d) => d.kind === kind && d.issueKey === issueKey)
+}
+
 /** The saved text for a composer on an issue, or null when there is none. */
 export function loadDraft(kind: StoredDraftKind, issueKey: string): string | null {
-  if (isDemoSession()) return null
-  const row = readDoc().drafts.find((d) => d.kind === kind && d.issueKey === issueKey)
-  return row ? row.text : null
+  return findDraft(kind, issueKey)?.text ?? null
+}
+
+/** What that text was written over; null when it was saved without saying. */
+export function loadDraftBase(kind: StoredDraftKind, issueKey: string): string | null {
+  const base = findDraft(kind, issueKey)?.base
+  return typeof base === 'string' ? base : null
 }
 
 /**
@@ -165,15 +183,21 @@ export function loadDraft(kind: StoredDraftKind, issueKey: string): string | nul
  * Replaces in place for the same (kind, issueKey); past MAX_DRAFTS the
  * oldest by updatedAt (insertion order breaking ties) is evicted.
  */
-export function saveDraft(kind: StoredDraftKind, issueKey: string, text: string): void {
+export function saveDraft(
+  kind: StoredDraftKind,
+  issueKey: string,
+  text: string,
+  { base, host = getActiveHostId() }: { base?: string; host?: HostId } = {},
+): void {
   if (isDemoSession()) return
   if (text.trim() === '') {
-    clearDraft(kind, issueKey)
+    clearDraft(kind, issueKey, host)
     return
   }
-  const doc = readDoc()
+  const doc = readDoc(host)
   const drafts = doc.drafts.filter((d) => !(d.kind === kind && d.issueKey === issueKey))
-  drafts.push({ kind, issueKey, text, updatedAt: new Date().toISOString() })
+  const updatedAt = new Date().toISOString()
+  drafts.push({ kind, issueKey, text, ...(base !== undefined ? { base } : {}), updatedAt })
   while (drafts.length > MAX_DRAFTS) {
     let oldest = 0
     for (let i = 1; i < drafts.length; i++) {
@@ -181,22 +205,26 @@ export function saveDraft(kind: StoredDraftKind, issueKey: string, text: string)
     }
     drafts.splice(oldest, 1)
   }
-  writeDoc({ schema: SCHEMA, drafts })
+  writeDoc({ schema: SCHEMA, drafts }, host)
 }
 
 /** Forgets a composer's draft on an issue. Quiet no-op when there is none. */
-export function clearDraft(kind: StoredDraftKind, issueKey: string): void {
+export function clearDraft(
+  kind: StoredDraftKind,
+  issueKey: string,
+  host: HostId = getActiveHostId(),
+): void {
   if (isDemoSession()) return
-  const doc = readDoc()
+  const doc = readDoc(host)
   const drafts = doc.drafts.filter((d) => !(d.kind === kind && d.issueKey === issueKey))
   if (drafts.length === doc.drafts.length) return
-  writeDoc({ schema: SCHEMA, drafts })
+  writeDoc({ schema: SCHEMA, drafts }, host)
 }
 
 /** Every draft under the active host, newest first. */
 export function listDrafts(): { kind: StoredDraftKind; issueKey: string; updatedAt: string }[] {
   if (isDemoSession()) return []
-  return readDoc()
+  return readDoc(getActiveHostId())
     .drafts.map(({ kind, issueKey, updatedAt }) => ({ kind, issueKey, updatedAt }))
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
 }

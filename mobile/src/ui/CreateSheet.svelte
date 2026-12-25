@@ -37,12 +37,15 @@
   import Sheet from './Sheet.svelte'
   import AttachChips, { type AttachChip } from './AttachChips.svelte'
   import { t, fieldLabel } from '../lib/i18n'
-  import { ApiError, errorMessage } from '../lib/api'
+  import { ApiError, apiSession, errorMessage } from '../lib/api'
   import { checkUploadable, uploadAttachment } from '../lib/attach'
   import { attachAll, createReady } from '../lib/create-attach'
-  import { createIssue, getCreateMeta } from '../lib/writes'
-  import { openIssue, sync } from '../lib/store.svelte'
-  import { CREATE_DRAFT_SUBJECT, clearDraft, loadDraft, saveDraft } from '../lib/drafts'
+  import { createIssue, getCreateMeta, land, uploadErrorMessage, type Landed } from '../lib/writes'
+  import { app, landIssue, openIssue, sessionNumber, sync } from '../lib/store.svelte'
+  import { showToast } from '../lib/toast.svelte'
+  import { CREATE_DRAFT_SUBJECT, loadDraft } from '../lib/drafts'
+  import { DraftSaver, flushOnLeave } from '../lib/draft-saver'
+  import type { IssueWriteResponse } from '../lib/types'
 
   /*
    * The create sheet (GDK-1497 A2), extracted from Issues.svelte so a second
@@ -86,7 +89,11 @@
   /** One muted line, dismissed by the first keystroke in either field. */
   let restored = $state(summaryDraft !== null || descDraft !== null)
 
+  /** This host's slot, kept: an answer that comes after a switch belongs to
+   *  the host that was asked (GDK-2204). */
   const cache = cacheFor()
+  // The serve can write by now: a credential was added since the refusal.
+  if (app.writes === 'on') delete cache.refusedSentence
   let projects = $state<CreateMetaProject[]>(cache.projects ?? [])
   let metaLoaded = $state(cache.projects !== undefined)
   let writesOff = $state(cache.refusedSentence !== undefined)
@@ -186,7 +193,7 @@
       try {
         const res = await getCreateMeta()
         projects = res.projects
-        cacheFor().projects = res.projects
+        cache.projects = res.projects
         const list = projects.filter((p) => (p.issue_types ?? []).some((ty) => !ty.subtask))
         if (!parent && list.length > 1) project = list[0].key
         metaLoaded = true
@@ -196,7 +203,7 @@
           // readable — the person can still read what they meant to file.
           writesOff = true
           writesOffSentence = errorMessage(err)
-          cacheFor().refusedSentence = writesOffSentence
+          cache.refusedSentence = writesOffSentence
           return
         }
         // A serve whose catalog cannot be read still creates: with one
@@ -206,82 +213,34 @@
     })()
   }
 
-  /* ── Draft debounce. Plain lets, not $state: nothing renders them, and
-   *  the effect's teardown must read them after the last render. Same pair
-   *  of handles, same 250 ms, as Detail.svelte and PageDetail.svelte. */
-  let summaryTimer: ReturnType<typeof setTimeout> | null = null
-  let summaryOwed: string | null = null
-  let descTimer: ReturnType<typeof setTimeout> | null = null
-  let descOwed: string | null = null
+  const summarySaver = new DraftSaver('create-summary', subject)
+  const descSaver = new DraftSaver('create-description', subject)
+  $effect(() => flushOnLeave(summarySaver, descSaver))
 
   function onSummaryInput(next: string): void {
     restored = false
-    summaryOwed = next
-    if (summaryTimer) clearTimeout(summaryTimer)
-    summaryTimer = setTimeout(() => {
-      summaryTimer = null
-      summaryOwed = null
-      saveDraft('create-summary', subject, next)
-    }, 250)
+    summarySaver.queue(next)
   }
 
   function onDescInput(next: string): void {
     restored = false
-    descOwed = next
-    if (descTimer) clearTimeout(descTimer)
-    descTimer = setTimeout(() => {
-      descTimer = null
-      descOwed = null
-      saveDraft('create-description', subject, next)
-    }, 250)
+    descSaver.queue(next)
   }
-
-  /** Writes what the debounces still owe, now. Storage is synchronous, so
-   *  this is safe from an effect teardown and from a create's first line. */
-  function flushDrafts(): void {
-    const owedSummary = summaryOwed
-    const owedDesc = descOwed
-    if (summaryTimer) clearTimeout(summaryTimer)
-    if (descTimer) clearTimeout(descTimer)
-    summaryTimer = descTimer = null
-    summaryOwed = descOwed = null
-    if (owedSummary !== null) saveDraft('create-summary', subject, owedSummary)
-    if (owedDesc !== null) saveDraft('create-description', subject, owedDesc)
-  }
-
-  $effect(() => {
-    /*
-     * An app switch is not a teardown — iOS freezes the webview with the
-     * sheet still mounted, so a 250 ms debt would die there. pagehide is the
-     * one event this webview is guaranteed before that (and before a
-     * reload); visibilitychange catches the background that never unloads.
-     * Same reasoning, same pair, as the other two composers.
-     */
-    const onHidden = () => {
-      if (document.visibilityState === 'hidden') flushDrafts()
-    }
-    window.addEventListener('pagehide', flushDrafts)
-    document.addEventListener('visibilitychange', onHidden)
-    return () => {
-      window.removeEventListener('pagehide', flushDrafts)
-      document.removeEventListener('visibilitychange', onHidden)
-      flushDrafts()
-    }
-  })
 
   async function create(): Promise<void> {
     const title = summary.trim()
     if (!createReady(summary, uploading) || creating || writesOff) return
     // The drafts go to storage before the POST, not after: a refused create
     // must leave them there, and a landed one clears them below.
-    flushDrafts()
-    saveDraft('create-summary', subject, summary)
-    saveDraft('create-description', subject, desc)
+    summarySaver.save(summary)
+    descSaver.save(desc)
     creating = true
     createError = null
-    let key: string
+    const session = sessionNumber()
+    const serve = apiSession()
+    let landed: Landed<IssueWriteResponse>
     try {
-      const res = await createIssue({
+      landed = await land(createIssue({
         summary: title,
         ...(desc.trim() !== '' ? { description_text: desc } : {}),
         // A child goes where its parent lives. The project key is empty only
@@ -290,13 +249,12 @@
         ...(parent ? { parent: parent.key } : {}),
         ...(parent && parent.projectKey !== '' ? { project_key: parent.projectKey } : {}),
         ...(!parent && project !== '' ? { project_key: project } : {}),
-      })
-      key = res.issue.issue_key
+      }))
     } catch (err) {
       if (err instanceof ApiError && err.code === 'credential_required') {
         writesOff = true
         writesOffSentence = errorMessage(err)
-        cacheFor().refusedSentence = writesOffSentence
+        cache.refusedSentence = writesOffSentence
         return
       }
       createError = errorMessage(err)
@@ -310,8 +268,20 @@
      * lib/create-attach.ts's attachAll cannot throw — that is its contract —
      * so there is no branch out of this function that forgets the key.
      */
-    clearDraft('create-summary', subject)
-    clearDraft('create-description', subject)
+    summarySaver.clear()
+    descSaver.clear()
+    const { res, notice } = landed
+    if (notice) showToast(notice, 'info')
+    if (!res) {
+      // Filed, but the server could not say under which key: nothing to open,
+      // and nowhere to put the photos.
+      if (picked.length > 0) showToast(t('write.attachFailed', { name: picked[0].file.name }), 'error')
+      void sync()
+      onclose()
+      return
+    }
+    const key = res.issue.issue_key
+    landIssue(res.issue, session)
     // The title and description stay on screen while the photos cross the
     // wire — a sheet showing only a chip and "Uploading… (1)" read as a
     // half-reset form in the vision pass. They clear once the uploads have
@@ -319,12 +289,12 @@
     // still-visible title cannot arm a second create meanwhile.
 
     const files = picked.map((p) => p.file)
-    let failed: { name: string }[] = []
+    let failed: { name: string; err: unknown }[] = []
     if (files.length > 0) {
       uploading = files.length
       const out = await attachAll(key, files, async (k, file) => {
         try {
-          return await uploadAttachment(k, file)
+          return await land(uploadAttachment(k, file, { session: serve }))
         } finally {
           uploading -= 1
         }
@@ -335,6 +305,9 @@
     summary = ''
     desc = ''
     void sync()
+    // The person went to another host while this ran: the key means another
+    // issue there, or none.
+    if (session !== sessionNumber()) return
 
     if (failed.length > 0) {
       // The issue landed; only the picture did not. The sheet stays open with
@@ -343,7 +316,7 @@
       // to attach it from Detail — where the picker uploads on pick. The
       // title is already cleared, so the create control is disabled and this
       // cannot become a second issue.
-      createError = t('write.attachFailed', { name: failed[0].name })
+      createError = uploadErrorMessage(failed[0].name, failed[0].err)
       openIssue(key)
       return
     }

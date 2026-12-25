@@ -136,10 +136,11 @@ describe('withMenuTimeout (GDK-1566)', () => {
 })
 
 describe('LateAnswer (GDK-2136)', () => {
-  test('a Retry joins the request in flight, and an answer after the cap is not lost', async () => {
+  test('a Retry keeps the request in flight, and an answer after the cap is not lost', async () => {
     // Blocks: an origin that always needs 7 s never opening the status menu.
+    // The new request a Retry adds is the next test's.
     const d = deferred<string>()
-    const request = vi.fn(() => d.promise)
+    const request = vi.fn(() => (request.mock.calls.length === 1 ? d.promise : new Promise<string>(() => {})))
     const answers = new LateAnswer<string>()
 
     const first = eventsOf(answers.ask('A', request))
@@ -151,13 +152,88 @@ describe('LateAnswer (GDK-2136)', () => {
     d.resolve('transitions')
     await vi.advanceTimersByTimeAsync(1)
     expect(retry.value()).toBe('transitions')
+  })
+
+  test('a Retry gets past a request that will never answer', async () => {
+    // Blocks: every Retry waiting out the cap on the one dead request.
+    const request = vi
+      .fn<() => Promise<string>>()
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValue('transitions')
+    const answers = new LateAnswer<string>()
+    eventsOf(answers.ask('A', request))
+    await vi.advanceTimersByTimeAsync(MENU_ORIGIN_TIMEOUT_MS)
+    const retry = eventsOf(answers.ask('A', request))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(retry.value()).toBe('transitions')
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  test('a menu closed and opened again before the cap asks nothing new', async () => {
+    const d = deferred<string>()
+    const request = vi.fn(() => d.promise)
+    const answers = new LateAnswer<string>()
+    eventsOf(answers.ask('A', request))
+    await vi.advanceTimersByTimeAsync(1_000)
+    const again = eventsOf(answers.ask('A', request))
+    d.resolve('transitions')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(again.value()).toBe('transitions')
     expect(request).toHaveBeenCalledTimes(1)
   })
 
+  test('on a Retry the new request speaks for the origin, not the old one giving up', async () => {
+    const old = deferred<string>()
+    const fresh = deferred<string>()
+    const answers = new LateAnswer<string>()
+    eventsOf(answers.ask('A', () => old.promise))
+    await vi.advanceTimersByTimeAsync(MENU_ORIGIN_TIMEOUT_MS)
+    const retry = eventsOf(answers.ask('A', () => fresh.promise))
+    old.reject(new Error('gave up'))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(retry.calls).toEqual([])
+    fresh.reject(new Error('refused'))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(retry.error()).toEqual(new Error('refused'))
+  })
+
+  test('a Retry after a refusal asks again, although an older request still hangs', async () => {
+    const answers = new LateAnswer<string>()
+    eventsOf(answers.ask('A', () => new Promise(() => {})))
+    await vi.advanceTimersByTimeAsync(MENU_ORIGIN_TIMEOUT_MS)
+    await expect(answers.ask('A', () => Promise.reject(new Error('refused')))).rejects.toThrow('refused')
+    const retry = eventsOf(answers.ask('A', async () => 'transitions'))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(retry.value()).toBe('transitions')
+  })
+
+  test("one issue's answer never opens another issue's menu", async () => {
+    // Late in both ways: while B is waiting, and before B is asked for.
+    const [a, b] = [deferred<string>(), deferred<string>()]
+    const answers = new LateAnswer<string>()
+    eventsOf(answers.ask('A', () => a.promise))
+    await vi.advanceTimersByTimeAsync(MENU_ORIGIN_TIMEOUT_MS)
+    const forB = eventsOf(answers.ask('B', () => b.promise))
+    a.resolve('late A')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(forB.calls).toEqual([])
+    b.resolve('B')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(forB.value()).toBe('B')
+    expect(await answers.ask('B', async () => 'fresh B')).toBe('fresh B')
+
+    const again = deferred<string>()
+    eventsOf(answers.ask('A', () => again.promise))
+    await vi.advanceTimersByTimeAsync(MENU_ORIGIN_TIMEOUT_MS)
+    again.resolve('late A')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await answers.ask('B', async () => 'fresh B')).toBe('fresh B')
+  })
+
   test('a late answer is handed out once, and only for what it was asked about', async () => {
-    const slow = deferred<string>()
     const answers = new LateAnswer<string>()
     const lose = async () => {
+      const slow = deferred<string>()
       eventsOf(answers.ask('A', () => slow.promise))
       await vi.advanceTimersByTimeAsync(MENU_ORIGIN_TIMEOUT_MS)
       slow.resolve('late A')

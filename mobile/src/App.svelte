@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { fly } from 'svelte/transition'
   import { initLocale } from './lib/i18n'
   import { t } from './lib/i18n'
@@ -58,7 +59,10 @@
   // survives a switch back. Two push layers above them, never both: the
   // Settings screen and the Detail.
   $effect(() => {
-    void boot()
+    // Untracked: boot() reads store state it also writes, and ran two or three
+    // times per launch. A second run is a new session, which drops the issue
+    // a cold link opened.
+    untrack(() => void boot())
     return startClock()
   })
 

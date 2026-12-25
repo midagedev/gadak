@@ -998,6 +998,11 @@ export const shell = {
     ko: '오프라인 — 캐시된 데이터를 표시 중',
     ja: 'オフライン—キャッシュを表示中',
   },
+  'app.descriptionTakeBack': {
+    en: 'Back to my text',
+    ko: '내가 쓴 내용으로',
+    ja: '自分の内容に戻す',
+  },
   'app.demoBadge': {
     en: 'Demo',
     ko: '데모',

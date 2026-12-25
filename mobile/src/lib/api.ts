@@ -7,14 +7,14 @@
 //   packaged — @tauri-apps/plugin-http (native reqwest: no Origin header,
 //              no CORS) against the paired endpoint with the Keychain token.
 //
-// Error bodies are `{"error": code}`. The code is mapped to copy in
-// errorMessage(); the raw body is never echoed into the UI, and the token
-// never appears in an error, a log line, or a URL.
+// Error bodies are `{"error": code}`. errorMessage() maps the code to copy;
+// the one text it passes on is the origin's own reason for refusing a write.
+// The token never appears in an error, a log line, or a URL.
 
 import { demoRequest, isDemoSession } from './demo'
 import { inDialScope, loopbackAllowedHere } from './dial-scope'
 import { runtimeMode } from './runtime'
-import { t } from './i18n'
+import { t, writeRejectionMessage } from './i18n'
 import { classifyRefusal, REFUSAL_KEYS } from './terminal/refusal'
 import type { ApiError as WebApiError } from '../../../web/src/lib/api'
 
@@ -26,6 +26,12 @@ export interface ApiSession {
 }
 
 let session: ApiSession = { endpoint: '', token: null }
+
+/** The session as it is now, for a flow of several requests that must all go
+ *  to the serve the first one went to (GDK-2204). */
+export function apiSession(): ApiSession {
+  return session
+}
 
 export function configureApi(s: ApiSession): void {
   session = s
@@ -142,6 +148,21 @@ export const ACTOR_NAME_HEADER = 'X-Gadak-Actor-Name'
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>
 
+/**
+ * What the packaged transport is told beside the request (plugin-http's
+ * ClientOptions; window.fetch ignores both). It has no limits of its own: a
+ * host that is down would hold a request for the OS's own minute, and a
+ * redirect would be followed with the token to wherever it points. Only the
+ * connect is limited. A write that got through has no limit, because giving
+ * up on it would not undo it (GDK-2207).
+ */
+const NATIVE_LIMITS = { connectTimeout: 10_000, maxRedirections: 0 }
+
+/** A request that changes something, so "no answer" is not "not done". */
+function isWrite(opts: RequestOpts): boolean {
+  return (opts.method ?? 'GET') !== 'GET'
+}
+
 async function pickFetch(): Promise<FetchLike> {
   // Dev rides the page's own fetch through the vite proxy; hosted does the
   // same against the serve origin it was loaded from (GDK-1966) — the
@@ -226,24 +247,34 @@ async function dial(path: string, opts: RequestOpts): Promise<Response> {
   const doFetch = opts.fetchFn ?? (await pickFetch())
   const headers = apiHeaders(s.token, opts.body !== undefined, actorName)
   if (opts.etag) headers['If-None-Match'] = opts.etag
+  // Known before the tap: such a request never leaves the phone.
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false
   let res: Response
   try {
-    res = await doFetch(url, {
+    const init: RequestInit & typeof NATIVE_LIMITS = {
+      ...NATIVE_LIMITS,
       method: opts.method ?? 'GET',
       headers,
       // The FormData goes through untouched — serializing it is the
       // runtime's job, and so is the Content-Type that names its boundary.
       body: opts.form ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
       signal: opts.signal,
-    })
+    }
+    res = await doFetch(url, init)
   } catch (err) {
     // A caller-initiated abort is not a network verdict; the caller already
     // knows (it aborted) and drops the result by sequence, not by error.
     if (opts.signal?.aborted) throw err
-    throw new ApiError('network', 0)
+    throw new ApiError(isWrite(opts) && !offline ? 'write_unanswered' : 'network', 0)
+  }
+  // No route of the server answers one: this is not the server talking.
+  if (res.status >= 300 && res.status < 400 && res.status !== 304) {
+    throw new ApiError('bad_response', res.status)
   }
   if (res.status !== 304 && !res.ok) {
-    let code = 'internal_error'
+    // A 5xx without the server's own document is a proxy's: the write behind
+    // it may have gone through.
+    let code = isWrite(opts) && res.status >= 500 ? 'write_unanswered' : 'internal_error'
     let serverMessage: string | null = null
     let body: Record<string, unknown> | null = null
     try {
@@ -276,11 +307,12 @@ export async function request<T>(path: string, opts: RequestOpts = {}): Promise<
   if (res.status === 304) {
     return { status: 304, etag: res.headers.get('ETag'), body: null, sessionBoundary }
   }
+  if (res.status === 204) return { status: 204, etag: null, body: null, sessionBoundary }
   let body: T
   try {
     body = (await res.json()) as T
   } catch {
-    throw new ApiError('bad_response', res.status)
+    throw new ApiError(isWrite(opts) ? 'write_unanswered' : 'bad_response', res.status)
   }
   return { status: res.status, etag: res.headers.get('ETag'), body, sessionBoundary }
 }
@@ -301,16 +333,16 @@ export async function requestBlob(path: string, opts: RequestOpts = {}): Promise
   }
 }
 
-/** Server codes → copy. Never includes server text or the token. */
+/** Server codes → copy. Never the raw code, and never the token. */
 export function errorMessage(err: unknown): string {
+  if (!(err instanceof ApiError)) return t('app.errorNetwork')
+  const { code, status, body, serverMessage } = err
   // Refusals (401/403) go through the one owner (GDK-1121) — the same map
   // the terminal strip renders, so a refusal reads identically everywhere
-  // and forbidden_origin is never the generic line again.
-  if (err instanceof ApiError) {
-    const refusal = classifyRefusal(err.status, err.code)
-    if (refusal) return t(REFUSAL_KEYS[refusal])
-  }
-  const code = err instanceof ApiError ? err.code : 'network'
+  // and forbidden_origin is never the generic line again. 'other' is no
+  // answer yet: the tracker's own refusals wear those statuses too.
+  const refusal = classifyRefusal(status, code)
+  if (refusal && refusal !== 'other') return t(REFUSAL_KEYS[refusal])
   // Every arm is a catalog key (GDK-1150). This function was the last
   // English-sentence table in the app: the template gate could not see it
   // (a .ts file ships no markup), and these lines reach the reader on the
@@ -329,14 +361,12 @@ export function errorMessage(err: unknown): string {
       return t('app.errorNoCredential')
     case 'bad_response':
       return t('app.errorBadResponse')
-    case 'write_unanswered':
-      // The origin may have applied it (GDK-2134); the generic line below
-      // reads as "it failed".
-      return t('write.unanswered')
+    case 'origin_rejected':
+      // The wiki's refusals carry the origin's words beside the code.
+      return serverMessage ?? t(REFUSAL_KEYS.other)
     default:
-      // Same sentence as the catch-all refusal one branch up, so it is the
-      // same key — a second copy would be a second thing to translate.
-      return t(REFUSAL_KEYS.other)
+      // The desk's table, so a refused write reads the same on both.
+      return writeRejectionMessage(code, body?.jira_errors, t(REFUSAL_KEYS.other), t)
   }
 }
 

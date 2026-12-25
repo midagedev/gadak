@@ -272,6 +272,13 @@ jobs:
         if: steps.cifilter.outputs.run == 'true'
         working-directory: mobile
 
+      # GDK-2205: the packaged terminal's socket, against a real WebSocket on
+      # loopback. The one Rust crate here that needs neither Tauri nor a
+      # device; the runner image carries the toolchain.
+      - run: npm run test:rust
+        if: steps.cifilter.outputs.run == 'true'
+        working-directory: mobile
+
       # GDK-1915: the Chromium download (23 s measured in this job, and
       # 26/31/26 s in the e2e shards) is bytes keyed by the playwright
       # version alone. Version first, then the cache; `playwright install`

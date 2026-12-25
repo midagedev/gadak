@@ -73,7 +73,8 @@ describe('GDK-1925 request invariance — a sheet fetches nothing', () => {
 describe('GDK-1925 ownership — the two verdicts stay on the screen', () => {
   it('every sheet hands a landed write to onwritten, naming its field', () => {
     // Since GDK-1964 the landing also announces the save, and the sentence
-    // names the field — so the call carries it: `onwritten(res.issue, '…')`.
+    // names the field — so the call carries it, with what land() said: a
+    // write that landed without a row to show is a landed write (GDK-2203).
     const field = {
       'AssigneeSheet.svelte': 'assignee',
       'PrioritySheet.svelte': 'priority',
@@ -81,7 +82,7 @@ describe('GDK-1925 ownership — the two verdicts stay on the screen', () => {
       'DueSheet.svelte': 'due',
     } as const
     for (const name of pickers) {
-      expect(read(name), name).toMatch(new RegExp(`onwritten\\(res\\.issue, '${field[name]}'\\)`))
+      expect(read(name), name).toMatch(new RegExp(`onwritten\\(await land\\(.*, '${field[name]}'\\)`))
       expect(read(name), name).not.toMatch(/void sync\(\)/)
     }
   })

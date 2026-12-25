@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
+import { en } from '../../../web/src/lib/i18n/en'
 import {
+  land,
   setAssignee,
   setDuedate,
   setLabels,
@@ -7,11 +9,12 @@ import {
   setSummary,
   setDescription,
   createIssue,
+  descriptionConflict,
   getCreateMeta,
   getPriorities,
   searchUsers,
 } from './writes'
-import type { FetchLike } from './api'
+import { ApiError, type FetchLike } from './api'
 
 // The wire contract for every write the phone sends (GDK-1497 A2): the
 // method, the path, and the exact JSON body the server's handlers in
@@ -48,21 +51,60 @@ describe('setAssignee — PUT <key>/assignee/ {account_id} (write.go:993)', () =
   })
 })
 
-describe('setLabels — PUT <key>/labels/ {labels} (write.go handleLabels)', () => {
-  it('sends the whole set, not a delta — the server replaces the field', async () => {
+describe('setLabels — PUT <key>/labels/ {add, remove} (GDK-2158)', () => {
+  it('sends what the person did, not a set computed from a row that may be stale', async () => {
     const { fn, calls } = fakeFetch(200, { issue: { issue_key: 'STD-1' } })
-    const res = await setLabels('STD-1', ['papercut', 'regression'], { session, fetchFn: fn })
+    const edits = { add: ['papercut'], remove: ['regression'] }
+    const res = await setLabels('STD-1', edits, () => ['regression'], { session, fetchFn: fn })
+    expect(calls).toHaveLength(1)
     expect(calls[0].init.method).toBe('PUT')
     expect(calls[0].url).toContain('issues/STD-1/labels/')
-    expect(calls[0].init.body).toBe('{"labels":["papercut","regression"]}')
+    expect(calls[0].init.body).toBe('{"add":["papercut"],"remove":["regression"]}')
     expect(res.issue.issue_key).toBe('STD-1')
   })
-  it('sends the empty array to clear every label', async () => {
-    // Not null: the handler refuses a body whose `labels` is absent
-    // (invalid_body), so "no labels" has to travel as an empty list.
-    const { fn, calls } = fakeFetch(200, { issue: { issue_key: 'STD-1' } })
-    await setLabels('STD-1', [], { session, fetchFn: fn })
-    expect(calls[0].init.body).toBe('{"labels":[]}')
+
+  it('an older server gets the whole set once, made from the freshest row', async () => {
+    const calls: unknown[] = []
+    const fn: FetchLike = async (_url, init) => {
+      calls.push(JSON.parse(String(init.body)))
+      return calls.length === 1
+        ? new Response('{"error":"invalid_body"}', { status: 400 })
+        : new Response('{"issue":{"issue_key":"STD-1"}}', { status: 200 })
+    }
+    const edits = { add: ['ui'], remove: ['old'] }
+    await setLabels('STD-1', edits, () => ['old', 'theirs'], { session, fetchFn: fn })
+    expect(calls).toEqual([edits, { labels: ['theirs', 'ui'] }])
+  })
+
+  it('no other refusal is answered with a second request', async () => {
+    const { fn, calls } = fakeFetch(400, { error: 'Label is not allowed.' })
+    const edits = { add: ['ui'], remove: [] }
+    await expect(
+      setLabels('STD-1', edits, () => [], { session, fetchFn: fn }),
+    ).rejects.toMatchObject({ code: 'Label is not allowed.' })
+    expect(calls).toHaveLength(1)
+  })
+})
+
+describe('land — what a finished write means (GDK-2202, GDK-2203)', () => {
+  it('hands over the answer of a plain success', async () => {
+    const { fn } = fakeFetch(200, { issue: { issue_key: 'STD-1' } })
+    const landed = await land(setPriority('STD-1', '3', { session, fetchFn: fn }))
+    expect(landed).toEqual({ res: { issue: { issue_key: 'STD-1' } }, notice: null })
+  })
+
+  it('saved with a stale copy is a success that carries a sentence', async () => {
+    const { fn } = fakeFetch(502, { error: 'write_applied_mirror_stale' })
+    const landed = await land(setPriority('STD-1', '3', { session, fetchFn: fn }))
+    expect(landed).toEqual({ res: null, notice: en['write.mirrorStale'] })
+  })
+
+  it('a refusal and an unknown outcome stay errors', async () => {
+    for (const code of ['credential_required', 'write_unanswered']) {
+      const { fn } = fakeFetch(409, { error: code })
+      const write = land(setPriority('STD-1', '3', { session, fetchFn: fn }))
+      await expect(write).rejects.toMatchObject({ code })
+    }
   })
 })
 
@@ -118,6 +160,19 @@ describe('setDescription — PUT <key>/description/ (write.go:861)', () => {
     const { fn, calls } = fakeFetch(200, { issue: { issue_key: 'STD-1' } })
     await setDescription('STD-1', 'New body text', { session, fetchFn: fn, force: true })
     expect(calls[0].init.body).toBe('{"description":"New body text","force":true}')
+  })
+  it('says what the text was written over (GDK-2201)', async () => {
+    const { fn, calls } = fakeFetch(200, { issue: { issue_key: 'STD-1' } })
+    await setDescription('STD-1', 'New', { session, fetchFn: fn, base: '- old' })
+    expect(calls[0].init.body).toBe('{"description":"New","base":"- old"}')
+    // An empty description is a base too: somebody may have filled it since.
+    await setDescription('STD-1', 'New', { session, fetchFn: fn, base: '' })
+    expect(calls[1].init.body).toBe('{"description":"New","base":""}')
+  })
+  it('reads the conflict answer, and only that one', () => {
+    const body = { error: 'description_changed', message: 'x', current: 'theirs' }
+    expect(descriptionConflict(new ApiError('description_changed', 409, 'x', body))).toBe('theirs')
+    expect(descriptionConflict(new ApiError('format_loss', 409, null, {}))).toBeNull()
   })
 })
 

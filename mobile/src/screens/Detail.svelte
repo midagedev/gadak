@@ -1,18 +1,18 @@
 <script lang="ts">
   import Screen from '../ui/Screen.svelte'
   import { onDestroy, untrack } from 'svelte'
-  import Sheet from '../ui/Sheet.svelte'
   import CreateSheet from '../ui/CreateSheet.svelte'
   import TransitionSheet from '../ui/detail/TransitionSheet.svelte'
   import AssigneeSheet from '../ui/detail/AssigneeSheet.svelte'
   import PrioritySheet from '../ui/detail/PrioritySheet.svelte'
   import LabelsSheet from '../ui/detail/LabelsSheet.svelte'
   import DueSheet from '../ui/detail/DueSheet.svelte'
+  import DescriptionSheet from '../ui/detail/DescriptionSheet.svelte'
   import AttachChips, { type AttachChip } from '../ui/AttachChips.svelte'
   import AdfBody from '../ui/AdfBody.svelte'
   import AttachmentGrid from '../ui/AttachmentGrid.svelte'
   import DeskRow from '../ui/DeskRow.svelte'
-  import { app, closeIssue, openIssue, sync } from '../lib/store.svelte'
+  import { app, closeIssue, landIssue, openIssue, sessionNumber, sync } from '../lib/store.svelte'
   import {
     dueDateLabel,
     overlayComments,
@@ -32,19 +32,27 @@
   } from '../lib/attach'
   import { commentBody, sendReady } from '../lib/composer-attach'
   import {
-    setDescription,
-    setSummary,
     getPriorities,
+    land,
+    moveStatus,
+    postComment,
+    setSummary,
+    uploadErrorMessage,
+    type Landed,
   } from '../lib/writes'
+  import { onRowChange } from '../lib/row-change.svelte'
+  import { LateAnswer } from '../../../web/src/lib/menu-loading'
   import { hasCustomFieldRow } from '../lib/desk'
   import { fieldRows, type FieldRow } from '../lib/fields'
   import { keyboardInset } from '../../../web/src/lib/keyboard'
-  import { clearDraft, loadDraft, saveDraft, type DraftKind } from '../lib/drafts'
+  import { loadDraft } from '../lib/drafts'
+  import { DraftSaver, flushOnLeave } from '../lib/draft-saver'
   import { t, fieldLabel } from '../lib/i18n'
-  import { showToast } from '../lib/toast.svelte'
+  import { showToast, type ToastKind } from '../lib/toast.svelte'
   import { buildSharePayload, shareIssue, ShareRefused } from '../lib/share'
   import type {
     DetailComment,
+    DescriptionWriteResponse,
     DetailResponse,
     IssueLite,
     IssueWriteResponse,
@@ -55,6 +63,9 @@
   } from '../lib/types'
 
   let { issueKey }: { issueKey: string } = $props()
+
+  /** The session this screen was opened in: a write can outlive it. */
+  const session = sessionNumber()
 
   /** The last issue a write on this screen brought back (GDK-1497 A2). */
   let written = $state<IssueLite | null>(null)
@@ -143,6 +154,9 @@
 
   let sheetOpen = $state(false)
   let transitions = $state<TransitionDoc[] | null>(null)
+  /** The status_id those lead from: once it moves, they are another list. */
+  let transitionsFrom = ''
+  const transitionsAnswer = new LateAnswer<TransitionDoc[]>()
   let transitionError = $state<string | null>(null)
   let applying = $state<string | null>(null)
   /**
@@ -190,16 +204,12 @@
   let priorities = $state<PriorityDoc[] | null>(null)
   let prioritiesError = $state<string | null>(null)
   let prioritiesLoading = $state(false)
+  const prioritiesAnswer = new LateAnswer<PriorityDoc[]>()
   let summaryEditing = $state(false)
   let summaryDraft = $state('')
   let summaryError = $state<string | null>(null)
   let summarySaving = $state(false)
   let descOpen = $state(false)
-  let descDraft = $state('')
-  let descSaving = $state(false)
-  let descError = $state<string | null>(null)
-  /** 409 format_loss answered: the next save re-PUTs with force. */
-  let descForceAsk = $state(false)
 
   // What you were typing here last time (GDK-1863). Read once at mount —
   // App.svelte remounts this screen per key ({#key}), so the initializer is
@@ -306,15 +316,17 @@
       usable.map(async (file) => {
         uploading += 1
         try {
-          const res = await uploadAttachment(issueKey, file)
-          attachments = [...attachments, ...res.attachments]
-          for (const a of res.attachments) if (a.is_image) void loadThumb(a)
+          const { res, notice } = await land(uploadAttachment(issueKey, file))
+          if (notice) announceWrite(notice, 'info')
+          const rows = res?.attachments ?? []
+          attachments = [...attachments, ...rows]
+          for (const a of rows) if (a.is_image) void loadThumb(a)
         } catch (err) {
           // The 409 takes the same latch send() takes: one refusal road for
           // the whole screen, and the sentence goes to the status row (the
           // GDK-933 rule that .send-error hides once writes are off).
           if (!refuseWrite(err)) {
-            sendError = t('write.attachFailed', { name: file.name })
+            sendError = uploadErrorMessage(file.name, err)
           }
         } finally {
           uploading -= 1
@@ -337,73 +349,25 @@
   const thread = $derived(overlayComments(detail?.comments ?? [], pending))
 
   /*
-   * Composer drafts (GDK-1863). Three composers on this screen used to live
-   * in component state alone, so an app switch, a host switch, a token
-   * refresh or a crash dropped whatever was half-typed. lib/drafts.ts owns
-   * the storage; this screen owns only when to restore, save and forget.
-   *
-   * The debounce handles are plain lets, not $state: nothing renders them,
-   * and the effect's teardown must be able to read them after the last
-   * render. `draftPending` is what a timer still owes storage — flushed on
-   * teardown (a back-tap inside the debounce window must not lose a word)
-   * and before any write that may fail.
+   * Composer drafts (GDK-1863): an app switch, a host switch, a token
+   * refresh or a crash used to drop whatever was half-typed. This screen owns
+   * only when to restore, save and forget; the description's is its sheet's.
    */
-  const draftTimers: Record<DraftKind, ReturnType<typeof setTimeout> | null> = {
-    comment: null,
-    summary: null,
-    description: null,
-  }
-  const draftPending: Record<DraftKind, string | null> = {
-    comment: null,
-    summary: null,
-    description: null,
-  }
+  const commentSaver = new DraftSaver('comment', untrack(() => issueKey))
+  const summarySaver = new DraftSaver('summary', untrack(() => issueKey))
+  $effect(() => flushOnLeave(commentSaver, summarySaver))
   /** One muted line per composer, dismissed by the first keystroke. */
   let commentRestored = $state(commentDraft !== null)
   let summaryRestored = $state(false)
-  let descRestored = $state(false)
-
-  function queueDraft(kind: DraftKind, key: string, text: string): void {
-    draftPending[kind] = text
-    const running = draftTimers[kind]
-    if (running) clearTimeout(running)
-    draftTimers[kind] = setTimeout(() => {
-      draftTimers[kind] = null
-      draftPending[kind] = null
-      saveDraft(kind, key, text)
-    }, 250)
-  }
-
-  function cancelDraft(kind: DraftKind): void {
-    const running = draftTimers[kind]
-    if (running) clearTimeout(running)
-    draftTimers[kind] = null
-    draftPending[kind] = null
-  }
-
-  /** Writes what the debounce still owes, now. Storage is synchronous, so
-   *  this is safe from an effect teardown and from a send's first line. */
-  function flushDraft(kind: DraftKind, key: string): void {
-    const text = draftPending[kind]
-    cancelDraft(kind)
-    if (text !== null) saveDraft(kind, key, text)
-  }
-
-  const DRAFT_KINDS: readonly DraftKind[] = ['comment', 'summary', 'description']
 
   function onCommentInput(next: string): void {
     commentRestored = false
-    queueDraft('comment', issueKey, next)
+    commentSaver.queue(next)
   }
 
   function onSummaryInput(next: string): void {
     summaryRestored = false
-    queueDraft('summary', issueKey, next)
-  }
-
-  function onDescInput(next: string): void {
-    descRestored = false
-    queueDraft('description', issueKey, next)
+    summarySaver.queue(next)
   }
 
   /*
@@ -448,6 +412,30 @@
   // a new issue. The assignee sheet's search teardown rides its own
   // onDestroy now (ui/detail/AssigneeSheet.svelte), which also cancels a
   // debounce that outlived the sheet it belonged to.
+  let detailAsked = 0
+  /** Newest question wins: an answer from before a write must not undo what
+   *  the write brought back. */
+  async function askDetail(): Promise<DetailResponse | null> {
+    const no = ++detailAsked
+    const res = await request<DetailResponse>(`issues/${issueKey}/detail/`)
+    return no === detailAsked ? res.body : null
+  }
+
+  async function readDetail(): Promise<void> {
+    const doc = await askDetail()
+    if (!doc) return
+    detail = doc
+    detailError = null
+  }
+
+  // The open detail follows its row (GDK-2201). In the background: a failure
+  // keeps what is painted, and composers, chips and open sheets hold their
+  // own text, so nothing a person is doing moves.
+  onRowChange(
+    () => app.issues.find((i) => i.issue_key === issueKey),
+    () => void readDetail().catch(() => {}),
+  )
+
   $effect(() => {
     const key = issueKey
     detail = null
@@ -461,8 +449,8 @@
     if (!writesOff) transitionError = null
     void (async () => {
       try {
-        const res = await request<DetailResponse>(`issues/${key}/detail/`)
-        if (key === issueKey) detail = res.body
+        const doc = await askDetail()
+        if (doc) detail = doc
       } catch (err) {
         if (key !== issueKey) return
         detailError =
@@ -471,57 +459,32 @@
             : errorMessage(err)
       }
     })()
-    /*
-     * The debounce's owed text, written now. The captured key, not the live
-     * prop: this runs on teardown too, which also fires when the screen
-     * moves to another issue, and the debt belongs to the old one.
-     *
-     * An app switch is not a teardown — iOS freezes the webview with the
-     * screen still mounted, so a 250 ms debt would die there. pagehide is
-     * the one event this webview is guaranteed before that (and before a
-     * reload); visibilitychange catches the background that never unloads.
-     * Both are synchronous and localStorage is synchronous, so the write
-     * completes inside the handler. Measured (e2e/drafts.spec.ts, a reload
-     * inside the window): without this the last keystroke was lost. The
-     * iOS background is the reasoned half — pagehide is what that webview
-     * gets — not a device measurement.
-     */
-    const flushAllDrafts = () => {
-      for (const kind of DRAFT_KINDS) flushDraft(kind, key)
-    }
-    const onHidden = () => {
-      if (document.visibilityState === 'hidden') flushAllDrafts()
-    }
-    window.addEventListener('pagehide', flushAllDrafts)
-    document.addEventListener('visibilitychange', onHidden)
-    return () => {
-      window.removeEventListener('pagehide', flushAllDrafts)
-      document.removeEventListener('visibilitychange', onHidden)
-      flushAllDrafts()
-    }
   })
 
   // One owner (GDK-906): header chip is data (DESIGN.md §4); this is the control.
   async function openTransitions() {
     if (writesOff) return
-    if (transitions !== null) {
-      sheetOpen = true
-      return
-    }
+    const from = lite?.status_id ?? ''
+    if (from !== transitionsFrom) transitions = null
+    transitionsFrom = from
+    sheetOpen = true
     transitionError = null
     failedId = null
+    if (transitions !== null) {
+      return
+    }
     try {
-      const res = await request<{ transitions: TransitionDoc[] }>(`issues/${issueKey}/transitions/`)
-      transitions = res.body?.transitions ?? []
-      if (writesOff) return
-      sheetOpen = true
+      const rows = await transitionsAnswer.ask(from, async () => {
+        const res = await request<{ transitions: TransitionDoc[] }>(`issues/${issueKey}/transitions/`)
+        return res.body?.transitions ?? []
+      })
+      if (from === transitionsFrom) transitions = rows
     } catch (err) {
-      transitionError = errorMessage(err)
+      transitionError = err instanceof ApiError ? errorMessage(err) : t('write.transitionsFailed')
       if (isCredentialRequired(err)) {
         refused = true
-        return
+        sheetOpen = false
       }
-      sheetOpen = true
     }
   }
 
@@ -535,17 +498,9 @@
       // write.go — every mutate write does), so the move lands through the
       // same latch the sheets take and the header chip moves now, before
       // sync() brings a row (GDK-1964).
-      const res = await request<IssueWriteResponse>(`issues/${issueKey}/transition/`, {
-        method: 'POST',
-        body: { transition_id: doc.id },
-      })
-      // A 2xx always carries the issue; a null body is a protocol break,
-      // and the refusal road below is not for it (same guard writes.ts's
-      // unwrap holds for every typed wrapper).
-      if (!res.body) throw new ApiError('bad_response', res.status)
-      onWritten(res.body.issue)
+      const landed = await land(moveStatus(issueKey, doc.id))
       transitions = null
-      announceWrite(t('write.statusMoved', { status: doc.to_status }))
+      onWritten(landed, t('write.statusMoved', { status: doc.to_status }))
     } catch (err) {
       transitionError = errorMessage(err)
       failedId = doc.id
@@ -563,8 +518,7 @@
     if (writesOff || sending || !sendReady(comment, attachments, uploading)) return
     // The draft goes to storage before the POST, not after: a refused send
     // must leave it there, and the box is emptied two lines below.
-    flushDraft('comment', issueKey)
-    saveDraft('comment', issueKey, text)
+    commentSaver.save(text)
     sending = true
     sendError = null
     // Text-only, on purpose: the overlay is a bubble in the thread, and the
@@ -576,35 +530,37 @@
     comment = ''
     commentRestored = false
     try {
-      await request(`issues/${issueKey}/comment/`, {
-        method: 'POST',
-        body: commentBody(text, sent),
-      })
-      clearDraft('comment', issueKey) // only a landed comment forgets its draft
-      pending = null
+      const landed = await land(postComment(issueKey, commentBody(text, sent)))
       attachments = []
       releaseThumbs()
       thumbs = {}
-      const res = await request<DetailResponse>(`issues/${issueKey}/detail/`)
-      detail = res.body
-      announceWrite(t('write.commentPosted', { key: issueKey }))
-      void sync()
+      // Only a landed comment forgets its draft. What was typed meanwhile is
+      // the next one's.
+      if (comment.trim() === '') commentSaver.clear()
+      else commentSaver.save(comment)
+      // The comment is posted from here on, whatever the re-read says.
+      keepComment({ ...overlay, ...landed.res?.comment })
+      onWritten(landed, t('write.commentPosted', { key: issueKey }))
+      if (!landed.notice) void readDetail().catch(() => {})
     } catch (err) {
-      pending = null
-      if (comment.trim() === '') comment = text
+      comment = [text, comment.trim()].filter(Boolean).join(' ')
+      commentSaver.save(comment)
       // The chips are NOT dropped: those files are already on the issue, and
       // a retry must embed the same ones rather than ask for the photo again.
-      // That includes 502 write_applied_mirror_stale, where the comment
-      // itself landed too — this screen offers no retry for that, only the
-      // sentence (GDK-1872: attaching the picture twice is the worse answer).
       sendError = errorMessage(err)
       if (isCredentialRequired(err)) {
         refused = true
         transitionError = sendError
       }
     } finally {
+      pending = null
       sending = false
     }
+  }
+
+  /** A posted comment stays in the thread until a re-read brings the row. */
+  function keepComment(row: DetailComment): void {
+    if (detail) detail = { ...detail, comments: overlayComments(detail.comments, row) }
   }
 
   /* ── A2 write controls. Every one of them goes through the same 409 road
@@ -627,25 +583,34 @@
    *  the toast host, one call site per write kind, so anything that ever
    *  wants to count writes lands in one place. The message arrives already
    *  translated, like every other showToast caller here. */
-  function announceWrite(message: string): void {
-    showToast(message, 'success')
+  function announceWrite(message: string, kind: ToastKind = 'success'): void {
+    showToast(message, kind)
   }
 
-  /** The one place a landed write lands (GDK-1925): every sheet's wrapper
-   *  answers with the issue it brought back, and this screen latches it,
-   *  drops whichever sheet is standing (only one can be) and syncs. Since
-   *  GDK-1964 the sheet also names its field, and the landing announces
-   *  itself — a pick that closes a sheet under a finger is otherwise
-   *  indistinguishable from a dismissal. */
-  function onWritten(next: IssueLite, field?: WriteField): void {
-    written = next
+  /** The one place a landed write lands (GDK-1925): every sheet hands over
+   *  what land() said, and this screen latches the row, puts it in the list,
+   *  drops whichever sheet is standing (only one can be) and syncs. The
+   *  landing announces itself (GDK-1964) — a pick that closes a sheet under
+   *  a finger is otherwise indistinguishable from a dismissal. */
+  function onWritten(landed: Landed<IssueWriteResponse>, said: string): void {
+    const next = landed.res?.issue
+    if (next) {
+      written = next
+      landIssue(next, session)
+    }
     sheetOpen = false
     assigneeOpen = false
     priorityOpen = false
     labelsOpen = false
     dueOpen = false
-    if (field !== undefined) announceWrite(t('write.fieldSaved', { field: fieldLabel(field) }))
+    if (landed.notice) announceWrite(landed.notice, 'info')
+    else announceWrite(said)
     void sync()
+  }
+
+  /** The same for a sheet, which names its field and not a sentence. */
+  function onFieldWritten(landed: Landed<IssueWriteResponse>, field: WriteField): void {
+    onWritten(landed, t('write.fieldSaved', { field: fieldLabel(field) }))
   }
 
   function openAssignee() {
@@ -661,11 +626,13 @@
     prioritiesLoading = true
     void (async () => {
       try {
-        const res = await getPriorities(issueKey)
-        priorities = res.priorities
+        priorities = await prioritiesAnswer.ask(
+          issueKey,
+          async () => (await getPriorities(issueKey)).priorities,
+        )
       } catch (err) {
         if (refuseWrite(err)) return
-        prioritiesError = errorMessage(err)
+        prioritiesError = err instanceof ApiError ? errorMessage(err) : t('write.prioritiesFailed')
       } finally {
         prioritiesLoading = false
       }
@@ -697,9 +664,8 @@
    * to. saveDraft treats empty text as a clear, so a wiped box is a clear.
    */
   function closeSummaryEdit(): void {
-    cancelDraft('summary')
-    if (summaryDraft.trim() === (lite?.summary ?? '').trim()) clearDraft('summary', issueKey)
-    else saveDraft('summary', issueKey, summaryDraft)
+    if (summaryDraft.trim() === (lite?.summary ?? '').trim()) summarySaver.clear()
+    else summarySaver.save(summaryDraft)
     summaryEditing = false
     summaryRestored = false
   }
@@ -707,17 +673,15 @@
   async function saveSummary() {
     const text = summaryDraft.trim()
     if (writesOff || summarySaving || text === '') return
-    flushDraft('summary', issueKey)
-    saveDraft('summary', issueKey, summaryDraft)
+    summarySaver.save(summaryDraft)
     summarySaving = true
     summaryError = null
     try {
-      const res = await setSummary(issueKey, text)
-      clearDraft('summary', issueKey)
+      const landed = await land(setSummary(issueKey, text))
+      summarySaver.clear()
       summaryRestored = false
-      written = res.issue
       summaryEditing = false
-      void sync()
+      onWritten(landed, t('write.fieldSaved', { field: t('write.issueTitle') }))
     } catch (err) {
       if (refuseWrite(err)) return
       summaryError = errorMessage(err)
@@ -728,56 +692,27 @@
 
   function editDescription() {
     if (writesOff) return
-    // description_md is the write format; old serves predate it and the
-    // flattened text is the best draft they can offer.
-    const server = detail?.description_md ?? detail?.description_text ?? ''
-    const saved = loadDraft('description', issueKey)
-    descDraft = saved ?? server
-    descRestored = saved !== null && saved.trim() !== server.trim()
-    descError = null
-    descForceAsk = false
     descOpen = true
   }
 
-  /** Same bargain as the summary editor: closing keeps what differs from
-   *  the server, and forgets what does not. */
-  function closeDescription(): void {
-    cancelDraft('description')
-    const server = detail?.description_md ?? detail?.description_text ?? ''
-    if (descDraft.trim() === server.trim()) clearDraft('description', issueKey)
-    else saveDraft('description', issueKey, descDraft)
+  /** Paints the saved text at once, in the server's own spelling where it
+   *  sent one: that is what the next save is compared with (GDK-2201). */
+  function onDescriptionSaved(landed: Landed<DescriptionWriteResponse>, text: string): void {
     descOpen = false
-    descRestored = false
+    const md = landed.res?.description_md ?? text
+    if (detail) detail = { ...detail, description_md: md }
+    onWritten(landed, t('write.fieldSaved', { field: t('detail.description') }))
+    const paint = () => {
+      if (detail) detail = { ...detail, description_text: md, description_adf: null }
+    }
+    if (landed.notice) paint()
+    else void readDetail().catch(paint)
   }
 
-  async function saveDescription(force: boolean) {
-    if (writesOff || descSaving) return
-    flushDraft('description', issueKey)
-    saveDraft('description', issueKey, descDraft)
-    descSaving = true
-    descError = null
-    try {
-      await setDescription(issueKey, descDraft, { force })
-      clearDraft('description', issueKey)
-      descRestored = false
-      descOpen = false
-      descForceAsk = false
-      // Refetch so AdfBody re-renders the stored body, then sync the rows.
-      const res = await request<DetailResponse>(`issues/${issueKey}/detail/`)
-      detail = res.body
-      void sync()
-    } catch (err) {
-      if (refuseWrite(err)) return
-      if (err instanceof ApiError && err.code === 'format_loss') {
-        descForceAsk = true
-      } else if (err instanceof ApiError && err.code === 'placeholder' && err.serverMessage) {
-        descError = t('write.placeholderRefused', { message: err.serverMessage })
-      } else {
-        descError = errorMessage(err)
-      }
-    } finally {
-      descSaving = false
-    }
+  /** The save was refused because the origin holds this text now. */
+  function onDescriptionMoved(current: string): void {
+    if (detail) detail = { ...detail, description_md: current }
+    void sync()
   }
 </script>
 
@@ -1116,6 +1051,7 @@
       applying={applying}
       failedId={failedId}
       onclose={() => (sheetOpen = false)}
+      onretry={() => void openTransitions()}
       onpick={(doc) => void applyTransition(doc)}
     />
   {/if}
@@ -1125,7 +1061,7 @@
       {issueKey}
       {lite}
       {writesOff}
-      onwritten={onWritten}
+      onwritten={onFieldWritten}
       onrefused={refuseWrite}
       onclose={() => (assigneeOpen = false)}
     />
@@ -1139,9 +1075,10 @@
       priorities={priorities}
       loading={prioritiesLoading}
       error={prioritiesError}
-      onwritten={onWritten}
+      onwritten={onFieldWritten}
       onrefused={refuseWrite}
       onclose={() => (priorityOpen = false)}
+      onretry={openPriority}
     />
   {/if}
 
@@ -1150,7 +1087,7 @@
       {issueKey}
       current={lite?.labels ?? []}
       {writesOff}
-      onwritten={onWritten}
+      onwritten={onFieldWritten}
       onrefused={refuseWrite}
       onclose={() => (labelsOpen = false)}
     />
@@ -1161,47 +1098,23 @@
       {issueKey}
       current={(lite?.duedate ?? '').slice(0, 10)}
       {writesOff}
-      onwritten={onWritten}
+      onwritten={onFieldWritten}
       onrefused={refuseWrite}
       onclose={() => (dueOpen = false)}
     />
   {/if}
 
   {#if descOpen}
-    <Sheet title={t('write.editDescription')} tall onclose={closeDescription}>
-      <div class="desc-edit">
-        <textarea
-          bind:value={descDraft}
-          placeholder={t('write.descriptionPlain')}
-          aria-label={t('write.editDescription')}
-          oninput={(e) => onDescInput(e.currentTarget.value)}
-        ></textarea>
-        {#if descRestored}
-          <p class="draft-note">{t('write.draftRestored')}</p>
-        {/if}
-        {#if descForceAsk}
-          <p class="error">{t('write.descriptionForceAsk')}</p>
-          <div class="desc-actions">
-            <button class="save" class:armed={!writesOff} disabled={descSaving} onclick={() => void saveDescription(true)}>
-              {t('write.descriptionReplace')}
-            </button>
-            <button class="ghost" onclick={() => (descForceAsk = false)}>{t('common.cancel')}</button>
-          </div>
-        {:else}
-          {#if descError}
-            <p class="error">{descError}</p>
-          {/if}
-          <!-- One Cancel per sheet: the Sheet header already carries it, so
-               this row holds only the primary action, and it wears the same
-               armed fill the composer's Send does (GDK-934 tokens). -->
-          <div class="desc-actions">
-            <button class="save" class:armed={!writesOff} disabled={descSaving} onclick={() => void saveDescription(false)}>
-              {t('common.save')}
-            </button>
-          </div>
-        {/if}
-      </div>
-    </Sheet>
+    <DescriptionSheet
+      {issueKey}
+      server={detail?.description_md}
+      fallback={detail?.description_text ?? ''}
+      {writesOff}
+      onsaved={onDescriptionSaved}
+      onmoved={onDescriptionMoved}
+      onrefused={refuseWrite}
+      onclose={() => (descOpen = false)}
+    />
   {/if}
 
   {#if childOpen && lite}
@@ -1299,6 +1212,7 @@
     display: flex;
     width: 100%;
     flex-direction: column;
+    justify-content: center;
     align-items: stretch;
     padding: 0 16px;
     border-bottom: 1px solid var(--color-border-subtle);
@@ -1782,30 +1696,6 @@
     color: var(--color-status-reopen);
   }
 
-  .desc-edit {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    min-height: 0;
-    padding: 4px 16px 16px;
-  }
-  .desc-edit textarea {
-    flex: 1 1 auto;
-    min-height: 180px;
-    padding: 10px 12px;
-    background: var(--color-bg-base);
-    border: 1px solid var(--color-border-subtle);
-    border-radius: 6px;
-    font: inherit;
-    resize: none;
-  }
-  /* The description editor's action row. The label/due sheets that shared
-     this rule moved to ui/detail/ (GDK-1925) and carry their own copy. */
-  .desc-actions {
-    display: flex;
-    gap: 8px;
-    padding-top: 8px;
-  }
   /* The tappable mark on the labels row. Muted like the row's own label, so
      the row still reads as text with a way in rather than as a link. */
   .f-chev {

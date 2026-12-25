@@ -39,8 +39,8 @@ export function createReady(summary: string, uploading: number): boolean {
 export interface AttachOutcome {
   /** Files the upload accepted. */
   attached: number
-  /** Files it did not, by the name the screen would say in a sentence. */
-  failed: { name: string }[]
+  /** Files it did not, by the name the screen would say, and why. */
+  failed: { name: string; err: unknown }[]
 }
 
 /**
@@ -58,10 +58,8 @@ export interface AttachOutcome {
  * see. In order also means `failed[0]` is the first file the person picked,
  * which is the one the single error line should name.
  *
- * A 502 `write_applied_mirror_stale` counts as failed here, same as in the
- * composer: the file did land, but this screen has no way to prove it and a
- * retry would attach the picture twice. The person lands on the issue and can
- * see for themselves.
+ * A 502 `write_applied_mirror_stale` is no failure: the file is on the issue.
+ * The caller's `upload` goes through writes.ts's land(), which says so.
  *
  * Generic over the file type so a test can drive it with a plain `{name}` and
  * a fake uploader — the sequencer never touches the bytes.
@@ -72,13 +70,13 @@ export async function attachAll<F extends { name: string }>(
   upload: (key: string, file: F) => Promise<unknown>,
 ): Promise<AttachOutcome> {
   let attached = 0
-  const failed: { name: string }[] = []
+  const failed: AttachOutcome['failed'] = []
   for (const file of files) {
     try {
       await upload(key, file)
       attached += 1
-    } catch {
-      failed.push({ name: file.name })
+    } catch (err) {
+      failed.push({ name: file.name, err })
     }
   }
   return { attached, failed }

@@ -179,8 +179,9 @@ test('an upload that fails for another reason names the file and keeps writes on
   // The catalog's own sentence, carrying the name of the file that did not
   // make it — the only place on this screen where a per-file failure can be
   // said. Writes stay on: this was not a refusal.
-  await expect(page.locator('.composer .send-error')).toHaveText(
-    'Attachment upload failed: field.png',
+  // Then why (GDK-2203).
+  await expect(page.locator('.composer .send-error')).toContainText(
+    'Attachment upload failed: field.png. ',
   )
   await expect(page.locator('.composer.off')).toHaveCount(0)
   await expect(page.locator('.composer button.send')).toHaveText('Comment')

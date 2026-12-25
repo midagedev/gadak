@@ -4,9 +4,9 @@
   import CurrentTick from './CurrentTick.svelte'
   import { t } from '../../lib/i18n'
   import { errorMessage } from '../../lib/api'
-  import { assigneeStaleRefusal, searchUsers, setAssignee } from '../../lib/writes'
+  import { assigneeStaleRefusal, land, searchUsers, setAssignee, type Landed } from '../../lib/writes'
   import { app } from '../../lib/store.svelte'
-  import type { IssueLite, UserDoc, WriteField } from '../../lib/types'
+  import type { IssueLite, IssueWriteResponse, UserDoc, WriteField } from '../../lib/types'
 
   /*
    * The assignee picker (GDK-1925), extracted from Detail.svelte. The
@@ -30,9 +30,9 @@
     issueKey: string
     lite: IssueLite | undefined
     writesOff: boolean
-    /** The wrapper's answer — the screen latches `written`, syncs, and
-     *  since GDK-1964 names the field so the save can announce itself. */
-    onwritten: (next: IssueLite, field: WriteField) => void
+    /** What land() said — the screen latches the row, syncs, and since
+     *  GDK-1964 names the field so the save can announce itself. */
+    onwritten: (landed: Landed<IssueWriteResponse>, field: WriteField) => void
     /** The screen's refuseWrite: true means the refusal was handled. */
     onrefused: (err: unknown, keepSheetOpen?: boolean) => boolean
     onclose: () => void
@@ -144,8 +144,7 @@
     rowError = null
     failedRow = null
     try {
-      const res = await setAssignee(issueKey, accountId)
-      onwritten(res.issue, 'assignee')
+      onwritten(await land(setAssignee(issueKey, accountId)), 'assignee')
     } catch (err) {
       if (onrefused(err)) return
       // The stale-assignee refusal (GDK-2073): the origin's holder moved

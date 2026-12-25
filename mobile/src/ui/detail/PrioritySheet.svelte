@@ -3,8 +3,8 @@
   import CurrentTick from './CurrentTick.svelte'
   import { t } from '../../lib/i18n'
   import { errorMessage } from '../../lib/api'
-  import { setPriority } from '../../lib/writes'
-  import type { IssueLite, PriorityDoc, WriteField } from '../../lib/types'
+  import { land, setPriority, type Landed } from '../../lib/writes'
+  import type { IssueLite, IssueWriteResponse, PriorityDoc, WriteField } from '../../lib/types'
 
   /*
    * The priority picker (GDK-1925), extracted from Detail.svelte. The
@@ -27,6 +27,7 @@
     onwritten,
     onrefused,
     onclose,
+    onretry,
   }: {
     issueKey: string
     lite: IssueLite | undefined
@@ -35,11 +36,13 @@
     priorities: PriorityDoc[] | null
     loading: boolean
     error: string | null
-    /** The wrapper's answer — the screen latches `written`, syncs, and
-     *  since GDK-1964 names the field so the save can announce itself. */
-    onwritten: (next: IssueLite, field: WriteField) => void
+    /** What land() said — the screen latches the row, syncs, and since
+     *  GDK-1964 names the field so the save can announce itself. */
+    onwritten: (landed: Landed<IssueWriteResponse>, field: WriteField) => void
     onrefused: (err: unknown, keepSheetOpen?: boolean) => boolean
     onclose: () => void
+    /** Asks for the catalog again after `error`. */
+    onretry: () => void
   } = $props()
 
   /** In-flight row id while a pick crosses (null = idle). */
@@ -58,8 +61,7 @@
     rowError = null
     failedRow = null
     try {
-      const res = await setPriority(issueKey, priorityId)
-      onwritten(res.issue, 'priority')
+      onwritten(await land(setPriority(issueKey, priorityId)), 'priority')
     } catch (err) {
       if (onrefused(err)) return
       rowError = errorMessage(err)
@@ -76,6 +78,7 @@
       <p class="none">{t('write.askingServer')}</p>
     {:else if error}
       <p class="error">{error}</p>
+      <button class="t-row" onclick={onretry}>{t('common.retry')}</button>
     {:else if priorities && lite}
       <button
         class="t-row"
@@ -120,13 +123,13 @@
 <style>
   /* also in Detail.svelte — same tokens, GDK-1925 */
   .none {
-    margin: 4px 0 0;
+    margin: 4px 8px 0;
     font-size: var(--text-micro);
     color: var(--color-text-muted);
   }
   /* also in Detail.svelte — same tokens, GDK-1925 */
   .error {
-    margin: 8px 0;
+    margin: 8px;
     font-size: var(--text-micro);
     color: var(--color-status-reopen);
   }

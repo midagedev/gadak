@@ -9,8 +9,8 @@
    * the sheet — the status row under it paints the same `transitionError`
    * when writes go off (the .status-err line), so the state stays with the
    * screen and this component only renders what it is handed and lifts the
-   * one gesture that matters, the pick. The screen keeps openTransitions'
-   * catalog (one ask per issue) and applyTransition's POST.
+   * pick and the retry. The screen keeps openTransitions' catalog (one ask
+   * per status) and applyTransition's POST.
    */
   let {
     transitions,
@@ -19,9 +19,10 @@
     applying,
     failedId,
     onclose,
+    onretry,
     onpick,
   }: {
-    /** null while the screen's one-per-issue ask is still crossing. */
+    /** null while the screen's one-per-status ask is still crossing. */
     transitions: TransitionDoc[] | null
     /** The status the issue carries now (GDK-1965), with the category
      *  token the sheet's own dots paint by — the screen passes
@@ -33,6 +34,8 @@
     /** The row whose apply was refused, for its own error line. */
     failedId: string | null
     onclose: () => void
+    /** Asks again after an ask that failed. */
+    onretry: () => void
     onpick: (doc: TransitionDoc) => void
   } = $props()
 </script>
@@ -77,6 +80,7 @@
       {/if}
     {:else if error}
       <p class="error">{error}</p>
+      <button class="t-row" onclick={onretry}>{t('common.retry')}</button>
     {/if}
   </div>
 </Sheet>
@@ -103,13 +107,13 @@
   }
   /* also in Detail.svelte — same tokens, GDK-1925 */
   .none {
-    margin: 4px 0 0;
+    margin: 4px 8px 0;
     font-size: var(--text-micro);
     color: var(--color-text-muted);
   }
   /* also in Detail.svelte — same tokens, GDK-1925 */
   .error {
-    margin: 8px 0;
+    margin: 8px;
     font-size: var(--text-micro);
     color: var(--color-status-reopen);
   }

@@ -48,10 +48,12 @@ describe('attachAll', () => {
   })
 
   it('does not throw when an upload is refused — the issue must survive it', async () => {
+    const err = new Error('credential_required')
     const out = await attachAll('NMA-77', [file('a.png')], async () => {
-      throw new Error('credential_required')
+      throw err
     })
-    expect(out).toEqual({ attached: 0, failed: [{ name: 'a.png' }] })
+    // The reason comes back with the name: the screen says why.
+    expect(out).toEqual({ attached: 0, failed: [{ name: 'a.png', err }] })
   })
 
   it('keeps going after a refusal and names the first failure first', async () => {

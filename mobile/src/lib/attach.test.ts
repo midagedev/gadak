@@ -130,11 +130,11 @@ describe('uploadAttachment', () => {
     ).rejects.toMatchObject({ code: 'write_applied_mirror_stale', status: 502 })
   })
 
-  it('calls a 2xx with no row back bad_response, not an empty success', async () => {
+  it('calls a 2xx with no row back unanswered: the photo may be up (GDK-2202)', async () => {
     const fn: FetchLike = async () => new Response('not json', { status: 200 })
     await expect(
       uploadAttachment('NMA-7', new File(['b'], 'a.jpg'), { session, fetchFn: fn }),
-    ).rejects.toMatchObject({ code: 'bad_response' })
+    ).rejects.toMatchObject({ code: 'write_unanswered' })
   })
 })
 

@@ -14,27 +14,22 @@
 //
 // The wire the webview sees is unchanged on purpose: events on `shell-ws`
 // carry the plugin's message shapes ({type:"Binary",data:[…]} /
-// {type:"Text",data:"…"} / {type:"Close"}), so transport.ts's parsing —
-// and its unit tests — did not move. The seam is the plugin's listener
-// API; only the thing behind it changed.
+// {type:"Text",data:"…"} / {type:"Close"}), so transport.ts's parsing did
+// not move. Beside them is `socket`, the number shell_ws_connect answered
+// with: one event name serves every socket, so the listener has to know
+// whose words these are (GDK-2205). The socket itself is shell-socket/.
 use std::sync::Mutex;
 
-use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
+use shell_socket::{Event, HeaderValue, IntoClientRequest, Outgoing, Slot};
 use tauri::{AppHandle, Emitter, Url};
 use tauri_plugin_secure_storage::SecureStorageExt;
-use tokio::sync::mpsc;
-use tokio_tungstenite::connect_async;
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::http::HeaderValue;
 
 use crate::{token_options, token_slot};
 
 const EVENT: &str = "shell-ws";
 const OUT_OF_SCOPE: &str = "shell endpoint is outside the app dialling scope";
 const NO_PAIRING: &str = "no terminal pairing is armed";
-const NOT_OPEN: &str = "shell socket is not open";
 const BAD_SESSION: &str = "invalid shell session id";
 
 /// What the shell may dial, one function for both transports (this is the
@@ -102,13 +97,8 @@ struct ShellPairing {
     host: Option<String>,
 }
 
-enum Outgoing {
-    Bytes(Vec<u8>),
-    Text(String),
-}
-
 static PAIRING: Mutex<Option<ShellPairing>> = Mutex::new(None);
-static SENDER: Mutex<Option<mpsc::Sender<Outgoing>>> = Mutex::new(None);
+static SOCKET: Slot = Slot::new();
 
 /// Events to the webview, in the plugin's message shapes so transport.ts
 /// parses them exactly as it parsed the plugin (its `data` on Close was
@@ -119,6 +109,13 @@ enum ShellEvent {
     Binary { data: Vec<u8> },
     Text { data: String },
     Close,
+}
+
+#[derive(Clone, Serialize)]
+struct ShellMessage {
+    socket: u64,
+    #[serde(flatten)]
+    event: ShellEvent,
 }
 
 /// JS-visible outgoing message: PTY bytes as a number array, control JSON
@@ -141,7 +138,7 @@ pub async fn shell_pair_set(endpoint: String, host: Option<String>) -> Result<()
     if !endpoint_in_scope(&endpoint, !cfg!(target_os = "ios")) {
         return Err(OUT_OF_SCOPE.into());
     }
-    close_socket();
+    SOCKET.close(None);
     *PAIRING.lock().unwrap() = Some(ShellPairing { endpoint, host });
     Ok(())
 }
@@ -149,8 +146,9 @@ pub async fn shell_pair_set(endpoint: String, host: Option<String>) -> Result<()
 /// Dials the paired endpoint's terminal route. The session id is the only
 /// dial input the webview ever supplies; everything else — URL, scope
 /// verdict, Bearer — is decided here from the pairing + secure storage.
+/// Answers with the socket's number, which its events carry.
 #[tauri::command]
-pub async fn shell_ws_connect(app: AppHandle, session_id: String) -> Result<(), String> {
+pub async fn shell_ws_connect(app: AppHandle, session_id: String) -> Result<u64, String> {
     if !valid_session_id(&session_id) {
         return Err(BAD_SESSION.into());
     }
@@ -191,90 +189,37 @@ pub async fn shell_ws_connect(app: AppHandle, session_id: String) -> Result<(), 
 
     // One socket at a time — the pane attaches one session, and a new
     // connect replaces whatever came before it.
-    close_socket();
-
-    let (ws, _resp) = connect_async(request).await.map_err(|e| e.to_string())?;
-    let (tx, mut rx) = mpsc::channel::<Outgoing>(64);
-    *SENDER.lock().unwrap() = Some(tx.clone());
-
-    let task_app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let (mut sink, mut stream) = ws.split();
-        loop {
-            tokio::select! {
-                outgoing = rx.recv() => match outgoing {
-                    // Every sender dropped (close) — a clean shutdown.
-                    None => break,
-                    Some(Outgoing::Bytes(b)) => {
-                        if sink.send(Message::Binary(b.into())).await.is_err() {
-                            break;
-                        }
-                    }
-                    Some(Outgoing::Text(t)) => {
-                        if sink.send(Message::Text(t.into())).await.is_err() {
-                            break;
-                        }
-                    }
-                },
-                frame = stream.next() => match frame {
-                    None | Some(Err(_)) => break,
-                    Some(Ok(Message::Binary(b))) => {
-                        let _ = task_app.emit(EVENT, ShellEvent::Binary { data: b.to_vec() });
-                    }
-                    Some(Ok(Message::Text(t))) => {
-                        let _ = task_app.emit(EVENT, ShellEvent::Text { data: t.to_string() });
-                    }
-                    // Tungstenite queues the Pong itself; it flushes on the
-                    // next write, and a shell is never long without one.
-                    Some(Ok(Message::Ping(_))) | Some(Ok(Message::Pong(_))) => {}
-                    Some(Ok(Message::Close(_))) => break,
-                    Some(Ok(Message::Frame(_))) => {}
-                },
-            }
-        }
-        let _ = sink.close().await;
-        let _ = task_app.emit(EVENT, ShellEvent::Close);
-        // Retire the registry only if it is still ours — a newer connect
-        // has already replaced it, and its Close was the stale socket's.
-        let mut slot = SENDER.lock().unwrap();
-        if slot.as_ref().is_some_and(|current| current.same_channel(&tx)) {
-            *slot = None;
-        }
-    });
-    Ok(())
+    let socket = SOCKET.claim().dial(request).await?;
+    let id = socket.id;
+    tauri::async_runtime::spawn(socket.run(move |event| {
+        let event = match event {
+            Event::Binary(data) => ShellEvent::Binary { data },
+            Event::Text(data) => ShellEvent::Text { data },
+            Event::Close => ShellEvent::Close,
+        };
+        let _ = app.emit(EVENT, ShellMessage { socket: id, event });
+    }));
+    Ok(id)
 }
 
-/// Sends PTY bytes (number array) or a control frame (string) on the open
+/// Sends PTY bytes (number array) or a control frame (string) on that
 /// socket. Not-open is an error the JS adapter swallows, matching the
 /// plugin's no-op send on a dead socket.
 #[tauri::command]
-pub async fn shell_ws_send(message: ShellOutgoing) -> Result<(), String> {
+pub async fn shell_ws_send(socket: u64, message: ShellOutgoing) -> Result<(), String> {
     let outgoing = match message {
         ShellOutgoing::Bytes(b) => Outgoing::Bytes(b),
         ShellOutgoing::Text(t) => Outgoing::Text(t),
     };
-    // Clone the sender out of the lock before awaiting — a MutexGuard held
-    // across .await makes the command's future !Send and tauri refuses it.
-    let tx = SENDER
-        .lock()
-        .unwrap()
-        .as_ref()
-        .ok_or_else(|| NOT_OPEN.to_string())?
-        .clone();
-    tx.send(outgoing).await.map_err(|_| NOT_OPEN.to_string())
+    SOCKET.send(socket, outgoing).await
 }
 
-/// Closes the open socket, if any. The spawned task sees every sender
-/// dropped, closes the stream, and emits the Close event the pane's
-/// reconnect path already knows.
+/// Closes that socket if it is still the open one, or whichever is open when
+/// no number is given (unpairing). Its last event is Close.
 #[tauri::command]
-pub async fn shell_ws_close() -> Result<(), String> {
-    close_socket();
+pub async fn shell_ws_close(socket: Option<u64>) -> Result<(), String> {
+    SOCKET.close(socket);
     Ok(())
-}
-
-fn close_socket() {
-    *SENDER.lock().unwrap() = None;
 }
 
 #[cfg(test)]
@@ -337,6 +282,21 @@ mod tests {
         // Only http(s) endpoints map — anything else is out of scope, and
         // the builder refuses before a URL is ever formed.
         assert!(shell_ws_url("ftp://home.example.ts.net", "abc123").is_err());
+    }
+
+    // transport.ts reads `socket` and `type` side by side.
+    #[test]
+    fn an_event_names_its_socket() {
+        let text = ShellMessage { socket: 7, event: ShellEvent::Text { data: "x".into() } };
+        assert_eq!(
+            serde_json::to_value(text).unwrap(),
+            serde_json::json!({ "socket": 7, "type": "Text", "data": "x" }),
+        );
+        let close = ShellMessage { socket: 7, event: ShellEvent::Close };
+        assert_eq!(
+            serde_json::to_value(close).unwrap(),
+            serde_json::json!({ "socket": 7, "type": "Close" }),
+        );
     }
 
     #[test]

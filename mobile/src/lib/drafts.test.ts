@@ -7,6 +7,7 @@ import {
   clearDraft,
   listDrafts,
   loadDraft,
+  loadDraftBase,
   saveDraft,
 } from './drafts'
 
@@ -172,6 +173,27 @@ describe('drafts — host namespacing', () => {
     expect(loadDraft('comment', 'NMA-1')).toBeNull()
     saveDraft('comment', 'NMA-1', 'legacy')
     expect(mem.has('gadak.drafts.v1')).toBe(true)
+  })
+})
+
+describe('drafts — a composer that outlives a host switch (GDK-2204)', () => {
+  it('writes and clears under the host it was opened on', () => {
+    saveDraft('comment', 'NMA-1', 'typed on A', { host: HOST_A })
+    setActiveHostId(HOST_B)
+    saveDraft('comment', 'NMA-1', 'more on A', { host: HOST_A })
+    expect(loadDraft('comment', 'NMA-1')).toBeNull()
+    clearDraft('comment', 'NMA-1', HOST_A)
+    setActiveHostId(HOST_A)
+    expect(loadDraft('comment', 'NMA-1')).toBeNull()
+  })
+})
+
+describe('drafts — what a description draft was written over (GDK-2201)', () => {
+  it('comes back with the text; a draft without one says so', () => {
+    saveDraft('description', 'NMA-1', 'mine', { base: '' })
+    expect(loadDraftBase('description', 'NMA-1')).toBe('')
+    saveDraft('description', 'NMA-2', 'mine')
+    expect(loadDraftBase('description', 'NMA-2')).toBeNull()
   })
 })
 

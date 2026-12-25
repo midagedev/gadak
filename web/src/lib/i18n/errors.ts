@@ -32,6 +32,15 @@ export const WRITE_ERROR_KEYS = {
   invalid_token_expires: 'onboarding.errExpires',
 } as const satisfies Record<string, MessageKey>
 
+/**
+ * True when a failed write is a finished one: the origin has it and only the
+ * copy here could not be re-read. The typed text is done with, as after a
+ * success, and the sentence says not to repeat it (GDK-2203).
+ */
+export function writeLanded(code: string | null | undefined): boolean {
+  return code === 'write_applied_mirror_stale'
+}
+
 const GADAK_ERROR_CODE = /^[a-z][a-z0-9_]*$/
 
 /**
@@ -51,4 +60,19 @@ export function writeErrorMessage(
   }
   if (GADAK_ERROR_CODE.test(code)) return fallback
   return code
+}
+
+/** writeErrorMessage plus what Jira says about single fields (`jira_errors`). */
+export function writeRejectionMessage(
+  code: string | null | undefined,
+  fieldErrors: unknown,
+  fallback: string,
+  translate: (key: MessageKey) => string,
+): string {
+  const head = writeErrorMessage(code, fallback, translate)
+  if (typeof fieldErrors !== 'object' || fieldErrors === null) return head
+  const extras = Object.entries(fieldErrors)
+    .filter(([, val]) => typeof val === 'string' && val !== '' && !head.includes(val))
+    .map(([field, val]) => `${field}: ${val}`)
+  return [head, ...extras].join('; ')
 }

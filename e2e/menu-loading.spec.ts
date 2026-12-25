@@ -106,7 +106,8 @@ test.describe('menu origin wait is capped (GDK-1566)', () => {
 
   test('status menu: an origin slower than the cap still opens on Retry (GDK-2136)', async ({ page }) => {
     // The whole wait is real: longer than the cap, so the first wait must fail,
-    // and the Retry must be answered by the request already in flight.
+    // and the Retry must be answered by the request already in flight. The one
+    // it adds, in case that one is dead, needs longer than this test waits.
     const KEY = 'NMB-110'
     let asked = 0
     await page.route(`**/api/v1/issues/${KEY}/transitions/`, async (route) => {
@@ -127,7 +128,9 @@ test.describe('menu origin wait is capped (GDK-1566)', () => {
     const retry = panel.getByTestId('menu-load-retry')
     await expect(retry).toBeVisible({ timeout: MENU_ORIGIN_TIMEOUT_MS + 4_000 })
     await retry.click()
-    await expect(panel.getByRole('option', { name: 'Slow Done' })).toBeVisible()
-    expect(asked, 'Retry joins the slow request instead of starting over').toBe(1)
+    await expect(panel.getByRole('option', { name: 'Slow Done' })).toBeVisible({
+      timeout: MENU_ORIGIN_TIMEOUT_MS,
+    })
+    expect(asked, 'Retry adds one request to the slow one').toBe(2)
   })
 })

@@ -47,8 +47,8 @@ describe('GDK-870 Detail contracts', () => {
     // Order, not language: DESIGN.md §3.6. Was pinned to English markup
     // (`<h3>Comments` / `<h3>Description`); a Korean catalog then made the
     // contract unenforceable. Keys survive translation.
-    const comments = detail.indexOf("t('detail.comments')")
-    const desc = detail.indexOf("t('detail.description')")
+    const comments = detail.indexOf("<h3>{t('detail.comments')}")
+    const desc = detail.indexOf("<h3>{t('detail.description')}")
     expect(comments).toBeGreaterThan(-1)
     expect(desc).toBeGreaterThan(-1)
     expect(comments).toBeLessThan(desc)
@@ -219,8 +219,8 @@ describe('GDK-887 document rows and page detail', () => {
     // The class attribute, not the selector: the CSS rule beside it is the
     // copied slab and would count as a second one.
     expect(page.match(/class="composer-slab"/g) ?? []).toHaveLength(1)
-    // The one write this screen may make.
-    expect(page).toMatch(/issues\/pages\/\$\{encodeURIComponent\(key\)\}\/comment\//)
+    // The one write this screen may make; writes.ts holds its path.
+    expect(page).toMatch(/postPageComment\(/)
     // And the three it may not: edit (PUT), create (POST to the collection),
     // reply threading.
     expect(page).not.toMatch(/method:\s*['"]PUT/)
@@ -375,8 +375,11 @@ describe('GDK-1525 the armed fill is one grammar, owned once', () => {
     // The title inline-edit Save wore no fill at all while the description
     // sheet's did, so the two read as different controls. All three `.save`
     // buttons (title Save, format-loss Replace, description Save) declare
-    // armed now; Send keeps its own pin in the GDK-934 block above.
-    expect(detail.match(/class="save" class:armed=/g)?.length).toBe(3)
+    // armed now; Send keeps its own pin in the GDK-934 block above. The last
+    // two moved with the editor into its sheet (GDK-2201).
+    const sheet = read('ui/detail/DescriptionSheet.svelte')
+    expect(detail.match(/class="save" class:armed=/g)?.length).toBe(1)
+    expect(sheet.match(/class="save" class:armed=/g)?.length).toBe(2)
   })
 })
 
@@ -401,7 +404,7 @@ describe('GDK-952 writability is owned by the store, read by Detail', () => {
 
   it('probes GET credential/ — the same bit the 409 gate reads', () => {
     expect(read('lib/types.ts')).toMatch(/CredentialDoc = Pick<\s*WebJiraCredential,\s*'configured'/)
-    expect(store).toMatch(/request<CredentialDoc>\('credential\/'\)/)
+    expect(store).toMatch(/read<CredentialDoc>\('credential\/'\)/)
     // Leaving a host re-unknowns the verdict: the answer belongs to the
     // host being entered, never the one being left.
     const reset = store.slice(store.indexOf('function resetSessionState'))
@@ -591,11 +594,13 @@ describe('GDK-1497 A2 — the header is a control surface', () => {
     // The Sheet header owns Cancel; the action row owns the primary action
     // only, wearing the composer's armed fill (GDK-934 tokens, no new
     // colours). The format_loss branch keeps its own Cancel — that one
-    // backs out of the replace prompt, not out of the sheet.
-    const sheet = sheetOf('descOpen')
+    // backs out of the replace prompt, not out of the sheet. The ghosts left
+    // beside Save swap the two texts of a conflict (GDK-2201); what this
+    // refuses is a second Cancel.
+    const sheet = markup('ui/detail/DescriptionSheet.svelte')
     const rest = sheet.slice(sheet.indexOf('{:else}'))
     expect(rest).toMatch(/class="save" class:armed=/)
-    expect(rest).not.toContain('class="ghost"')
+    expect(rest).not.toContain("t('common.cancel')")
     // GDK-1525 (2026-09-11): the fill itself moved to the one app.css owner
     // (`.save.armed, .send.armed`) — this pin reads that owner now instead
     // of a local pair, so the sheet's Save cannot regrow a private accent

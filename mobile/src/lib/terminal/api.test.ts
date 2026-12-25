@@ -5,6 +5,7 @@ import {
   deleteShellSession,
   listShellSessions,
   probeShellPairing,
+  shellSessionGone,
   TERMINAL_CURSOR_BLINK_FALLBACK,
   TERMINAL_SCROLLBACK_FALLBACK,
 } from './api'
@@ -83,6 +84,16 @@ describe('deleteShellSession', () => {
       code: 'not_found',
       status: 404,
     })
+  })
+})
+
+describe('shellSessionGone', () => {
+  it('is what the serve lists, and nothing it did not say', async () => {
+    const rows = { sessions: [{ id: 'a' }] }
+    await expect(shellSessionGone('a', session, fakeFetch(200, rows).fn)).resolves.toBe(false)
+    await expect(shellSessionGone('b', session, fakeFetch(200, rows).fn)).resolves.toBe(true)
+    await expect(shellSessionGone('a', session, fakeFetch(401, { error: 'x' }).fn)).resolves.toBe(true)
+    await expect(shellSessionGone('a', session, fakeFetch(502, { error: 'x' }).fn)).rejects.toThrow()
   })
 })
 

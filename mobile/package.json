@@ -11,6 +11,7 @@
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
+    "test:rust": "cargo test --locked --manifest-path src-tauri/Cargo.toml -p shell-socket",
     "lint:ios": "bash scripts/ios-contract.sh",
     "viewport-gate": "bash scripts/viewport-gate.sh",
     "shots": "../node_modules/.bin/playwright test --config ./shots.config.ts",

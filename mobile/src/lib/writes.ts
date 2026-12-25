@@ -4,10 +4,15 @@
 // write wrappers so the two companions cannot drift apart silently: the
 // assignee PUT means {account_id} on both, null clearing on both.
 
-import { request, ApiError, type FetchLike, type ApiSession, type Envelope } from './api'
+import { errorMessage, request, ApiError, type FetchLike, type ApiSession, type Envelope } from './api'
+import { t, writeLanded } from './i18n'
+import { applyLabelEdits, type LabelDelta } from './labels'
+import type { CommentBody } from './composer-attach'
 import type {
+  CommentWriteResponse,
   CreateIssuePayload,
   CreateMetaResponse,
+  DescriptionWriteResponse,
   IssueLite,
   IssueWriteResponse,
   PrioritiesResponse,
@@ -21,11 +26,82 @@ export interface WriteOpts {
   signal?: AbortSignal
 }
 
+/** A write that is done. `res` is null when the server could not re-read the
+ *  issue afterwards; `notice` then says so, and says not to repeat it. */
+export interface Landed<T> {
+  res: T | null
+  notice: string | null
+}
+
+/**
+ * The one place that decides what a write's end means (GDK-2202, GDK-2203).
+ * Resolves: it is saved, so the screen clears the text and closes. Throws: it
+ * was refused or nobody knows (errorMessage says which), so the text stays.
+ * Nothing here or above it sends a write a second time.
+ */
+export async function land<T>(write: Promise<T>): Promise<Landed<T>> {
+  try {
+    return { res: await write, notice: null }
+  } catch (err) {
+    if (err instanceof ApiError && writeLanded(err.code)) {
+      return { res: null, notice: t('write.mirrorStale') }
+    }
+    throw err
+  }
+}
+
 /** Unwraps the envelope — a 2xx write always carries its issue back. */
 async function unwrap<T>(pending: Promise<Envelope<T>>): Promise<T> {
   const env = await pending
   if (env.body === null) throw new ApiError('bad_response', env.status)
   return env.body
+}
+
+/** POST `<key>/transition/` — the id the catalog offered, never a name. */
+export function moveStatus(
+  issueKey: string,
+  transitionId: string,
+  opts: WriteOpts = {},
+): Promise<IssueWriteResponse> {
+  return unwrap(
+    request(`issues/${encodeURIComponent(issueKey)}/transition/`, {
+      method: 'POST',
+      body: { transition_id: transitionId },
+      ...opts,
+    }),
+  )
+}
+
+/** POST `<key>/comment/` — the body is composer-attach.ts's commentBody. */
+export function postComment(
+  issueKey: string,
+  body: CommentBody,
+  opts: WriteOpts = {},
+): Promise<CommentWriteResponse> {
+  return unwrap(
+    request(`issues/${encodeURIComponent(issueKey)}/comment/`, { method: 'POST', body, ...opts }),
+  )
+}
+
+/** Which photo did not go up, and why. An unanswered upload names no failure:
+ *  the photo may be on the issue. */
+export function uploadErrorMessage(name: string, err: unknown): string {
+  const why = errorMessage(err)
+  if (err instanceof ApiError && err.code === 'write_unanswered') return why
+  return `${t('write.attachFailed', { name })}. ${why}`
+}
+
+/** POST `pages/<key>/comment/` — a wiki page's comment. */
+export async function postPageComment(
+  pageKey: string,
+  text: string,
+  opts: WriteOpts = {},
+): Promise<void> {
+  await request(`issues/pages/${encodeURIComponent(pageKey)}/comment/`, {
+    method: 'POST',
+    body: { text },
+    ...opts,
+  })
 }
 
 /** PUT `<key>/assignee/` — `null` clears (the Unassigned row). */
@@ -91,44 +167,64 @@ export function setSummary(
 }
 
 /**
- * PUT `<key>/description/` — markdown; null or whitespace clears. 409
- * format_loss (the phone's plain textarea would drop formatting) is
- * answered by re-calling with `force: true`. 409 placeholder carries the
+ * PUT `<key>/description/` — markdown; null or whitespace clears. `base` is
+ * the text the editor was opened with, so a change made since is refused
+ * (409 description_changed, see descriptionConflict) and not overwritten.
+ * `force` is "save anyway", for that and for 409 format_loss (the phone's
+ * plain textarea would drop formatting). 409 placeholder carries the
  * server's sentence in ApiError.serverMessage.
  */
 export function setDescription(
   issueKey: string,
   description: string | null,
-  opts: WriteOpts & { force?: boolean } = {},
-): Promise<IssueWriteResponse> {
-  const { force, ...rest } = opts
+  opts: WriteOpts & { base?: string; force?: boolean } = {},
+): Promise<DescriptionWriteResponse> {
+  const { base, force, ...rest } = opts
   return unwrap(
     request(`issues/${encodeURIComponent(issueKey)}/description/`, {
       method: 'PUT',
-      body: force ? { description, force: true } : { description },
+      body: {
+        description,
+        ...(base !== undefined ? { base } : {}),
+        ...(force ? { force: true } : {}),
+      },
       ...rest,
     }),
   )
 }
 
+/** The text at the origin when a save was refused because it changed since
+ *  `base` (GDK-2201); null for any other failure. */
+export function descriptionConflict(err: unknown): string | null {
+  if (!(err instanceof ApiError) || err.code !== 'description_changed') return null
+  const current = err.body?.current
+  return typeof current === 'string' ? current : null
+}
+
 /**
- * PUT `<key>/labels/` — the whole set, not a delta: the server replaces the
- * field with what it is given (write.go handleLabels), trimming and deduping
- * on the way in. A label with a space in it is a label Jira refuses, so the
- * caller splits before it gets here (lib/labels.ts).
+ * PUT `<key>/labels/` — what was added and removed, so a label somebody else
+ * put on meanwhile stays (GDK-2158). A label with a space in it is a label
+ * Jira refuses, so the caller splits before it gets here (lib/labels.ts).
+ *
+ * A server from before that answers 400 invalid_body, having written nothing,
+ * and gets the form it knows: the whole set, made from `freshest()`.
  */
-export function setLabels(
+export async function setLabels(
   issueKey: string,
-  labels: string[],
+  delta: LabelDelta,
+  freshest: () => readonly string[],
   opts: WriteOpts = {},
 ): Promise<IssueWriteResponse> {
-  return unwrap(
-    request(`issues/${encodeURIComponent(issueKey)}/labels/`, {
-      method: 'PUT',
-      body: { labels },
-      ...opts,
-    }),
-  )
+  const put = (body: LabelDelta | { labels: string[] }) =>
+    unwrap<IssueWriteResponse>(
+      request(`issues/${encodeURIComponent(issueKey)}/labels/`, { method: 'PUT', body, ...opts }),
+    )
+  try {
+    return await put(delta)
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 400 || err.code !== 'invalid_body') throw err
+    return put({ labels: applyLabelEdits(freshest(), delta) })
+  }
 }
 
 /** PUT `<key>/duedate/` — `YYYY-MM-DD`, or `null` to clear it. */

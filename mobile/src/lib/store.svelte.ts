@@ -2,7 +2,7 @@
 // issue snapshot, and navigation. Screens mutate state only through the
 // exported functions.
 
-import { configureApi, request, isPairingDead, setApiActorName, ApiError } from './api'
+import { configureApi, request, isPairingDead, setApiActorName, ApiError, type Envelope } from './api'
 import { t } from './i18n'
 import { VISIT_DEBOUNCE_MS } from '../../../web/src/lib/history'
 import { setDemoSession } from './demo'
@@ -90,8 +90,17 @@ export type DetailRef = { kind: 'issue'; key: string } | { kind: 'page'; key: st
 
 interface Snapshot {
   etag: string | null
+  /** The roster host the rows and the tag came from. Absent in a snapshot an
+   *  older build wrote, which may hold another host's rows (GDK-2204). */
+  host?: string | null
   issues: IssueLite[]
   serverTime: string
+}
+
+/** What bootstrap carries beside the rows; a 304 brings neither (GDK-2212). */
+interface SpecsCache {
+  specs: FieldSpec[]
+  flow?: FlowSummary | null
 }
 
 interface ViewsCache {
@@ -419,7 +428,9 @@ export function searchPaint(s: {
   return 'empty'
 }
 
-let etag: string | null = null
+/** The held snapshot's tag, with the host it came from: the tag is only a
+ *  version number, and two serves can be at the same one (GDK-2204). */
+let etag: { host: string | null; tag: string } | null = null
 let syncTimer: ReturnType<typeof setInterval> | null = null
 /** Terminal Bearer. Lives next to the serve session token, not on `app`. */
 let terminalToken: string | null = null
@@ -647,9 +658,17 @@ async function bootHosted(): Promise<void> {
   await enterPaired(meta, '')
 }
 
-async function enterPaired(meta: PairMeta, token: string): Promise<void> {
+/**
+ * Every road into a paired session: boot, a new pairing, a host switch. Resets
+ * first, so no caller can forget to (GDK-2204). `fresh` is a new pairing: the
+ * address may serve another workspace now, so the stored tag is not used.
+ */
+async function enterPaired(meta: PairMeta, token: string, fresh = false): Promise<void> {
+  // At launch there is no session to leave, and a link may have opened an
+  // issue already.
+  if (app.phase !== 'boot') resetSessionState()
+  const session = sessionNo
   app.meta = meta
-  app.rejected = false
   configureApi({ endpoint: meta.endpoint, token })
   // The declared name (GDK-1973) is restored before the first sync: its
   // header must ride the bootstrap itself, not appear a round-trip late.
@@ -661,7 +680,8 @@ async function enterPaired(meta: PairMeta, token: string): Promise<void> {
   const cached = readJSON<Snapshot>(scopedKey(CACHE_KEY))
   if (cached) {
     app.issues = cached.issues
-    etag = cached.etag
+    const host = getActiveHostId()
+    etag = !fresh && cached.etag && cached.host === host ? { host, tag: cached.etag } : null
     app.loaded = true
   }
   // Views are cached too, so a restored scope paints its own name on the
@@ -685,9 +705,11 @@ async function enterPaired(meta: PairMeta, token: string): Promise<void> {
   // Cached beside the snapshot for the same reason (GDK-1870): the rows it
   // labels are restored on the first frame, so a Detail opened offline shows
   // the site's own field names instead of raw aliases until sync answers.
-  const cachedSpecs = readJSON<{ specs: FieldSpec[] }>(scopedKey(FIELD_SPECS_KEY))
+  const cachedSpecs = readJSON<SpecsCache>(scopedKey(FIELD_SPECS_KEY))
   if (cachedSpecs) {
     app.fieldSpecs = cachedSpecs.specs ?? []
+    app.flow = cachedSpecs.flow ?? null
+    setFlow(app.flow)
   }
   const scope = readJSON<string>(scopedKey(SCOPE_KEY))
   // A scope id an older build wrote may name a row that no longer exists
@@ -695,9 +717,50 @@ async function enterPaired(meta: PairMeta, token: string): Promise<void> {
   if (typeof scope === 'string' && scope !== '') app.scopeId = migrateScopeId(scope)
   app.phase = 'paired'
   await loadTerminal()
+  if (session !== sessionNo) return
   void sync()
-  if (syncTimer) clearInterval(syncTimer)
-  syncTimer = setInterval(() => void sync(), 60_000)
+  syncTimer = setInterval(() => {
+    if (!app.syncing) void sync()
+  }, 60_000)
+}
+
+/* ── the session number (GDK-2204) ── */
+
+/**
+ * Raised by resetSessionState(), which every entry and exit goes through. An
+ * answer that arrives after it moved belongs to a session that is gone, and
+ * must not touch `app`, storage, or the new session's verdicts.
+ */
+let sessionNo = 0
+
+/** What ask() throws instead of handing over such an answer or its failure.
+ *  A sync run a newer one overtook gets the same. */
+class SessionMoved extends Error {}
+
+/** For a screen whose own await may outlive the session it began in. */
+export function sessionNumber(): number {
+  return sessionNo
+}
+
+/** request() for everything that writes into shared state. */
+async function ask<T>(path: string, opts?: Parameters<typeof request>[1]): Promise<Envelope<T>> {
+  const session = sessionNo
+  try {
+    const res = await request<T>(path, opts)
+    if (session === sessionNo) return res
+  } catch (err) {
+    if (session === sessionNo) throw err
+  }
+  throw new SessionMoved()
+}
+
+/** A step a cycle can do without: its failure keeps what is painted. */
+async function optional(step: () => Promise<void>): Promise<void> {
+  try {
+    await step()
+  } catch (err) {
+    if (err instanceof SessionMoved) throw err
+  }
 }
 
 /* ── sync ── */
@@ -711,14 +774,62 @@ async function enterPaired(meta: PairMeta, token: string): Promise<void> {
  * disappear between cycles). Called from sync() and enterDemo() — every
  * session entrance — and re-unknowned by resetSessionState().
  */
-async function probeWrites(): Promise<void> {
-  try {
-    const res = await request<CredentialDoc>('credential/')
+async function probeWrites(read: typeof ask = ask): Promise<void> {
+  // A failure is not worth a failed sync: 'unknown' draws like 'on', and a
+  // refused write still latches the screen-local fallback.
+  await optional(async () => {
+    const res = await read<CredentialDoc>('credential/')
     app.writes = res.body?.configured ? 'on' : 'off'
-  } catch {
-    // Not worth a failed sync: 'unknown' draws like 'on', and a refused
-    // write still latches the screen-local fallback.
-  }
+  })
+}
+
+/**
+ * How long a cycle may go without an answer before the screen stops calling
+ * the data current and a later sync may start (GDK-2207). Not a limit on the
+ * request: a slow answer still lands. The packaged transport has no timeout
+ * of its own, and a serve that accepts and never answers would otherwise
+ * hold `syncing` for the life of the app.
+ */
+export const SYNC_QUIET_MS = 10_000
+
+interface SyncRun {
+  no: number
+  abort: AbortController
+}
+let runNo = 0
+/** Newest run whose snapshot was adopted; an older run's rows are dropped. */
+let landedRun = 0
+let runs: SyncRun[] = []
+/** Set when sync() was asked for while a run was under way. */
+let syncAgain = false
+/** Rows writes brought back, with the newest run that had begun by then: that
+ *  run and the ones before it may carry the row as it was (GDK-2211). */
+let landedWrites = new Map<string, { row: IssueLite; run: number }>()
+
+/** Run `no`'s rows, with the writes it cannot have seen put back over it. */
+function withLandedWrites(rows: IssueLite[], no: number): IssueLite[] {
+  for (const [key, w] of landedWrites) if (w.run < no) landedWrites.delete(key)
+  if (landedWrites.size === 0) return rows
+  const kept = new Map(landedWrites)
+  const out = rows.map((row) => {
+    const w = kept.get(row.issue_key)
+    kept.delete(row.issue_key)
+    return w && (row.updated_at ?? '') <= (w.row.updated_at ?? '') ? w.row : row
+  })
+  return [...[...kept.values()].map((w) => w.row), ...out]
+}
+
+/**
+ * Puts the row a write brought back into the list, before any sync does.
+ * `session` is the caller's from before its await: a write that lands after a
+ * host switch has no row in this list.
+ */
+export function landIssue(row: IssueLite, session = sessionNo): void {
+  if (session !== sessionNo) return
+  landedWrites.set(row.issue_key, { row, run: runNo })
+  const at = app.issues.findIndex((i) => i.issue_key === row.issue_key)
+  if (at >= 0) app.issues[at] = row
+  else app.issues = [row, ...app.issues]
 }
 
 export async function sync(): Promise<void> {
@@ -726,107 +837,59 @@ export async function sync(): Promise<void> {
   // sync path below must not run — it would overwrite CACHE/VIEWS/PAGES
   // with demo rows (the contamination contract demo.test.ts asserts).
   if (app.demo) return
-  if (app.phase !== 'paired' || app.syncing) return
+  if (app.phase !== 'paired') return
+  if (app.syncing) {
+    syncAgain = true
+    return
+  }
+  const session = sessionNo
+  const run: SyncRun = { no: ++runNo, abort: new AbortController() }
+  runs.push(run)
+  // A quiet run is kept, so a serve that is only slow still gets through; one
+  // is enough, or a serve that never answers would collect one a minute.
+  if (runs.length > 2) runs.shift()!.abort.abort()
   app.syncing = true
+  syncAgain = false
+
+  /** This run still owns `app.syncing`. */
+  const current = () => session === sessionNo && run.no === runNo
+  let snapshotIn = false
+  let quiet: ReturnType<typeof setTimeout> | undefined
+  const listen = () => {
+    clearTimeout(quiet)
+    quiet = setTimeout(() => {
+      if (!current()) return
+      app.syncing = false
+      if (snapshotIn) return
+      app.offline = true
+      app.loaded = true
+    }, SYNC_QUIET_MS)
+  }
+  const read: typeof ask = async (path, opts) => {
+    listen()
+    try {
+      const res = await ask<any>(path, { ...opts, signal: run.abort.signal })
+      if (run.no < landedRun) throw new SessionMoved()
+      return res
+    } finally {
+      clearTimeout(quiet)
+    }
+  }
+
   try {
-    const res = await request<BootstrapResponse>('issues/bootstrap/', { etag })
-    // Outside the 304 guard on purpose (GDK-1537): the boundary rides a
-    // response header precisely so a cold start against an unchanged mirror
-    // — 304, no body — still learns where the previous session ended. The
-    // claim is once-only for the same reason the body's was: a re-latch is a
-    // newer session than any the serve can know about.
-    claimSessionBoundary(res.sessionBoundary ?? null)
-    if (res.status !== 304 && res.body) {
-      app.issues = res.body.issues
-      // The learned threshold the age bands read (GDK-1495 ②). Absent means
-      // "nothing to learn from" — the desktop's own default takes over.
-      app.flow = res.body.flow ?? null
-      setFlow(app.flow)
-      // The Fields section's labels (GDK-1870). Its own document, not part of
-      // the snapshot: the snapshot is etagged and a 304 must keep the specs
-      // that were already restored, which it does because nothing here runs.
-      app.fieldSpecs = res.body.field_specs ?? []
-      writeJSON(scopedKey(FIELD_SPECS_KEY), { specs: app.fieldSpecs })
-      etag = res.etag
-      writeJSON(scopedKey(CACHE_KEY), {
-        etag,
-        issues: res.body.issues,
-        serverTime: res.body.server_time,
-      } satisfies Snapshot)
-    }
-    try {
-      const me = await request<Me>('auth/me/')
-      app.me = me.body
-    } catch {
-      // Identity is optional (builtIn serves have none); the list falls back.
-    }
-    // Rides the same cycle as identity (GDK-952): the composer's verdict
-    // should be settled by the first paint, not by the first refused tap.
-    await probeWrites()
-    try {
-      // The names the scope picker wears. Read-only: the phone consumes the
-      // desk's view list and never POSTs one (DESIGN.md §5).
-      const res = await request<ViewsResponse>('issues/views/')
-      if (res.body) {
-        app.views = res.body.views ?? []
-        app.sources = res.body.source ?? []
-        writeJSON(scopedKey(VIEWS_KEY), { views: app.views, sources: app.sources } satisfies ViewsCache)
-      }
-    } catch {
-      // A serve that refuses the view list still lists issues under the two
-      // hardcoded scopes — a picker with fewer names, not a dead screen.
-    }
-    try {
-      // Same cache shape as views, no If-None-Match: the desktop's getPages()
-      // does not send one either (web/src/lib/api.ts). An empty list or a
-      // refusal hides the Documents section — no error chrome.
-      const res = await request<PagesResponse>('issues/pages/')
-      if (res.body) {
-        app.pages = res.body.pages ?? []
-        writeJSON(scopedKey(PAGES_KEY), { pages: app.pages })
-      }
-    } catch {
-      // Keep whatever we already painted (offline). No pages → no section.
-    }
-    // The sprint line's rows (GDK-1867). Same cache shape and same stance
-    // as pages: an answer is adopted, a refusal keeps what is painted.
-    // `[]` is an answer — a workspace that closed its last sprint takes the
-    // line away — while a 404 (serve older than the route) or a network
-    // error is not, and null is how loadSprints says which happened. No
-    // error chrome either way: no rows, no line, no sprint scope row.
-    const sprintRows = await loadSprints(async () => {
-      const res = await request<SprintsResponse>('issues/sprints/')
-      return res.body
+    const host = getActiveHostId()
+    const res = await read<BootstrapResponse>('issues/bootstrap/', {
+      etag: etag?.host === host ? etag.tag : null,
     })
-    if (sprintRows) {
-      app.sprints = sprintRows
-      writeJSON(scopedKey(SPRINTS_KEY), { sprints: app.sprints })
-    }
-    try {
-      // The idle plate's issue half (GDK-875): the visit ledger the serve
-      // already folds, read over the desk's own route. The demo transport
-      // has no such route (404) and older serves neither — absent section,
-      // never error chrome, the same stance pages take.
-      const res = await request<{ items: VisitedRow[] }>('issues/history/visited/?kind=issue')
-      if (res.body) app.recentVisits = res.body.items ?? []
-    } catch {
-      // Keep whatever was painted (offline); no ledger → no section.
-    }
-    try {
-      // The glance strip's data (GDK-871): what moved while the phone was
-      // away. Rides sync()'s cycle — no timer of its own. A failure costs
-      // the strip, never the boot; the next cycle retries.
-      const res = await request<FeedResponse>('issues/feed/?focus=all&limit=20')
-      if (res.body) app.feed = res.body
-    } catch {
-      // Keep whatever was painted; no feed answered → no strip this cycle.
-    }
-    // After identity, because the mine count needs it.
-    latchSession()
-    app.loaded = true
+    landedRun = run.no
+    snapshotIn = true
     app.offline = false
+    adoptSnapshot(res, run.no, host)
+    await syncRest(read)
+    app.loaded = true
     app.lastSyncAt = new Date()
   } catch (err) {
+    if (err instanceof SessionMoved || !current()) return
     if (isPairingDead(err)) {
       app.rejected = true
       app.phase = 'unpaired'
@@ -837,8 +900,109 @@ export async function sync(): Promise<void> {
       app.loaded = true
     }
   } finally {
-    app.syncing = false
+    runs = runs.filter((r) => r !== run)
+    if (current()) {
+      app.syncing = false
+      if (syncAgain && !app.offline) void sync()
+    }
   }
+}
+
+function adoptSnapshot(
+  res: Envelope<BootstrapResponse>,
+  run: number,
+  host: string | null,
+): void {
+  // Outside the 304 guard on purpose (GDK-1537): the boundary rides a
+  // response header precisely so a cold start against an unchanged mirror
+  // — 304, no body — still learns where the previous session ended. The
+  // claim is once-only for the same reason the body's was: a re-latch is a
+  // newer session than any the serve can know about.
+  claimSessionBoundary(res.sessionBoundary ?? null)
+  if (res.status === 304 || !res.body) return
+  const issues = withLandedWrites(res.body.issues, run)
+  app.issues = issues
+  // The learned threshold the age bands read (GDK-1495 ②). Absent means
+  // "nothing to learn from" — the desktop's own default takes over.
+  app.flow = res.body.flow ?? null
+  setFlow(app.flow)
+  // The Fields section's labels (GDK-1870). Its own document, not part of
+  // the snapshot: the snapshot is etagged and a 304 must keep the specs
+  // that were already restored, which it does because nothing here runs.
+  app.fieldSpecs = res.body.field_specs ?? []
+  writeJSON(scopedKey(FIELD_SPECS_KEY), {
+    specs: app.fieldSpecs,
+    flow: app.flow,
+  } satisfies SpecsCache)
+  etag = res.etag ? { host, tag: res.etag } : null
+  writeJSON(scopedKey(CACHE_KEY), {
+    etag: res.etag,
+    host,
+    issues,
+    serverTime: res.body.server_time,
+  } satisfies Snapshot)
+}
+
+/** The cycle after the snapshot. Every step keeps what is painted when it fails. */
+async function syncRest(read: typeof ask): Promise<void> {
+  // Identity is optional (builtIn serves have none); the list falls back.
+  await optional(async () => {
+    app.me = (await read<Me>('auth/me/')).body
+  })
+  // Rides the same cycle as identity (GDK-952): the composer's verdict
+  // should be settled by the first paint, not by the first refused tap.
+  await probeWrites(read)
+  // The names the scope picker wears. Read-only: the phone consumes the
+  // desk's view list and never POSTs one (DESIGN.md §5). A serve that refuses
+  // it still lists issues under the two hardcoded scopes.
+  await optional(async () => {
+    const { body } = await read<ViewsResponse>('issues/views/')
+    if (!body) return
+    app.views = body.views ?? []
+    app.sources = body.source ?? []
+    writeJSON(scopedKey(VIEWS_KEY), { views: app.views, sources: app.sources } satisfies ViewsCache)
+  })
+  // Same cache shape as views, no If-None-Match: the desktop's getPages()
+  // does not send one either (web/src/lib/api.ts). An empty list or a
+  // refusal hides the Documents section — no error chrome.
+  await optional(async () => {
+    const { body } = await read<PagesResponse>('issues/pages/')
+    if (!body) return
+    app.pages = body.pages ?? []
+    writeJSON(scopedKey(PAGES_KEY), { pages: app.pages })
+  })
+  // The sprint line's rows (GDK-1867). Same cache shape and same stance
+  // as pages: an answer is adopted, a refusal keeps what is painted.
+  // `[]` is an answer — a workspace that closed its last sprint takes the
+  // line away — while a 404 (serve older than the route) or a network
+  // error is not, and null is how loadSprints says which happened. No
+  // error chrome either way: no rows, no line, no sprint scope row.
+  const session = sessionNo
+  const sprintRows = await loadSprints(
+    async () => (await read<SprintsResponse>('issues/sprints/')).body,
+  )
+  if (session !== sessionNo) throw new SessionMoved()
+  if (sprintRows) {
+    app.sprints = sprintRows
+    writeJSON(scopedKey(SPRINTS_KEY), { sprints: app.sprints })
+  }
+  // The idle plate's issue half (GDK-875): the visit ledger the serve
+  // already folds, read over the desk's own route. The demo transport
+  // has no such route (404) and older serves neither — absent section,
+  // never error chrome, the same stance pages take.
+  await optional(async () => {
+    const { body } = await read<{ items: VisitedRow[] }>('issues/history/visited/?kind=issue')
+    if (body) app.recentVisits = body.items ?? []
+  })
+  // The glance strip's data (GDK-871): what moved while the phone was
+  // away. Rides sync()'s cycle — no timer of its own. A failure costs
+  // the strip, never the boot; the next cycle retries.
+  await optional(async () => {
+    const { body } = await read<FeedResponse>('issues/feed/?focus=all&limit=20')
+    if (body) app.feed = body
+  })
+  // After identity, because the mine count needs it.
+  latchSession()
 }
 
 /* ── glance strip read receipts (GDK-871) ── */
@@ -851,20 +1015,33 @@ export async function sync(): Promise<void> {
  * refused receipt cannot eat a row. Throws ApiError for the caller's copy.
  */
 export async function markGlanceIssueRead(key: string): Promise<void> {
-  const res = await request<MarkFeedReadResponse>('issues/feed/read/', {
-    method: 'POST',
-    body: { issue_keys: [key] },
+  return receipt(async () => {
+    const res = await ask<MarkFeedReadResponse>('issues/feed/read/', {
+      method: 'POST',
+      body: { issue_keys: [key] },
+    })
+    if (app.feed) app.feed = feedAfterRead(app.feed, [key], res.body?.unread_counts)
   })
-  if (app.feed) app.feed = feedAfterRead(app.feed, [key], res.body?.unread_counts)
 }
 
 /** Marks everything read. Same receipt, same no-optimistic contract. */
 export async function markGlanceAllRead(): Promise<void> {
-  const res = await request<MarkFeedReadResponse>('issues/feed/read/', {
-    method: 'POST',
-    body: { all: true },
+  return receipt(async () => {
+    const res = await ask<MarkFeedReadResponse>('issues/feed/read/', {
+      method: 'POST',
+      body: { all: true },
+    })
+    if (app.feed) app.feed = feedAfterRead(app.feed, null, res.body?.unread_counts)
   })
-  if (app.feed) app.feed = feedAfterRead(app.feed, null, res.body?.unread_counts)
+}
+
+/** The strip on screen may be another host's by then; it owes no sentence. */
+async function receipt(step: () => Promise<void>): Promise<void> {
+  try {
+    await step()
+  } catch (err) {
+    if (!(err instanceof SessionMoved)) throw err
+  }
 }
 
 /* ── pairing lifecycle ── */
@@ -923,7 +1100,7 @@ export async function pair(offer: {
     app.terminal = meta
     await armShellPairing(meta.endpoint, host.id)
   }
-  await enterPaired(meta, serveToken)
+  await enterPaired(meta, serveToken, true)
 }
 
 export async function unpair(): Promise<void> {
@@ -967,10 +1144,6 @@ export async function unpair(): Promise<void> {
       /* ignore */
     }
   }
-  if (syncTimer) {
-    clearInterval(syncTimer)
-    syncTimer = null
-  }
   resetSessionState()
   app.phase = 'unpaired'
 }
@@ -995,11 +1168,6 @@ export async function switchHost(id: string): Promise<boolean> {
     // A Keychain refusal counts as "no token here" for switching purposes.
   }
   if (!meta || token === null) return false
-  if (syncTimer) {
-    clearInterval(syncTimer)
-    syncTimer = null
-  }
-  resetSessionState()
   terminalToken = null // loadTerminal() re-reads under the new namespace
   setActiveHostId(id)
   touchHost(id)
@@ -1034,8 +1202,21 @@ export async function removeRosterHost(id: string): Promise<void> {
 
 /* ── bundled demo workspace (GDK-1051) ── */
 
-/** The in-memory reset unpair() performs — the shared leaving-list. */
+/**
+ * The one reset, on every road into and out of a session. Raising the number
+ * is what makes answers still under way land nowhere (GDK-2204).
+ */
 function resetSessionState(): void {
+  sessionNo += 1
+  if (syncTimer) clearInterval(syncTimer)
+  syncTimer = null
+  for (const run of runs) run.abort.abort()
+  runs = []
+  landedWrites = new Map()
+  syncAgain = false
+  app.syncing = false
+  // No request may ride the credential being left.
+  configureApi({ endpoint: '', token: null })
   app.meta = null
   app.issues = []
   app.me = null
@@ -1098,16 +1279,12 @@ export async function enterDemo(): Promise<void> {
   app.demo = true
   app.phase = 'paired'
   resetSessionState()
-  if (syncTimer) {
-    clearInterval(syncTimer)
-    syncTimer = null
-  }
   // The same probe a paired session gets (GDK-952): the demo transport
   // answers credential/ as not configured — synthesized, so it answers even
   // when the bundle itself failed to load.
-  await probeWrites()
   try {
-    const res = await request<BootstrapResponse>('issues/bootstrap/')
+    await probeWrites()
+    const res = await ask<BootstrapResponse>('issues/bootstrap/')
     if (res.body) {
       app.issues = res.body.issues
       // RAM only, like every other demo row: writeJSON here would put demo
@@ -1120,7 +1297,8 @@ export async function enterDemo(): Promise<void> {
       app.loaded = true
       app.offline = true
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof SessionMoved) return
     app.loaded = true
     app.offline = true
   }
@@ -1172,6 +1350,7 @@ async function armShellPairing(endpoint: string, host: string): Promise<void> {
 }
 
 async function loadTerminal(): Promise<void> {
+  const session = sessionNo
   // Hosted (GDK-1966): a RAM-only offer on the page origin. The shell dials
   // the same-origin WebSocket (openShellSocket routes hosted to the browser
   // socket), so the tab exists exactly as it does in dev — and nothing is
@@ -1195,6 +1374,8 @@ async function loadTerminal(): Promise<void> {
   if (meta) {
     hostId = await hostIdForEndpoint(meta.endpoint)
     token = (await tokenGet('terminal', hostId)) ?? (await tokenGet('terminal'))
+    // Arming the previous host's shell would point the pane at that machine.
+    if (session !== sessionNo) return
   }
   if (token && meta) {
     terminalToken = token
@@ -1236,6 +1417,7 @@ async function loadTerminal(): Promise<void> {
   if (!devShellArmed()) return
   try {
     await probeShellPairing('', '')
+    if (session !== sessionNo) return
     const label = import.meta.env.VITE_DEV_SHELL_LABEL || 'This Mac (dev)'
     app.terminal = { endpoint: '', label, expires_at: '' }
   } catch {

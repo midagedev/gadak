@@ -7,7 +7,11 @@
   import { relTime, spaceLabel } from '../lib/domain'
   import { request, errorMessage, ApiError } from '../lib/api'
   import { keyboardInset } from '../../../web/src/lib/keyboard'
-  import { clearDraft, loadDraft, saveDraft } from '../lib/drafts'
+  import { loadDraft } from '../lib/drafts'
+  import { DraftSaver, flushOnLeave } from '../lib/draft-saver'
+  import { land, postPageComment } from '../lib/writes'
+  import { onRowChange } from '../lib/row-change.svelte'
+  import { showToast } from '../lib/toast.svelte'
   import { t } from '../lib/i18n'
   import type { PageComment, PageDetail as PageDetailDoc, PageLite } from '../lib/types'
 
@@ -69,46 +73,18 @@
 
   // The overlay rides under the mirror's comments until the re-fetch brings
   // the real row back. Pages have no comment ids (types.ts), so there is
-  // nothing to de-duplicate against — the overlay is dropped by hand on
-  // both roads out of send().
+  // nothing to de-duplicate against — send() drops the overlay by hand.
   const comments = $derived.by<PageComment[]>(() => {
     const rows = detail?.comments ?? []
     return pending ? [...rows, pending] : rows
   })
 
-  /*
-   * The draft debounce. Plain lets, not $state: nothing renders them, and
-   * the effect's teardown must read them after the last render. `draftOwed`
-   * is what the timer still owes storage — flushed on teardown (a back-tap
-   * inside the debounce window must not lose a word) and before the POST,
-   * which may fail.
-   */
-  let draftTimer: ReturnType<typeof setTimeout> | null = null
-  let draftOwed: string | null = null
-
-  function queueDraft(key: string, text: string): void {
-    draftOwed = text
-    if (draftTimer) clearTimeout(draftTimer)
-    draftTimer = setTimeout(() => {
-      draftTimer = null
-      draftOwed = null
-      saveDraft('page-comment', key, text)
-    }, 250)
-  }
-
-  /** Writes what the debounce still owes, now. Storage is synchronous, so
-   *  this is safe from an effect teardown and from a send's first line. */
-  function flushDraft(key: string): void {
-    const text = draftOwed
-    if (draftTimer) clearTimeout(draftTimer)
-    draftTimer = null
-    draftOwed = null
-    if (text !== null) saveDraft('page-comment', key, text)
-  }
+  const saver = new DraftSaver('page-comment', untrack(() => pageKey))
+  $effect(() => flushOnLeave(saver))
 
   function onCommentInput(next: string): void {
     commentRestored = false
-    queueDraft(pageKey, next)
+    saver.queue(next)
   }
 
   async function send(): Promise<void> {
@@ -116,39 +92,58 @@
     if (writesOff || text === '' || sending) return
     // The draft goes to storage before the POST, not after: a refused send
     // must leave it there, and the box is emptied four lines below.
-    flushDraft(pageKey)
-    saveDraft('page-comment', pageKey, text)
+    saver.save(text)
     sending = true
     sendError = null
-    pending = {
+    const posted: PageComment = {
       author: app.me?.name || app.me?.email || null,
       created_at: new Date().toISOString(),
       body_adf: null,
       body_text: text,
     }
+    pending = posted
     comment = ''
     commentRestored = false
-    const key = pageKey
     try {
-      await request(`issues/pages/${encodeURIComponent(key)}/comment/`, {
-        method: 'POST',
-        body: { text },
-      })
-      clearDraft('page-comment', key) // only a landed comment forgets its draft
-      pending = null
-      // The write answers with the refreshed page, but this screen reads the
-      // page the same way it read it on arrival — one shape, one parser.
-      const res = await request<PageDetailDoc>(`issues/pages/${encodeURIComponent(key)}/`)
-      if (key === pageKey) detail = res.body
+      const landed = await land(postPageComment(pageKey, text))
+      if (comment.trim() === '') saver.clear() // only a landed comment forgets its draft
+      else saver.save(comment)
+      // Posted from here on, whatever the re-read says: the thread keeps it
+      // until one brings the row.
+      if (detail) detail = { ...detail, comments: [...(detail.comments ?? []), posted] }
+      if (landed.notice) showToast(landed.notice, 'info')
+      else void readPage().catch(() => {})
     } catch (err) {
-      pending = null
-      if (comment.trim() === '') comment = text
+      comment = [text, comment.trim()].filter(Boolean).join(' ')
+      saver.save(comment)
       sendError = errorMessage(err)
       if (err instanceof ApiError && err.code === 'credential_required') refused = true
     } finally {
+      pending = null
       sending = false
     }
   }
+
+  let pageAsked = 0
+  /** Newest question wins, as in Detail.svelte. */
+  async function askPage(): Promise<PageDetailDoc | null> {
+    const no = ++pageAsked
+    const res = await request<PageDetailDoc>(`issues/pages/${encodeURIComponent(pageKey)}/`)
+    return no === pageAsked ? res.body : null
+  }
+
+  async function readPage(): Promise<void> {
+    const doc = await askPage()
+    if (!doc) return
+    detail = doc
+    detailError = null
+  }
+
+  // The open page follows its row, in the background (GDK-2201).
+  onRowChange(
+    () => lite,
+    () => void readPage().catch(() => {}),
+  )
 
   // Only `detail` and `detailError` are reset here — the rest of this
   // screen's state starts clean because App.svelte remounts it per key
@@ -160,34 +155,14 @@
     detailError = null
     void (async () => {
       try {
-        const res = await request<PageDetailDoc>(`issues/pages/${encodeURIComponent(key)}/`)
-        if (key === pageKey) detail = res.body
+        const doc = await askPage()
+        if (doc) detail = doc
       } catch (err) {
         if (key !== pageKey) return
         detailError =
           err instanceof ApiError && err.code === 'not_found' ? t('doc.notFound') : t('doc.loadFailed')
       }
     })()
-    /*
-     * The debounce's owed text, written now. An app switch is not a
-     * teardown — iOS freezes the webview with the screen still mounted, so
-     * a 250 ms debt would die there. pagehide is the one event this webview
-     * is guaranteed before that (and before a reload); visibilitychange
-     * catches the background that never unloads. Both are synchronous and
-     * localStorage is synchronous, so the write completes inside the
-     * handler. Same reasoning, same pair, as Detail.svelte's.
-     */
-    const flush = () => flushDraft(key)
-    const onHidden = () => {
-      if (document.visibilityState === 'hidden') flush()
-    }
-    window.addEventListener('pagehide', flush)
-    document.addEventListener('visibilitychange', onHidden)
-    return () => {
-      window.removeEventListener('pagehide', flush)
-      document.removeEventListener('visibilitychange', onHidden)
-      flush()
-    }
   })
 </script>
 

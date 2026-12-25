@@ -109,14 +109,7 @@ export async function deleteShellSession(
   session: ApiSession,
   fetchFn?: FetchLike,
 ): Promise<void> {
-  // request() parses JSON on every 2xx. DELETE is 204 No Content, so the
-  // parse fails with ApiError('bad_response', 204). That status is success.
-  try {
-    await request(pathFor(id), { session, method: 'DELETE', fetchFn })
-  } catch (err) {
-    if (err instanceof ApiError && err.code === 'bad_response' && err.status === 204) return
-    throw err
-  }
+  await request(pathFor(id), { session, method: 'DELETE', fetchFn })
 }
 
 /** Resolves when this token may open a shell on this endpoint; throws
@@ -127,4 +120,22 @@ export async function probeShellPairing(
   fetchFn?: FetchLike,
 ): Promise<void> {
   await listShellSessions({ endpoint, token }, fetchFn)
+}
+
+/**
+ * Whether the serve says that this shell is over (GDK-2209); throws when it
+ * says nothing. A refused token counts as over: the create it leads to is
+ * refused too, and that road names the refusal.
+ */
+export async function shellSessionGone(
+  id: string,
+  session: ApiSession,
+  fetchFn?: FetchLike,
+): Promise<boolean> {
+  try {
+    return !(await listShellSessions(session, fetchFn)).some((s) => s.id === id)
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) return true
+    throw err
+  }
 }

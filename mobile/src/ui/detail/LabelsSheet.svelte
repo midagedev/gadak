@@ -3,16 +3,23 @@
   import CurrentTick from './CurrentTick.svelte'
   import { t, fieldLabel } from '../../lib/i18n'
   import { errorMessage } from '../../lib/api'
-  import { setLabels } from '../../lib/writes'
-  import { knownLabels, sameLabels, splitLabelInput } from '../../lib/labels'
+  import { land, setLabels, type Landed } from '../../lib/writes'
+  import {
+    applyLabelEdits,
+    knownLabels,
+    labelDelta,
+    splitLabelInput,
+    toggleLabel,
+    type LabelEdits,
+  } from '../../lib/labels'
   import { app } from '../../lib/store.svelte'
-  import type { IssueLite, WriteField } from '../../lib/types'
+  import type { IssueWriteResponse, WriteField } from '../../lib/types'
 
   /*
-   * The labels picker (GDK-1925), extracted from Detail.svelte. The set
-   * being edited is this sheet's own: construction (the screen mounts it
-   * inside its `{#if}`) is the reset point, so opening the sheet starts
-   * from what the issue carries — the initializer, not an open handler.
+   * The labels picker (GDK-1925), extracted from Detail.svelte. What this
+   * sheet holds is the person's taps, not a set (GDK-2158): the rows show
+   * the issue's labels as they are now with those taps on top, and the save
+   * sends the taps, so a label somebody else changed meanwhile stays.
    *
    * The one departure from the pick dialect is the refusal. The screen's
    * refuseWrite drops an open sheet so its sentence lands on the status row
@@ -32,22 +39,18 @@
     onclose,
   }: {
     issueKey: string
-    /** The labels the issue carries — the draft's starting point. */
+    /** The labels the issue carries, live: a sync may move them. */
     current: string[]
     writesOff: boolean
-    /** The wrapper's answer — the screen latches `written`, syncs, and
-     *  since GDK-1964 names the field so the save can announce itself. */
-    onwritten: (next: IssueLite, field: WriteField) => void
+    /** What land() said — the screen latches the row, syncs, and since
+     *  GDK-1964 names the field so the save can announce itself. */
+    onwritten: (landed: Landed<IssueWriteResponse>, field: WriteField) => void
     onrefused: (err: unknown, keepSheetOpen?: boolean) => boolean
     onclose: () => void
   } = $props()
 
-  /** The set being edited; the row's own set until a toggle moves it. */
-  // svelte-ignore state_referenced_locally
-  // Capturing the initial value IS the contract: the screen mounts this
-  // sheet inside its `{#if}`, so a fresh `current` arrives as a fresh
-  // sheet, not as an edit under the person's thumb.
-  let labelDraft = $state([...current])
+  let edits = $state.raw<LabelEdits>(new Map())
+  const labelDraft = $derived(applyLabelEdits(current, labelDelta(edits)))
   let labelInput = $state('')
   /** Labels typed in this sitting. Kept apart from the draft so one that is
    *  added and then turned back off stays on screen as an unchecked row
@@ -65,20 +68,14 @@
       ...new Set([...knownLabels(app.issues), ...current, ...labelDraft, ...labelAdded]),
     ].sort((a, b) => a.localeCompare(b)),
   )
-  const labelsArmed = $derived(!sameLabels(labelDraft, current))
-
-  function toggleLabel(label: string) {
-    labelDraft = labelDraft.includes(label)
-      ? labelDraft.filter((l) => l !== label)
-      : [...labelDraft, label]
-  }
+  const labelsArmed = $derived(edits.size > 0)
 
   /** Whitespace separates labels rather than sitting inside one: Jira
    *  refuses a label with a space and the server only trims (lib/labels.ts). */
   function addTypedLabel() {
     const typed = splitLabelInput(labelInput)
     if (typed.length === 0) return
-    labelDraft = [...new Set([...labelDraft, ...typed])]
+    for (const l of typed) if (!labelDraft.includes(l)) edits = toggleLabel(edits, current, l)
     labelAdded = [...new Set([...labelAdded, ...typed])]
     labelInput = ''
   }
@@ -88,8 +85,7 @@
     labelsSaving = true
     labelsError = null
     try {
-      const res = await setLabels(issueKey, labelDraft)
-      onwritten(res.issue, 'labels')
+      onwritten(await land(setLabels(issueKey, labelDelta(edits), () => current)), 'labels')
     } catch (err) {
       labelsError = errorMessage(err)
       onrefused(err, true)
@@ -110,7 +106,7 @@
         class:current={on}
         aria-pressed={on}
         disabled={labelsSaving}
-        onclick={() => toggleLabel(l)}
+        onclick={() => (edits = toggleLabel(edits, current, l))}
       >
         <span class="t-text"><span class="t-name">{l}</span></span>
         {#if on}<CurrentTick />{/if}

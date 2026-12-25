@@ -2,8 +2,8 @@
   import Sheet from '../Sheet.svelte'
   import { t, fieldLabel } from '../../lib/i18n'
   import { errorMessage } from '../../lib/api'
-  import { setDuedate } from '../../lib/writes'
-  import type { IssueLite, WriteField } from '../../lib/types'
+  import { land, setDuedate, type Landed } from '../../lib/writes'
+  import type { IssueWriteResponse, WriteField } from '../../lib/types'
 
   /*
    * The due-date picker (GDK-1925), extracted from Detail.svelte. The same
@@ -24,9 +24,9 @@
     /** The issue's duedate as YYYY-MM-DD ('' when it carries none). */
     current: string
     writesOff: boolean
-    /** The wrapper's answer — the screen latches `written`, syncs, and
-     *  since GDK-1964 names the field so the save can announce itself. */
-    onwritten: (next: IssueLite, field: WriteField) => void
+    /** What land() said — the screen latches the row, syncs, and since
+     *  GDK-1964 names the field so the save can announce itself. */
+    onwritten: (landed: Landed<IssueWriteResponse>, field: WriteField) => void
     onrefused: (err: unknown, keepSheetOpen?: boolean) => boolean
     onclose: () => void
   } = $props()
@@ -45,8 +45,7 @@
     dueSaving = true
     dueError = null
     try {
-      const res = await setDuedate(issueKey, value)
-      onwritten(res.issue, 'due')
+      onwritten(await land(setDuedate(issueKey, value)), 'due')
     } catch (err) {
       dueError = errorMessage(err)
       onrefused(err, true)

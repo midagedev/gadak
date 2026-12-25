@@ -49,10 +49,40 @@ export function splitLabelInput(raw: string): string[] {
   return raw.split(/\s+/).filter(Boolean)
 }
 
-/** True when two sets hold the same labels, order ignored — the armed test. */
-export function sameLabels(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false
-  const left = [...a].sort()
-  const right = [...b].sort()
-  return left.every((v, i) => v === right[i])
+/** What a person did in the sheet, as the server takes it. */
+export interface LabelDelta {
+  add: string[]
+  remove: string[]
+}
+
+/** label → wanted on (true) or off, only where that differs from the row the
+ *  person was looking at when they tapped. */
+export type LabelEdits = ReadonlyMap<string, boolean>
+
+/** One tap. `current` is the row now; a tap back to it is no edit any more. */
+export function toggleLabel(
+  edits: LabelEdits,
+  current: readonly string[],
+  label: string,
+): LabelEdits {
+  const next = new Map(edits)
+  const wanted = !(edits.get(label) ?? current.includes(label))
+  if (wanted === current.includes(label)) next.delete(label)
+  else next.set(label, wanted)
+  return next
+}
+
+/** The edits alone, whatever the row holds by now (GDK-2158). */
+export function labelDelta(edits: LabelEdits): LabelDelta {
+  const pick = (wanted: boolean) => [...edits].filter(([, on]) => on === wanted).map(([l]) => l)
+  return { add: pick(true), remove: pick(false) }
+}
+
+/** The row with the edits on it: what the sheet shows checked, and what a
+ *  server that takes only whole sets is sent. */
+export function applyLabelEdits(
+  current: readonly string[],
+  { add, remove }: LabelDelta,
+): string[] {
+  return [...new Set([...current.filter((l) => !remove.includes(l)), ...add])]
 }

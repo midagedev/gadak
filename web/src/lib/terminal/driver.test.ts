@@ -94,7 +94,7 @@ class FakeHost implements TerminalDriverHost {
   lives: boolean[] = []
   exits: number[] = []
   droppeds: string[] = []
-  sessionGone = 0
+  goneCalls = 0
   recreates = 0
   attached = 0
   size: { cols: number; rows: number } = { cols: 100, rows: 30 }
@@ -162,7 +162,7 @@ class FakeHost implements TerminalDriverHost {
   }
 
   onSessionGone() {
-    this.sessionGone++
+    this.goneCalls++
   }
 
   onRecreate() {
@@ -272,7 +272,7 @@ describe('driver state machine', () => {
     expect(guard).toBeLessThan(200) // it ended before the guard ran out
     const final = host.statuses.find((s) => s.kind === 'dropped')
     expect(final).toEqual({ kind: 'dropped', reason: 'idle_timeout' })
-    expect(host.sessionGone).toBeGreaterThan(0)
+    expect(host.goneCalls).toBeGreaterThan(0)
     // And it stays ended: no socket opens after the grace.
     const count = sockets.length
     vi.advanceTimersByTime(60_000)
@@ -305,6 +305,59 @@ describe('driver state machine', () => {
     expect(sockets).toHaveLength(1) // the driver waits; the surface starts the new one
   })
 
+  describe('a surface that can ask whether the session still exists (GDK-2209)', () => {
+    const settle = () => vi.advanceTimersByTimeAsync(0)
+
+    it('no network yet is no reason for a second shell: the ladder keeps the first', async () => {
+      const { driver, sockets, host } = boot({ sessionGone: () => Promise.reject(new Error('off')) })
+      driver.reattach('a')
+      sockets[0].handlers.onClose(true)
+      await settle()
+      expect(host.recreates).toBe(0)
+      expect(last(host.statuses)).toEqual({ kind: 'reconnecting' })
+      vi.advanceTimersByTime(500)
+      expect(last(sockets).id).toBe('a')
+      last(sockets).handlers.onOpen()
+      expect(driver.live).toBe(true)
+    })
+
+    it('recreates once the server says so, however late in the ladder', async () => {
+      let answer: () => Promise<boolean> = () => Promise.resolve(false)
+      const { driver, sockets, host } = boot({ sessionGone: () => answer() })
+      driver.attach('a', { afterCreate: false, recreateOnFail: true })
+      sockets[0].handlers.onClose(true)
+      await settle()
+      expect(host.recreates).toBe(0)
+      vi.advanceTimersByTime(500)
+      answer = () => Promise.resolve(true)
+      last(sockets).handlers.onClose(true)
+      await settle()
+      expect(host.recreates).toBe(1)
+      const count = sockets.length
+      vi.advanceTimersByTime(TERMINAL_GRACE_MS)
+      expect(sockets).toHaveLength(count) // the ladder stopped with it
+    })
+
+    it('an answer that comes after the pane moved on or reconnected changes nothing', async () => {
+      for (const move of ['switch', 'open'] as const) {
+        let say!: (gone: boolean) => void
+        const { driver, sockets, host } = boot({
+          sessionGone: () => new Promise((resolve) => (say = resolve)),
+        })
+        driver.reattach('a')
+        sockets[0].handlers.onClose(true)
+        if (move === 'switch') driver.attach('b', { afterCreate: false })
+        else {
+          vi.advanceTimersByTime(500)
+          last(sockets).handlers.onOpen()
+        }
+        say(true)
+        await settle()
+        expect(host.recreates, move).toBe(0)
+      }
+    })
+  })
+
   it('the web first-attach ladder retries once, then calls it network', () => {
     const ladder = (attempt: number) => (attempt === 0 ? 500 : null)
     const { driver, sockets, host } = boot({ firstAttachRetry: ladder })
@@ -316,7 +369,7 @@ describe('driver state machine', () => {
     expect(last(sockets).id).toBe('fresh')
     last(sockets).handlers.onClose(true) // attempt 1 → ladder says give up
     expect(last(host.statuses)).toEqual({ kind: 'unavailable', cause: 'network' })
-    expect(host.sessionGone).toBe(1)
+    expect(host.goneCalls).toBe(1)
   })
 
   it('without the ladder, a never-opened create is unavailable at once (phone)', () => {
@@ -324,7 +377,7 @@ describe('driver state machine', () => {
     driver.attach('fresh', { afterCreate: true })
     sockets[0].handlers.onClose(true)
     expect(last(host.statuses)).toEqual({ kind: 'unavailable', cause: 'network' })
-    expect(host.sessionGone).toBe(1)
+    expect(host.goneCalls).toBe(1)
     vi.advanceTimersByTime(10_000)
     expect(sockets).toHaveLength(1)
   })

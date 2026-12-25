@@ -37,7 +37,10 @@ const CEILINGS: Record<string, { lines: number; state: number }> = {
   // Raised 2026-09-16 for GDK-1964/1965: every landed write now announces
   // itself (announceWrite + onWritten's field param) and the transition
   // sheet takes the current status as a prop. 1,793 → 1,817; $state 38.
-  'Detail.svelte': { lines: 1817, state: 38 },
+  // Lowered for GDK-2201: the description editor is the sixth sheet in
+  // ui/detail/, and the draft debounce moved to lib/draft-saver.ts.
+  // 1,817 → 1,707; $state 38 → 33.
+  'Detail.svelte': { lines: 1707, state: 33 },
   // Raised 2026-09-17 for GDK-1972 (the owner's shell): the hosted refusal
   // dead end — a pairing/scope refusal on a hosted page renders the
   // tailscale-serve sentence instead of the pairing road it cannot take.
@@ -49,7 +52,9 @@ const CEILINGS: Record<string, { lines: number; state: number }> = {
   // that strip's CSS. The rule itself is pure and lives in
   // lib/terminal/hangul-hold.ts; what is here is the wiring. 1619 → 1686;
   // $state unchanged (the strip is the field, so its content is the state).
-  'Shell.svelte': { lines: 1674, state: 18 },
+  // Raised for GDK-2209: one import and one line of wiring, so the driver can
+  // ask whether a shell is over. 1674 → 1676.
+  'Shell.svelte': { lines: 1676, state: 18 },
   // Raised 2026-09-16 for GDK-1966 (hosted mode): the hosted connection
   // section (page host + the viewer sentence from GET viewer/) plus hosted
   // guards on the roster read, the scan entries, the terminal endpoint line
@@ -63,7 +68,8 @@ const CEILINGS: Record<string, { lines: number; state: number }> = {
   // local save verb, and the field's control CSS. 837 → 924; $state
   // 15 → 16 (the field's draft).
   'Settings.svelte': { lines: 924, state: 16 },
-  'PageDetail.svelte': { lines: 522, state: 8 },
+  // Lowered with it: the same debounce, the same owner. 522 → 497.
+  'PageDetail.svelte': { lines: 497, state: 8 },
   // 2026-09-16, GDK-1936: raised to 497 when the header learned to wrap,
   // then lowered when the revision moved the measurement out to
   // lib/fit-heading.ts (an action, because an $effect writing $state is what
@@ -130,7 +136,9 @@ const CEILINGS: Record<string, { lines: number; state: number }> = {
   // Raised 2026-09-16 for GDK-1966 (hosted mode): the gate's hosted branch —
   // the unreachable sentence replaces the pairing form a hosted page cannot
   // complete, and the scan entry is unreachable at its guard. 247 → 260.
-  'PairGate.svelte': { lines: 260, state: 4 },
+  // Raised for GDK-2210: the other hosts' rows (ui/HostDoors.svelte), one
+  // import and one tag. 260 → 262.
+  'PairGate.svelte': { lines: 262, state: 4 },
 }
 
 /** `let x = $state(...)`, including the typed form `$state<T>(...)` — the

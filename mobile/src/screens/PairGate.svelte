@@ -1,5 +1,6 @@
 <script lang="ts">
   import Screen from '../ui/Screen.svelte'
+  import HostDoors from '../ui/HostDoors.svelte'
   import { t } from '../lib/i18n'
   import { app, enterDemo, pair } from '../lib/store.svelte'
   import { decodeOffer, OfferError, OfferScopeError } from '../lib/offer'
@@ -125,6 +126,7 @@
            comes from, in the gate's existing error register. -->
       <p class="error" role="alert">{t('settings.hostedUnreachable')}</p>
     {:else}
+    <HostDoors />
     <label class="lbl" for="offer">{t('app.hosts.offerLabel')}</label>
     <textarea
       id="offer"

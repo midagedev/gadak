@@ -174,7 +174,7 @@ describe('GDK-871 the store owns the polling and the receipts', () => {
     for (const name of ['markGlanceIssueRead', 'markGlanceAllRead']) {
       const start = store.indexOf(`export async function ${name}`)
       const body = store.slice(start, store.indexOf('\n}', start))
-      const awaited = body.indexOf('await request')
+      const awaited = body.indexOf('await ask')
       const mutated = body.indexOf('app.feed = feedAfterRead')
       expect(awaited).toBeGreaterThanOrEqual(0)
       expect(mutated).toBeGreaterThan(awaited)

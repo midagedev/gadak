@@ -364,6 +364,39 @@ test.describe('shell owner', () => {
     await expect.poll(async () => readTerm(page), { timeout: 5_000 }).toContain('gdk865-keep')
   })
 
+  test('a dial that fails while the network comes back keeps the same shell', async ({ page }) => {
+    // Protects: GDK-2209. Back from the background the tailnet needs a
+    // moment, and a refused dial used to open a new shell and leave the one
+    // with the work in it behind.
+    let refuse = false
+    let refused = 0
+    await page.routeWebSocket(/terminal\/sessions/, (ws) => {
+      if (!refuse) return void ws.connectToServer()
+      refused++
+      ws.close()
+    })
+    await page.goto('/', { waitUntil: 'domcontentloaded' })
+    await waitPaired(page)
+    await pairShell(page)
+    await openShell(page)
+    const pane = page.getByTestId('terminal-pane')
+    await expect(pane).toHaveAttribute('data-attached', 'true')
+    const ids = async (): Promise<string[]> => {
+      const res = await page.request.get(`${SERVE_ORIGIN}/api/v1/terminal/sessions/`)
+      return (await res.json()).sessions.map((s: { id: string }) => s.id).sort()
+    }
+    const before = await ids()
+
+    refuse = true
+    await page.evaluate(() => {
+      ;(window as unknown as { __gadakShellDrop?: () => void }).__gadakShellDrop?.()
+    })
+    await expect.poll(() => refused).toBeGreaterThan(0)
+    refuse = false
+    await expect(pane).toHaveAttribute('data-attached', 'true')
+    expect(await ids()).toEqual(before)
+  })
+
   test('no horizontal overflow, and the key bar sits above the bottom chrome', async ({
     page,
   }) => {
