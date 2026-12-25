@@ -128,3 +128,33 @@ never had — the same reason Linear bodies are not pre-rendered); token
 syntax of our own (`{{adf:1}}`) that a markdown renderer would print
 verbatim; substituting from the mirror instead of the origin (silently
 last-write-wins over a concurrent edit).
+
+## Addendum 2 — the writer asks the parser, and four departures from CommonMark (2026-12-25, GDK-2155, GDK-2156, GDK-2157)
+
+The subset was a list of node and mark names, and a body of listed names
+could still not survive: a merged cell, a list in a cell, a header column,
+bold that ends in punctuation before a Korean particle, a space at the edge
+of a bold run. Each was flattened, and `FormatLoss` named nothing.
+
+- **What markdown cannot hold is decided by reading it back.** `Source`
+  parses every block and paragraph it writes, and what does not come back
+  the same is kept behind a placeholder like any other node
+  (`internal/adf/check.go`). `FormatLoss` names it. The differences that
+  count as none are listed there; the one a reader can see is an empty
+  paragraph, whose gap is dropped.
+- **Read-only text.** A block of the subset that is kept whole — a table
+  with merged cells, an aligned paragraph — stands between
+  `<!-- adf:N:HASH type read-only … -->` and `<!-- /adf:N -->` as it reads.
+  A bare marker would have hidden the text from the person and the agent
+  who open the body. The node returns from the origin's body, so a changed
+  text there is refused; without the markers it is ordinary markdown.
+- **Departures from CommonMark** (`internal/adf/dialect.go`), each because
+  the standard loses or misreads what was typed:
+  no link reference definitions (`[API]: passed` vanished);
+  `**` and `~~` open and close beside Korean, Chinese and Japanese letters
+  (`**중요:**이`), not one `*`, which is also a footnote mark;
+  cells beyond a table's header stay as text in the last cell;
+  a link without words or address stays as typed.
+- **Linear takes the typed markdown** and no conversion: its body format is
+  markdown, and there and back a checklist became plain bullets. ADF is the
+  wire of Jira Cloud and the built-in tracker only.

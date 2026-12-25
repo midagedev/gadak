@@ -51,6 +51,11 @@ func newLinearWriter(cfg *config.Config) (*linearWriter, error) {
 	return w, nil
 }
 
+// takesMarkdown: BodyFor hands this writer the typed text. A document arrives
+// only from a caller who wrote one (--adf-file), and adf.Markdown, which leaves
+// a string alone, turns it into markdown.
+func (w *linearWriter) takesMarkdown() {}
+
 // resolve turns a user-typed key ("MID-5") into the issue, which carries the
 // UUID every mutation wants plus the team the transition catalog needs.
 func (w *linearWriter) resolve(ctx context.Context, key string) (linear.Issue, error) {
@@ -100,10 +105,8 @@ func (w *linearWriter) AddComment(ctx context.Context, key string, body json.Raw
 	if err != nil {
 		return Comment{}, err
 	}
-	// The server builds ADF from the user's markdown; Linear speaks
-	// markdown, so the document is serialized back (adf.Markdown — the
-	// identity on the markdown subset, GDK-1386). Mentions and inline media
-	// degrade to their text — the files are attached to the issue either way.
+	// Mentions and inline media of a document degrade to their text; the files
+	// are attached to the issue either way.
 	cm, err := w.c.CreateComment(ctx, iss.ID, adf.Markdown(body))
 	if err != nil {
 		return Comment{}, err
@@ -116,8 +119,7 @@ func (w *linearWriter) AddComment(ctx context.Context, key string, body json.Raw
 // resolves the key the user typed, so an unknown key is refused as an
 // unknown key here rather than surfacing as Linear's "comment not found" —
 // and the CLI's mirror-refresh tail needs the issue the comment lives on.
-// body is markdown (adf.Markdown, the same identity AddComment applies):
-// an edit sends what a post sends.
+// An edit sends what a post sends.
 func (w *linearWriter) UpdateComment(ctx context.Context, key, id string, body json.RawMessage) (Comment, error) {
 	if _, err := w.resolve(ctx, key); err != nil {
 		return Comment{}, err

@@ -571,8 +571,8 @@ func postComment(ctx context.Context, c origin.Writer, key, body string, vis *ji
 
 // commentBodyDoc is the comment body reader post and edit share (GDK-1647):
 // placeholder refusal, the mention pass, then the origin's body dialect —
-// a document everywhere but Jira Server, where the typed characters ride
-// verbatim (GDK-1637). An edit sends what a post sends.
+// a document on Jira, the typed characters on a Jira Server (GDK-1637)
+// and on Linear (GDK-2157). An edit sends what a post sends.
 func commentBodyDoc(ctx context.Context, c origin.Writer, key, body string) (json.RawMessage, error) {
 	// The origin decides what a comment body is: a document, or the typed
 	// characters (GDK-1637). A config that will not load leaves both the
@@ -588,11 +588,10 @@ func commentBodyDoc(ctx context.Context, c origin.Writer, key, body string) (jso
 	}
 	noticeResolvedMentions(resolved)
 	warnUnresolvedMentions(unresolved)
-	// A Jira Server comment is a wiki-markup string, not a document
-	// (GDK-1637). The mention pass above still runs — it resolves names
-	// for the notice, and jira.Doc's mention nodes simply have nowhere to
-	// go on an origin whose comment field is text.
-	return origin.BodyValue(cfg, body, jira.Doc(body, mentions)), nil
+	// The mention pass above also runs where a comment is text — it resolves
+	// names for the notice, and jira.Doc's mention nodes simply have nowhere
+	// to go there.
+	return origin.BodyFor(c, cfg, body, jira.Doc(body, mentions)), nil
 }
 
 // postCommentDoc posts a finished ADF document — postComment's tail, and the

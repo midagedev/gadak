@@ -2410,3 +2410,13 @@ func TestEditRepeatedUserFieldRefuses(t *testing.T) {
 		t.Fatalf("repeated user --field reached PUT: %v", f.calls)
 	}
 }
+
+// GDK-2157: `edit -m` on a Linear issue sends the typed markdown.
+func TestLinearDescriptionIsTheTypedMarkdown(t *testing.T) {
+	const typed = "- [ ] open\n- [x] done\n\nuse \\*args"
+	got, err := descriptionFromMarkdown(t.Context(), &config.Config{}, "linear", "MID-1", typed, false)
+	want, _ := json.Marshal(typed)
+	if err != nil || string(got) != string(want) {
+		t.Fatalf("got %s (err %v), want %s", got, err, want)
+	}
+}

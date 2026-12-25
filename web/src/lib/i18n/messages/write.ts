@@ -227,9 +227,9 @@ export const write = {
     ja: '説明を更新できませんでした。再試行してください。',
   },
   'write.descriptionFormatWarn': {
-    en: 'Placeholders stand for what markdown cannot carry ({loss}). Keep a marker to keep its part; delete it to remove that part.',
-    ko: '마크다운이 담지 못하는 것({loss})은 자리표시자로 서 있습니다. 마커를 두면 그 부분이 남고, 지우면 그 부분이 사라집니다.',
-    ja: 'Markdownが持てないもの（{loss}）はプレースホルダーとして立っています。マーカーを残せばその部分は残り、消せば消えます。',
+    en: 'Placeholders stand for what markdown cannot carry ({loss}). Keep a marker to keep its part; delete it to remove that part. Text between read-only markers cannot be changed here.',
+    ko: '마크다운이 담지 못하는 것({loss})은 자리표시자로 서 있습니다. 마커를 두면 그 부분이 남고, 지우면 그 부분이 사라집니다. read-only 마커 사이의 글은 여기서 고칠 수 없습니다.',
+    ja: 'Markdownが持てないもの（{loss}）はプレースホルダーとして立っています。マーカーを残せばその部分は残り、消せば消えます。read-onlyマーカーに挟まれた文章は、ここでは変更できません。',
   },
   'write.descriptionAllDropped': {
     en: 'Every placeholder is gone — saving replaces the whole body and drops {loss}.',

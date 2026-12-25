@@ -779,7 +779,7 @@ gadak attach get NMB-140 trace.log             # the read half: bytes to ./trace
 gadak edit NMB-140 --summary "…" --label +regression --label -needs-triage --priority High --parent none
 gadak edit NMB-140 --type Task                # name, localized name, or id — same resolver as create --type
 gadak edit NMB-140 -m "## Repro\n\n- step one"  # markdown replaces the body; a text with no placeholders over a body that has panels/media/mentions refuses without --force-plain
-gadak issue NMB-140                            # a formatted body prints with placeholders: <!-- adf:1:… panel info --> … <!-- /adf:1 -->, <!-- adf:3:… mention @Dana -->
+gadak issue NMB-140                            # a formatted body prints with placeholders: <!-- adf:1:… panel info --> … <!-- /adf:1 -->, <!-- adf:3:… mention @Dana -->; text between `read-only` markers (a table with merged cells) is there to read, and a change to it is refused
 gadak edit NMB-140 -m -  < edited.md           # keep the markers: each node goes back where its marker stands; delete a marker to remove that node (stderr says which); a stale marker is refused — Cloud only: on jira-server the body is wiki markup carried verbatim and markers are literal text
 gadak issue NMB-140 --json | jq .description_adf > body.json && gadak edit NMB-140 --adf-file body.json   # the raw path: the ADF back as it is, no guard (comment --adf-file too)
 gadak edit NMB-140 --component +SDK --component -Docs

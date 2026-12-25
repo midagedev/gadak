@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"hash/fnv"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/text"
 )
 
 // Placeholders (docs/decisions/0012, addendum 1; GDK-1396).
@@ -63,6 +63,10 @@ type Kept struct {
 	// Container: the node's content is editable markdown between an open
 	// and a close marker.
 	Container bool
+	// Shown is the text of a block that is in the subset but does not fit it: a
+	// table with merged cells or lists in its cells, an aligned paragraph. It
+	// stands between an open and a close marker to be read, not edited.
+	Shown string
 	// Inline: the node sat in inline content (a paragraph, a heading, a cell
 	// paragraph) and its placeholder is inline.
 	Inline bool
@@ -104,16 +108,16 @@ func sourceWith(raw json.RawMessage) (string, []Kept) {
 	if IsSimple(string(raw)) {
 		return Markdown(raw), nil
 	}
-	w := &writer{escape: true, placeholders: true, cur: "doc"}
-	out := strings.TrimRight(w.blocks(doc.Content, ""), "\n")
-	return out, w.kept
+	w := &writer{placeholders: true, whole: map[*node]bool{}}
+	return w.blocks("doc", doc.Content), w.kept
 }
 
 // keep records a preserved node and returns its placeholder text (the open
 // marker for a container).
 func (w *writer) keep(n node, parent string, inline bool) string {
 	kind := n.Type
-	if n.Type == "text" {
+	if n.Type == "text" && len(n.Marks) > 0 {
+		kind = n.Marks[0].Type
 		for _, m := range n.Marks {
 			if !markdownMarks[m.Type] {
 				kind = m.Type
@@ -129,8 +133,40 @@ func (w *writer) keep(n node, parent string, inline bool) string {
 	return openMarker(k)
 }
 
+// keepBlock renders a preserved block: a marker line for an opaque node; an
+// open marker, its content as markdown and a close marker for a container; and
+// the same with the text as it reads for a block of the subset that markdown
+// cannot hold whole — somebody who reads the body has to see its words.
+func (w *writer) keepBlock(n *node) string {
+	at := len(w.kept)
+	w.keep(*n, w.cur, false)
+	k := &w.kept[at]
+	var inner string
+	switch {
+	case w.whole[n]:
+		k.Container = false
+		fallthrough
+	case markdownTypes[n.Type]:
+		plain := &writer{cur: w.cur}
+		k.Shown = strings.TrimSpace(plain.block(n))
+		inner = k.Shown
+	case !k.Container:
+		return openMarker(*k)
+	}
+	open, end := openMarker(*k), closeMarker(k.N)
+	if k.Container {
+		inner = w.blocks(n.Type, n.Content)
+	} else if inner == "" {
+		return open
+	}
+	return strings.Join(slices.DeleteFunc([]string{open, inner, end}, func(s string) bool { return s == "" }), "\n\n")
+}
+
 func openMarker(k Kept) string {
 	s := "<!-- adf:" + strconv.Itoa(k.N) + ":" + k.Hash + " " + k.Type
+	if k.Shown != "" {
+		s += " read-only"
+	}
 	if h := hint(k.Node); h != "" {
 		s += " " + h
 	}
@@ -156,8 +192,10 @@ func hint(n node) string {
 		s = inlineLabel(n)
 	}
 	s = strings.Join(strings.Fields(s), " ")
-	s = strings.ReplaceAll(s, "--", "‐‐")
-	if rs := []rune(s); len(rs) > 40 {
+	// Neither may stand in a comment, or the marker is not one any more.
+	s = strings.NewReplacer("--", "‐‐", ">", "›").Replace(s)
+	// The words of a run have no other place; a name can be cut.
+	if rs := []rune(s); len(rs) > 40 && n.Type != "text" {
 		s = string(rs[:40]) + "…"
 	}
 	return s
@@ -199,8 +237,9 @@ func preservedInline(n node) bool {
 }
 
 // preservedBlock reports whether a block node has to be kept whole: a type
-// outside the subset, or a subset block carrying a mark (alignment,
-// indentation) markdown cannot express.
+// outside the subset, a subset block carrying a mark (alignment, indentation)
+// markdown cannot express, or a table with a block in a cell that needs lines
+// of its own: a cell is one line.
 func preservedBlock(n node) bool {
 	if !markdownTypes[n.Type] {
 		return true
@@ -208,6 +247,18 @@ func preservedBlock(n node) bool {
 	for _, m := range n.Marks {
 		if !markdownMarks[m.Type] {
 			return true
+		}
+	}
+	if n.Type != "table" {
+		return false
+	}
+	for _, row := range n.Content {
+		for _, cell := range row.Content {
+			for _, block := range cell.Content {
+				if containerTypes[block.Type] || (markdownTypes[block.Type] && (block.Type != "paragraph" || preservedBlock(block))) {
+					return true
+				}
+			}
 		}
 	}
 	return false
@@ -229,8 +280,8 @@ var (
 // or a code span is the text it is, not a placeholder. A line regex called
 // this documentation of the markers itself unpublishable (GDK-1398).
 func HasPlaceholders(src string) bool {
-	source := []byte(strings.ReplaceAll(src, "\r\n", "\n"))
-	root := md.Parser().Parse(text.NewReader(source))
+	source := markdownBytes(src)
+	root := parse(source, nil)
 	c := &conv{src: source}
 	found := false
 	_ = ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -301,9 +352,8 @@ func MarkdownDocWith(src string, base json.RawMessage) (map[string]any, []Kept, 
 	if len(base) > 0 {
 		kept = Preserved(base)
 	}
-	src = strings.ReplaceAll(src, "\r\n", "\n")
-	source := []byte(src)
-	root := md.Parser().Parse(textReader(source))
+	source := markdownBytes(src)
+	root := parse(source, kept)
 	c := &conv{src: source, base: kept, used: map[int]bool{}, substitute: true}
 	content, err := c.blocksIn(root, "doc")
 	if err != nil {
@@ -358,6 +408,14 @@ func containsNode(parent, want node) bool {
 		}
 	}
 	return false
+}
+
+func keptNumber(kept []Kept, number string) (Kept, bool) {
+	n, err := strconv.Atoi(number)
+	if err != nil || n < 1 || n > len(kept) {
+		return Kept{}, false
+	}
+	return kept[n-1], true
 }
 
 // lookup resolves a marker against the base.

@@ -708,9 +708,8 @@ func fixVersionUpdateOps(ctx context.Context, c origin.Writer, issueKey string, 
 // write's next instant — and the edit is refused when that description
 // carries formatting a markdown replace would destroy. --force-plain
 // callers skip this entirely; so do Linear keys: a Linear description is
-// plain text end to end (linearWriter flattens ADF on the way in), and a Jira
-// description GET there would need an Atlassian credential a Linear-only
-// workspace does not have. A Jira Server workspace skips it for the same
+// markdown end to end, and a Jira description GET there would need an
+// Atlassian credential a Linear-only workspace does not have. A Jira Server workspace skips it for the same
 // reason (GDK-1637): its descriptions are verbatim strings, and replacing
 // the typed characters destroys nothing.
 func guardDescriptionReplace(ctx context.Context, cfg *config.Config, src, key string, clearing bool) error {
@@ -767,6 +766,9 @@ func descriptionFromMarkdown(ctx context.Context, cfg *config.Config, src, key, 
 				return nil, fmt.Errorf("edit %s: the text carries placeholders, and a Linear body has no preserved nodes to put behind them — drop the markers", key)
 			}
 			return nil, fmt.Errorf("edit %s: the text carries placeholders; --force-plain replaces the body without reading it, so drop the flag to keep them (or drop the markers)", key)
+		}
+		if src == "linear" {
+			return origin.TypedBody(body), nil // markdown there too (GDK-2157)
 		}
 		return origin.BodyValue(cfg, body, jira.Doc(body, nil)), nil
 	}

@@ -179,10 +179,9 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	// Optional fields are omitted, never sent as "". Empty string is "no
 	// value" (resolve / skip), not "set this field to empty".
 	if strings.TrimSpace(p.DescriptionText) != "" {
-		// The body value is the origin's (GDK-1637): ADF doc here, the raw
-		// string on a Jira Server origin whose description field is wiki
-		// markup carried verbatim.
-		fields["description"] = origin.BodyValue(cfg, p.DescriptionText, jira.Doc(p.DescriptionText, nil))
+		// The body value is the origin's: a document on Jira, the typed text
+		// on a Jira Server (GDK-1637) and on Linear (GDK-2157).
+		fields["description"] = origin.BodyFor(c, cfg, p.DescriptionText, jira.Doc(p.DescriptionText, nil))
 	}
 	if id := deref(p.AssigneeAccountID); id != "" {
 		fields["assignee"] = map[string]string{"accountId": id}

@@ -77,7 +77,8 @@ func WithActorTrailer(w Writer, cfg *config.Config) Writer {
 	if isJiraFamilyWriter(w) {
 		return &jiraActorTrailerWriter{actorTrailerWriter{Writer: w, trailer: trailer}}
 	}
-	return &actorTrailerWriter{Writer: w, trailer: trailer}
+	_, markdown := capability[markdownBodies](w)
+	return &actorTrailerWriter{Writer: w, trailer: trailer, markdown: markdown}
 }
 
 // isJiraFamilyWriter reports the writers built around *jira.Client —
@@ -102,6 +103,26 @@ func isJiraFamilyWriter(w Writer) bool {
 type actorTrailerWriter struct {
 	Writer
 	trailer string
+	// markdown: a body may be the typed markdown, and takes the trailer too.
+	markdown bool
+}
+
+func (w *actorTrailerWriter) stamp(body json.RawMessage) json.RawMessage {
+	var text string
+	if w.markdown && json.Unmarshal(body, &text) == nil && text != "" {
+		return appendMarkdownTrailer(body, text, w.trailer)
+	}
+	return appendActorTrailer(body, w.trailer)
+}
+
+// appendMarkdownTrailer is appendActorTrailer for markdown: the last paragraph,
+// once.
+func appendMarkdownTrailer(body json.RawMessage, text, trailer string) json.RawMessage {
+	text = strings.TrimRight(text, " \t\r\n")
+	if text == trailer || strings.HasSuffix(text, "\n\n"+trailer) {
+		return body
+	}
+	return TypedBody(text + "\n\n" + trailer)
 }
 
 // Unwrap hands back the writer underneath. The As* capability family
@@ -113,14 +134,14 @@ type actorTrailerWriter struct {
 func (w *actorTrailerWriter) Unwrap() Writer { return w.Writer }
 
 func (w *actorTrailerWriter) AddComment(ctx context.Context, key string, body json.RawMessage, visibility *CommentVisibility, internal bool) (Comment, error) {
-	return w.Writer.AddComment(ctx, key, appendActorTrailer(body, w.trailer), visibility, internal)
+	return w.Writer.AddComment(ctx, key, w.stamp(body), visibility, internal)
 }
 
 func (w *actorTrailerWriter) Transition(ctx context.Context, key, transitionID string, fields map[string]any, comment json.RawMessage) error {
 	// A nil (or empty) comment stays exactly that — the trailer never
 	// invents a comment a transition did not carry.
 	if len(comment) > 0 {
-		comment = appendActorTrailer(comment, w.trailer)
+		comment = w.stamp(comment)
 	}
 	return w.Writer.Transition(ctx, key, transitionID, fields, comment)
 }
@@ -134,7 +155,7 @@ func (w *actorTrailerWriter) CreateIssue(ctx context.Context, fields map[string]
 	var stamped json.RawMessage
 	switch v := d.(type) {
 	case json.RawMessage:
-		stamped = appendActorTrailer(v, w.trailer)
+		stamped = w.stamp(v)
 		if string(stamped) == string(v) {
 			return w.Writer.CreateIssue(ctx, fields)
 		}
@@ -275,7 +296,7 @@ func (w *actorTrailerWriter) DeleteRemoteLink(ctx context.Context, key, id strin
 // no-trailer answer a Server post gets.
 func (w *actorTrailerWriter) UpdateComment(ctx context.Context, key, id string, body json.RawMessage) (Comment, error) {
 	if v, ok := w.Writer.(CommentEditor); ok {
-		return v.UpdateComment(ctx, key, id, appendActorTrailer(body, w.trailer))
+		return v.UpdateComment(ctx, key, id, w.stamp(body))
 	}
 	return Comment{}, ErrNoCommentEdit
 }

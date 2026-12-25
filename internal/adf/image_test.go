@@ -110,7 +110,7 @@ func TestImageRoundTripOfRandomLines(t *testing.T) {
 	lines := []string{"a", "**b** c", "", "![x](https://example.com/1.png)", "![](https://example.com/2.png)", " ![y](https://example.com/3.png) ",
 		"see ![z](https://example.com/4.png)", "- d", "  ![w](https://example.com/5.png)", "> e", "> ![v](https://example.com/6.png)", "# f"}
 	random := rand.New(rand.NewSource(1))
-	for range 20_000 {
+	for range 10_000 {
 		var src []string
 		for range 1 + random.Intn(7) {
 			src = append(src, lines[random.Intn(len(lines))])

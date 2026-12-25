@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/midagedev/gadak/internal/adf"
 )
@@ -318,7 +320,7 @@ func splitMentions(n map[string]any, names []string, ids map[string]string) []an
 	}
 	for i := 0; i < len(line); {
 		if line[i] == '@' {
-			if name := match(line[i+1:], names); name != "" {
+			if name := match(line[:i], line[i+1:], names); name != "" {
 				flush()
 				nodes = append(nodes, map[string]any{
 					"type":  "mention",
@@ -335,11 +337,25 @@ func splitMentions(n map[string]any, names []string, ids map[string]string) []an
 	return nodes
 }
 
-func match(rest string, names []string) string {
+// match is the name an `@` between before and rest addresses, the longest first.
+// A Korean particle follows a name without a space (`@김현철님`, `@Dana님`), so
+// a name need not end where the word does — but Latin letters and digits run on
+// to another name: `@Bobby` is not Bob (GDK-2168), as `bob@Dana.com` is not Dana.
+func match(before, rest string, names []string) string {
+	if r, _ := utf8.DecodeLastRuneInString(before); isLatinOrDigit(r) {
+		return ""
+	}
 	for _, name := range names {
-		if strings.HasPrefix(rest, name) {
+		if !strings.HasPrefix(rest, name) {
+			continue
+		}
+		last, _ := utf8.DecodeLastRuneInString(name)
+		next, _ := utf8.DecodeRuneInString(rest[len(name):])
+		if !(isLatinOrDigit(last) && isLatinOrDigit(next)) {
 			return name
 		}
 	}
 	return ""
 }
+
+func isLatinOrDigit(r rune) bool { return unicode.Is(unicode.Latin, r) || unicode.IsDigit(r) }

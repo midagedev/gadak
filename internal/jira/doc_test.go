@@ -76,3 +76,29 @@ func TestDocLeavesCodeQuotedMentionsAsText(t *testing.T) {
 		t.Fatalf("fence text lost: %s", fence)
 	}
 }
+
+// GDK-2168: a name is not the start of a longer one, and Korean particles still
+// follow a name without a space.
+func TestDocMentionEndsWhereTheNameDoes(t *testing.T) {
+	ids := map[string]string{"Bob": "bob", "Bob Lee": "bob-lee", "김현철": "hc", "Zoë": "zoe", "dev2": "dev2"}
+	for text, want := range map[string]string{
+		"@Bobby and @Bob":  `"id":"bob"`,
+		"@Bobby":           "",
+		"@Bob2":            "",
+		"@Bobé":            "",
+		"@Zoëy":            "",
+		"@dev21":           "",
+		"mail bob@Bob.com": "",
+		"@Bob Leeson":      `"id":"bob"`, // not Bob Lee, and Bob ends at the space
+		"@Bob님 확인":         `"id":"bob"`,
+		"@Bob, look":       `"id":"bob"`,
+		"@김현철님께":           `"id":"hc"`,
+		"@김현철a":            `"id":"hc"`,
+		"담당@Bob":           `"id":"bob"`,
+	} {
+		got := string(Doc(text, ids))
+		if n := strings.Count(got, `"type":"mention"`); (want == "") != (n == 0) || n > 1 || !strings.Contains(got, want) {
+			t.Errorf("%q: want %q, got %s", text, want, got)
+		}
+	}
+}

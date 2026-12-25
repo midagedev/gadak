@@ -636,7 +636,7 @@ class WriteStore {
     text: string | null,
     force = false,
   ): Promise<DescriptionSaveResult> {
-    const next = text == null ? null : text.trim() || null
+    const next = text?.trim() ? text : null
     let refusal: DescriptionSaveResult | null = null
     let dropped: string[] | undefined
     const ok = await this.#writeIssue(

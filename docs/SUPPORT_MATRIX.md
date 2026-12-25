@@ -336,8 +336,8 @@ Markers:
 
 [^51]: Create works; assignee, labels, parent, and issue type are refused on
     create (`internal/origin/linearwriter.go:351`).
-    The CLI create carries the same actor trailer as Jira[^50], rendered to
-    markdown with the body.
+    The CLI create carries the same actor trailer as Jira[^50], as the last
+    paragraph of the markdown.
 
 [^52]: `issuetap/docs/COMPATIBILITY.md:76`, with the same parent-hierarchy
     rule.
@@ -348,9 +348,9 @@ Markers:
     comment does not — the person is the author.
 
 [^54]: Neither visibility nor internal (`internal/origin/linearwriter.go:95`);
-    the body is serialized back to markdown (`:107`, `adf.Markdown` — the
-    identity on the markdown subset, GDK-1386); mentions and inline media
-    degrade to their text.
+    the typed markdown is sent as it is (GDK-2157), so a mention is its
+    text. A document from `--adf-file` is serialized to markdown (`:107`),
+    where mentions and inline media degrade to their text.
 
 [^55]: `visibility` plus the `sd.public.comment` internal mapping
     (`issuetap/docs/COMPATIBILITY.md:76`).
@@ -403,17 +403,17 @@ Markers:
 [^70]: `fields.summary` / `fields.description` (`cmd/gadak/edit.go:297`,
     `internal/jira/write.go:325`).
 
-[^71]: The description is serialized back to markdown on write
-    (`internal/origin/linearwriter.go:212`, create `:379`) — headings,
-    lists, tables and marks survive; panels, media and mentions degrade to
-    text (GDK-1386). On Jira and Built-in, a body's nodes markdown cannot
-    carry stand as placeholders in the editing source and `edit -m` puts
-    them back (GDK-1396, decision 0012 addendum 1); a text with none over a
-    body that has them is refused without `--force-plain`. Linear bodies
-    have no such nodes, and a placeholder in a Linear edit is refused. `edit
-    --adf-file` / `comment --adf-file` send a document as it is and skip
-    that guard (GDK-1395) — on Linear that document is still serialized to
-    markdown on the way in.
+[^71]: The typed markdown is sent as it is
+    (`internal/origin/linearwriter.go:212`, create `:379`), checklists and
+    escapes included (GDK-2157). On Jira and Built-in, what markdown cannot
+    carry of a body stands as placeholders in the editing source and `edit
+    -m` puts it back (GDK-1396, decision 0012 addenda 1 and 2); a text with
+    none over a body that has them is refused without `--force-plain`. Linear
+    bodies have no such nodes, and a placeholder in a Linear edit is refused.
+    `edit --adf-file` / `comment --adf-file` send a document as it is and
+    skip that guard (GDK-1395) — on Linear that document is serialized to
+    markdown on the way in: headings, lists, tables and marks survive;
+    panels, media and mentions degrade to text.
 
 [^72]: Any field outside Linear's editable set is refused
     (`internal/origin/linearwriter.go:246`).

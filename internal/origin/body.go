@@ -21,7 +21,28 @@ func BodyDialect(cfg *config.Config) adf.Dialect {
 	return adf.DialectMarkdown
 }
 
-// BodyValue is the value this origin's body field takes for the text a person
+// TypedBody is a body as the characters a person typed, for an origin whose own
+// body format is text: a Jira Server (wiki markup) and Linear (markdown). A
+// conversion there and back would rewrite what it does not know — a Linear
+// checklist came back as plain bullets (GDK-2157).
+func TypedBody(text string) json.RawMessage {
+	b, _ := json.Marshal(text) // a string cannot fail to marshal
+	return b
+}
+
+// markdownBodies is implemented by a writer whose origin stores markdown.
+type markdownBodies interface{ takesMarkdown() }
+
+// BodyFor is BodyValue where the writer is at hand. A workspace may mirror both
+// a Jira site and Linear, so there the writer says where the text goes.
+func BodyFor(w Writer, cfg *config.Config, text string, doc json.RawMessage) json.RawMessage {
+	if _, ok := capability[markdownBodies](w); ok {
+		return TypedBody(text)
+	}
+	return BodyValue(cfg, text, doc)
+}
+
+// BodyValue is the value a Jira origin's body field takes for the text a person
 // typed: doc — the markdown conversion (jira.Doc, jira.DocWithMedia, or
 // adf.FromMarkdownWith) — on a markdown origin; the raw string itself on a
 // Jira Server origin, whose body field is wiki markup carried verbatim, never
@@ -29,8 +50,7 @@ func BodyDialect(cfg *config.Config) adf.Dialect {
 // consult doc, so a caller may pass the conversion unconditionally.
 func BodyValue(cfg *config.Config, text string, doc json.RawMessage) json.RawMessage {
 	if BodyDialect(cfg) == adf.DialectWiki {
-		b, _ := json.Marshal(text) // a string cannot fail to marshal
-		return b
+		return TypedBody(text)
 	}
 	return doc
 }

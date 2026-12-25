@@ -4,16 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
 	extast "github.com/yuin/goldmark/extension/ast"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
 
@@ -34,64 +30,6 @@ import (
 // Raw HTML is text. Anything else an ADF carries (panel, media, status,
 // mention, textColor, …) has no markdown and FormatLoss names it.
 
-// Strikethrough comes from strikeExt below, not goldmark's
-// extension.Strikethrough (GDK-2062): the built-in accepts a single `~` as
-// a delimiter, so two unrelated ranges in one paragraph — 61~69% and
-// 36~37% — became one strike, silently changing what the user wrote on the
-// origin. The writer side has always treated only `~~` as markup (marked
-// wraps strike in `~~`, escapeInline escapes `~` only next to another
-// `~`); the parser now agrees with it.
-var md = goldmark.New(goldmark.WithExtensions(strikeExt{}, extension.Table))
-
-// strikeExt registers an inline parser in place of goldmark's
-// extension.Strikethrough. It registers no renderer: this instance is only
-// ever parsed (MarkdownDoc), never rendered to HTML, and the node it
-// produces is still extension/ast.Strikethrough, which the converter below
-// already walks.
-type strikeExt struct{}
-
-func (strikeExt) Extend(m goldmark.Markdown) {
-	m.Parser().AddOptions(parser.WithInlineParsers(util.Prioritized(&strikeParser{}, 500)))
-}
-
-// strikeDelimiterProcessor and strikeParser are goldmark v1.8.5's
-// extension/strikethrough.go verbatim with a single change, marked GDK-2062:
-// the ScanDelimiter minimum is 2, so a run of exactly one `~` is never a
-// delimiter and stays literal text. For every run of two or more the call
-// behaves exactly as the built-in's — `~~` matches as before, and a run of
-// three or more is still rejected by the OriginalLength check below. The
-// priority is the built-in's.
-type strikeDelimiterProcessor struct{}
-
-func (*strikeDelimiterProcessor) IsDelimiter(b byte) bool { return b == '~' }
-
-func (*strikeDelimiterProcessor) CanOpenCloser(opener, closer *parser.Delimiter) bool {
-	return opener.Char == closer.Char
-}
-
-func (*strikeDelimiterProcessor) OnMatch(consumes int) ast.Node {
-	return extast.NewStrikethrough()
-}
-
-var strikeProcessor = &strikeDelimiterProcessor{}
-
-type strikeParser struct{}
-
-func (*strikeParser) Trigger() []byte { return []byte{'~'} }
-
-func (*strikeParser) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node {
-	before := block.PrecendingCharacter()
-	line, segment := block.PeekLine()
-	node := parser.ScanDelimiter(line, before, 2, strikeProcessor) // GDK-2062: was 1
-	if node == nil || node.OriginalLength > 2 || before == '~' {
-		return nil
-	}
-	node.Segment = segment.WithStop(segment.Start + node.OriginalLength)
-	block.Advance(node.OriginalLength)
-	pc.PushDelimiter(node)
-	return node
-}
-
 // FromMarkdown parses markdown text into an ADF document.
 func FromMarkdown(src string) json.RawMessage {
 	b, err := json.Marshal(MarkdownDoc(src))
@@ -105,9 +43,8 @@ func FromMarkdown(src string) json.RawMessage {
 // map[string]any, for a caller that adds nodes (mentions, media) before
 // sending it.
 func MarkdownDoc(src string) map[string]any {
-	src = strings.ReplaceAll(src, "\r\n", "\n")
-	source := []byte(src)
-	root := md.Parser().Parse(text.NewReader(source))
+	source := markdownBytes(src)
+	root := parse(source, nil)
 	c := &conv{src: source}
 	content := c.blocks(root)
 	if content == nil {
@@ -200,6 +137,10 @@ func (c *conv) keptBlock(k Kept, marker ast.Node) (map[string]any, ast.Node, err
 	if c.parent != "doc" && c.parent != k.Parent {
 		return nil, nil, &PlaceholderError{N: k.N, Msg: fmt.Sprintf("a %s sat under %s and cannot sit under %s", k.Type, k.Parent, c.parent)}
 	}
+	if k.Shown != "" {
+		end, err := c.readOnly(k, marker)
+		return node, end, err
+	}
 	if !k.Container {
 		return node, marker, nil
 	}
@@ -243,6 +184,29 @@ func (c *conv) keptBlock(k Kept, marker ast.Node) (map[string]any, ast.Node, err
 	return nil, nil, &PlaceholderError{N: k.N, Msg: fmt.Sprintf("open marker without its close marker (%s)", closeMarker(k.N))}
 }
 
+// readOnly finds the close marker of a block whose text stands between its
+// markers only to be read, and refuses a text that was changed: the block goes
+// back as it was, so the change would be lost without a word.
+func (c *conv) readOnly(k Kept, marker ast.Node) (ast.Node, error) {
+	c.substitute = false
+	defer func() { c.substitute = true }()
+	var text []any
+	for n := marker.NextSibling(); n != nil; n = n.NextSibling() {
+		if hb, ok := n.(*ast.HTMLBlock); ok {
+			if num, _, closing, _ := placeholderLine(c.htmlBlockText(hb)); closing && num == k.N {
+				shown := &conv{src: markdownBytes(k.Shown)}
+				want, _ := shown.blocksIn(parse(shown.src, nil), c.parent)
+				if len(text) > 0 && !slices.Equal(seenBlocks(nodesOf(text), c.parent), seenBlocks(nodesOf(want), c.parent)) {
+					return nil, &PlaceholderError{N: k.N, Msg: fmt.Sprintf("the text between these markers is read-only — markdown cannot hold all of this %s. Undo the change there, or delete both markers to save the text as plain markdown; Jira itself or --adf-file changes it whole", k.Type)}
+				}
+				return n, nil
+			}
+		}
+		text = append(text, c.block(n)...)
+	}
+	return nil, &PlaceholderError{N: k.N, Msg: fmt.Sprintf("open marker without its close marker (%s)", closeMarker(k.N))}
+}
+
 func (c *conv) htmlBlockText(v *ast.HTMLBlock) string {
 	var b strings.Builder
 	for i := 0; i < v.Lines().Len(); i++ {
@@ -265,15 +229,19 @@ func (c *conv) block(n ast.Node) []any {
 		return []any{map[string]any{"type": "rule"}}
 	case *ast.FencedCodeBlock:
 		node := map[string]any{"type": "codeBlock"}
-		if lang := string(v.Language(c.src)); lang != "" {
-			node["attrs"] = map[string]any{"language": lang}
+		// All of the words after the fence, not only the first: the rest is
+		// what the person wrote too (`go title="main"`).
+		if v.Info != nil {
+			if lang := strings.TrimSpace(string(v.Info.Segment.Value(c.src))); lang != "" {
+				node["attrs"] = map[string]any{"language": lang}
+			}
 		}
 		return []any{withContent(node, c.codeText(v))}
 	case *ast.CodeBlock:
 		return []any{withContent(map[string]any{"type": "codeBlock"}, c.codeText(v))}
 	case *ast.Blockquote:
 		inner, _ := c.blocksIn(n, "blockquote")
-		return []any{withContent(map[string]any{"type": "blockquote"}, inner)}
+		return []any{withContent(map[string]any{"type": "blockquote"}, orEmptyParagraph(inner))}
 	case *ast.List:
 		node := map[string]any{"type": "bulletList"}
 		if v.IsOrdered() {
@@ -282,19 +250,55 @@ func (c *conv) block(n ast.Node) []any {
 		return []any{withContent(node, c.blocks(n))}
 	case *ast.ListItem:
 		inner, _ := c.blocksIn(n, "listItem")
-		return []any{withContent(map[string]any{"type": "listItem"}, inner)}
+		return []any{withContent(map[string]any{"type": "listItem"}, orEmptyParagraph(inner))}
 	case *ast.HTMLBlock:
 		// Raw HTML is text: nothing this package emits is rendered as HTML.
 		// (A placeholder line was taken by blocksIn before reaching here.)
 		return []any{withContent(map[string]any{"type": "paragraph"}, textNode(c.htmlBlockText(v), nil))}
 	case *extast.Table:
-		return []any{withContent(map[string]any{"type": "table"}, c.blocks(n))}
+		rows := c.blocks(n)
+		if len(rows) > 1 && isEmptyRow(rows[0]) {
+			// GFM has no table without a header; an empty one stands for none.
+			rows = rows[1:]
+		}
+		return []any{withContent(map[string]any{"type": "table"}, rows)}
 	case *extast.TableHeader:
 		return []any{withContent(map[string]any{"type": "tableRow"}, c.cells(n, "tableHeader"))}
 	case *extast.TableRow:
 		return []any{withContent(map[string]any{"type": "tableRow"}, c.cells(n, "tableCell"))}
 	}
 	return nil
+}
+
+// orEmptyParagraph: ADF has no empty list item or quote.
+func orEmptyParagraph(content []any) []any {
+	if len(content) == 0 {
+		return []any{map[string]any{"type": "paragraph"}}
+	}
+	return content
+}
+
+func isEmptyRow(row any) bool {
+	cells, _ := row.(map[string]any)["content"].([]any)
+	for _, cell := range cells {
+		content, _ := cell.(map[string]any)["content"].([]any)
+		if len(content) != 1 || content[0].(map[string]any)["content"] != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// beyondLastCell is what a row holds after as many cells as the header has. GFM
+// drops it, and with it the end of a line with a `|` in its text.
+func (c *conv) beyondLastCell(cell ast.Node) string {
+	if cell.NextSibling() != nil || cell.Lines().Len() == 0 {
+		return ""
+	}
+	rest := string(c.src[cell.Lines().At(0).Stop:])
+	rest, _, _ = strings.Cut(rest, "\n")
+	rest = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rest), "|"))
+	return strings.TrimSpace(strings.TrimSuffix(rest, "|"))
 }
 
 func (c *conv) cells(row ast.Node, kind string) []any {
@@ -304,6 +308,9 @@ func (c *conv) cells(row ast.Node, kind string) []any {
 		saved := c.parent
 		c.parent = kind
 		inl := c.inlines(cell, nil)
+		if rest := c.beyondLastCell(cell); rest != "" {
+			inl = mergeText(append(inl, textNode(" | "+resolveEscapes(rest), nil)...))
+		}
 		if len(c.hoisted) > 0 {
 			// ponytail: a hoisted block lands after the cell's paragraph
 			// whatever its original position; a cell with a block before its
@@ -369,11 +376,18 @@ func (c *conv) inlines(parent ast.Node, marks []any) []any {
 		case *extast.Strikethrough:
 			out = append(out, c.inlines(n, append(cloneMarks(marks), mark("strike")))...)
 		case *ast.Link:
-			attrs := map[string]any{"href": string(v.Destination)}
+			attrs := map[string]any{"href": resolveEscapes(string(v.Destination))}
 			if len(v.Title) > 0 {
-				attrs["title"] = string(v.Title)
+				attrs["title"] = resolveEscapes(string(v.Title))
 			}
-			out = append(out, c.inlines(n, append(cloneMarks(marks), map[string]any{"type": "link", "attrs": attrs}))...)
+			inner := c.inlines(n, append(cloneMarks(marks), map[string]any{"type": "link", "attrs": attrs}))
+			if len(inner) == 0 || len(v.Destination) == 0 {
+				// A link without words, or without an address, is no link in
+				// ADF: what was typed stays.
+				words, _ := json.Marshal(c.inlines(n, nil))
+				inner = textNode("["+PlainText(words)+typedTarget(v.Destination, v.Title), marks)
+			}
+			out = append(out, inner...)
 		case *ast.AutoLink:
 			url := string(v.URL(c.src))
 			label := string(v.Label(c.src))
@@ -385,10 +399,12 @@ func (c *conv) inlines(parent ast.Node, marks []any) []any {
 		case *ast.Image:
 			// ADF has no inline image by URL: one that cannot be a block of
 			// its own stays the author's markdown, as text.
-			alt := c.altText(v, false)
-			literal := "![" + alt + "](" + string(v.Destination) + ")"
-			if c.lift && len(marks) == 0 && isWebURL(string(v.Destination)) {
-				out = append(out, liftedImage{literal: literal, alt: c.altText(v, true), url: string(v.Destination)})
+			url := resolveEscapes(string(v.Destination))
+			literal := "![" + c.altText(v, false) + typedTarget(v.Destination, v.Title)
+			if c.lift && len(marks) == 0 && isWebURL(url) {
+				// ADF's image has one place for words.
+				alt := strings.TrimSpace(c.altText(v, true) + " " + resolveEscapes(string(v.Title)))
+				out = append(out, liftedImage{literal: literal, alt: alt, url: url})
 				continue
 			}
 			out = append(out, textNode(literal, marks)...)
@@ -429,6 +445,14 @@ func (c *conv) inlines(parent ast.Node, marks []any) []any {
 	return mergeText(out)
 }
 
+// typedTarget is the end of a link or image that stays the text it was typed as.
+func typedTarget(url, title []byte) string {
+	if len(title) > 0 {
+		return "](" + string(url) + ` "` + string(title) + `")`
+	}
+	return "](" + string(url) + ")"
+}
+
 // resolveEscapes does for a text segment what goldmark's HTML writer would:
 // a backslash before ASCII punctuation is dropped, an entity reference is
 // decoded. The parser leaves both in the segment.
@@ -445,11 +469,10 @@ func resolveEscapes(s string) string {
 			continue
 		}
 		if ch == '&' {
-			if end := strings.IndexByte(s[i:], ';'); end > 1 && end <= 32 {
-				ent := s[i : i+end+1]
+			if ent := entity.FindString(s[i:]); ent != "" {
 				if dec := html.UnescapeString(ent); dec != ent {
 					b.WriteString(dec)
-					i += end
+					i += len(ent) - 1
 					continue
 				}
 			}
@@ -538,7 +561,8 @@ func sameMarks(a, b any) bool {
 // returned as it was typed, markdown syntax included, so what looked like a
 // wall of `**` and `##` edits as the markdown it always was. Anything richer
 // is serialized with escaping, so a literal `*` in a Jira-authored body stays
-// literal when it comes back through FromMarkdown. A bare string body is
+// literal when it comes back through FromMarkdown; what markdown has no words
+// for is flattened to its text (Source keeps it). A bare string body is
 // returned as-is.
 func Markdown(raw json.RawMessage) string {
 	if len(raw) == 0 {
@@ -552,9 +576,9 @@ func Markdown(raw json.RawMessage) string {
 	if json.Unmarshal(raw, &doc) != nil {
 		return PlainText(raw)
 	}
-	simple := IsSimple(string(raw))
-	w := &writer{escape: !simple, lines: simple && hasEmptyParagraph(doc.Content)}
-	return strings.TrimRight(w.blocks(doc.Content, ""), "\n")
+	w := &writer{typed: IsSimple(string(raw))}
+	w.lines = w.typed && hasEmptyParagraph(doc.Content)
+	return strings.TrimRight(w.blocks("doc", doc.Content), "\n")
 }
 
 func hasEmptyParagraph(ns []node) bool {
@@ -577,150 +601,158 @@ type node struct {
 	Content []node         `json:"content,omitempty"`
 }
 
-func textReader(b []byte) text.Reader { return text.NewReader(b) }
-
 type writer struct {
-	escape bool
-	inItem int // >0 while rendering a listItem's blocks
-	// inHeading is >0 while rendering a heading's inline text. That text
-	// follows the `## ` marker on the same line, so no line-leading marker
-	// applies to it — escapeInline's line-leading pass is off, and what a
-	// heading's meaning needs instead is a trailing `#` run escaped
-	// (escapeClosingHash). GDK-1868: the pass used to run there too and
-	// printed `## \1. 숫자`.
-	inHeading int
-	// placeholders: a node markdown cannot carry becomes a marker
-	// (preserve.go) instead of its flattened label; kept collects them in
-	// the order the markers are numbered. cur is the type of the block whose
-	// content is being rendered — a kept node's Parent.
-	placeholders bool
-	kept         []Kept
-	cur          string
+	// typed: the document is text a person typed, and comes back as that.
+	typed bool
 	// lines: the document is an older jira.Doc — one paragraph per typed
 	// line, an empty paragraph where the line was blank — so blocks are
 	// separated by a newline, not a blank line, and the typed text comes
 	// back exactly.
 	lines bool
+	// placeholders: what markdown cannot carry becomes a marker (preserve.go)
+	// instead of its flattened text; kept collects those nodes in the order
+	// their markers are numbered, and whole marks the blocks that were read
+	// back as something else (check.go). cur is the type of the block whose
+	// content is being rendered — a kept node's Parent.
+	placeholders bool
+	kept         []Kept
+	whole        map[*node]bool
+	cur          string
+	// sameLine is >0 where text follows a marker on its line (a heading, a
+	// table cell), so that nothing in it can start a block (GDK-1868).
+	sameLine int
+	// otherList: the list being rendered follows one of its kind, and takes the
+	// other marker so that the two stay two.
+	otherList bool
 }
 
-// blocks renders block nodes separated by blank lines, every line of the
-// result prefixed (blockquote and list continuation are prefixes).
-func (w *writer) blocks(ns []node, prefix string) string {
-	var b strings.Builder
-	var prev string
-	for i, n := range ns {
-		s := w.block(n, prefix, i)
-		if s == "" && n.Type != "paragraph" {
-			continue
-		}
-		if prev != "" {
-			// A list nested under an item's paragraph stays tight: no blank
-			// line, which is also the only way md→ADF→md is the identity for
-			// "- b\n  - b2".
-			// An ordered list may interrupt a paragraph only when it starts at
-			// 1 (CommonMark), so any other start keeps the blank line.
-			tight := w.inItem > 0 && prev == "paragraph" &&
-				(n.Type == "bulletList" || (n.Type == "orderedList" && attrInt(n.Attrs, "order", 1) == 1))
-			if !tight && !w.lines {
-				b.WriteString(strings.TrimRight(prefix, " ") + "\n")
-			}
-		}
-		b.WriteString(s)
-		if !strings.HasSuffix(s, "\n") {
-			b.WriteString("\n")
-		}
-		prev = n.Type
-	}
-	return b.String()
-}
-
-// blocksUnder is blocks with the parent type recorded for kept nodes.
-func (w *writer) blocksUnder(parent string, ns []node, prefix string) string {
+// blocks renders the blocks under parent, separated by blank lines.
+func (w *writer) blocks(parent string, ns []node) string {
 	saved := w.cur
 	w.cur = parent
 	defer func() { w.cur = saved }()
-	return w.blocks(ns, prefix)
+	for {
+		mark := len(w.kept)
+		s, alone := w.join(ns)
+		if !w.placeholders || !w.keepMisread(s, alone, ns) {
+			return s
+		}
+		w.kept = w.kept[:mark]
+	}
 }
 
-func (w *writer) block(n node, prefix string, index int) string {
-	if alt, url, ok := webImage(n, w.cur); ok {
-		return prefix + imageMarkdown(alt, url)
+func (w *writer) join(ns []node) (string, []string) {
+	var b strings.Builder
+	alone := make([]string, len(ns))
+	var prev *node
+	other := false
+	for i := range ns {
+		n := &ns[i]
+		other = prev != nil && prev.Type == n.Type && !other && !w.whole[prev] && !w.whole[n]
+		w.otherList = other
+		s := w.block(n)
+		alone[i] = s
+		if s == "" && !(w.typed && n.Type == "paragraph") {
+			continue
+		}
+		if prev != nil {
+			b.WriteString("\n")
+			if !w.lines && !w.tight(prev, n) {
+				b.WriteString("\n")
+			}
+		}
+		b.WriteString(s)
+		prev = n
 	}
-	if w.placeholders && preservedBlock(n) {
-		return w.keepBlock(n, prefix)
+	return b.String(), alone
+}
+
+// tight: a list nested under an item's paragraph has no blank line before it,
+// which is also the only way md→ADF→md is the identity for "- b\n  - b2". It may
+// follow the paragraph directly only when its first item has text, and an
+// ordered one only when it starts at 1 (CommonMark).
+func (w *writer) tight(prev, n *node) bool {
+	if w.cur != "listItem" || prev.Type != "paragraph" || w.whole[prev] || w.whole[n] || len(n.Content) == 0 {
+		return false
 	}
+	return (n.Type == "bulletList" || (n.Type == "orderedList" && attrInt(n.Attrs, "order", 1) == 1)) &&
+		PlainText(mustJSON(n.Content[0])) != ""
+}
+
+func (w *writer) block(n *node) string {
+	if alt, url, ok := webImage(*n, w.cur); ok {
+		return imageMarkdown(alt, url)
+	}
+	if w.placeholders && (w.whole[n] || preservedBlock(*n)) {
+		return w.keepBlock(n)
+	}
+	otherList := w.otherList
 	switch n.Type {
 	case "paragraph":
-		return prefixLines(w.inlinesUnder("paragraph", n.Content), prefix)
+		return w.inline("paragraph", n.Content)
 	case "heading":
-		level := attrInt(n.Attrs, "level", 1)
-		if level < 1 {
-			level = 1
-		}
-		if level > 6 {
-			level = 6
-		}
-		w.inHeading++
-		body := w.inlinesUnder("heading", n.Content)
-		w.inHeading--
-		return prefixLines(strings.Repeat("#", level)+" "+escapeClosingHash(strings.ReplaceAll(body, "\n", " ")), prefix)
+		w.sameLine++
+		text := w.inline("heading", n.Content)
+		w.sameLine--
+		return strings.TrimRight(strings.Repeat("#", headingLevel(*n))+" "+
+			escapeClosingHash(strings.ReplaceAll(text, "\n", " ")), " ")
 	case "rule":
-		return prefix + "---"
+		return "---"
 	case "codeBlock":
-		body := ""
-		for _, c := range n.Content {
-			body += c.Text
-		}
-		fence := "```"
-		for strings.Contains(body, fence) {
-			fence += "`"
-		}
+		body := codeOf(*n)
 		lang, _ := n.Attrs["language"].(string)
-		return prefixLines(fence+lang+"\n"+body+"\n"+fence, prefix)
+		tick := "`"
+		if strings.Contains(lang, tick) {
+			tick = "~"
+		}
+		fence := strings.Repeat(tick, 3)
+		for strings.Contains(body, fence) {
+			fence += tick
+		}
+		return fence + lang + "\n" + body + "\n" + fence
 	case "blockquote":
-		return w.blocksUnder("blockquote", n.Content, prefix+"> ")
-	case "bulletList":
-		var items []string
-		for _, li := range n.Content {
-			items = append(items, w.listItem(li, "- ", prefix))
+		return prefixLines(w.blocks("blockquote", n.Content), "> ", "> ")
+	case "bulletList", "orderedList":
+		items := make([]string, len(n.Content))
+		for i := range n.Content {
+			marker := listMarker(*n, i, otherList)
+			items[i] = prefixLines(w.blocks("listItem", n.Content[i].Content), marker, strings.Repeat(" ", len(marker)))
 		}
-		return strings.Join(items, "")
-	case "orderedList":
-		start := attrInt(n.Attrs, "order", 1)
-		var items []string
-		for i, li := range n.Content {
-			marker := strconv.Itoa(start+i) + ". "
-			items = append(items, w.listItem(li, marker, prefix))
-		}
-		return strings.Join(items, "")
+		return strings.Join(items, "\n")
 	case "table":
-		return w.table(n, prefix)
+		return w.table(*n)
 	case "mediaSingle", "mediaGroup", "media", "mediaInline":
-		return prefix + w.inlines([]node{n})
+		return w.inline(w.cur, []node{*n})
 	default:
 		// Unknown block (panel, expand, extension, …): its blocks, flattened.
 		// (Only without placeholders — with them, preservedBlock caught it.)
 		if len(n.Content) > 0 && isBlock(n.Content[0].Type) {
-			return w.blocksUnder(n.Type, n.Content, prefix)
+			return w.blocks(n.Type, n.Content)
 		}
-		return prefixLines(w.inlinesUnder(n.Type, n.Content), prefix)
+		return w.inline(n.Type, n.Content)
 	}
 }
 
-// keepBlock renders a preserved block: a marker line for an opaque node, an
-// open marker, its content as markdown and a close marker for a container.
-func (w *writer) keepBlock(n node, prefix string) string {
-	open := w.keep(n, w.cur, false)
-	k := w.kept[len(w.kept)-1]
-	if !k.Container {
-		return prefix + open
+func headingLevel(n node) int { return min(max(attrInt(n.Attrs, "level", 1), 1), 6) }
+
+func codeOf(n node) string {
+	var b strings.Builder
+	for _, c := range n.Content {
+		b.WriteString(c.Text)
 	}
-	inner := strings.TrimRight(w.blocksUnder(n.Type, n.Content, prefix), "\n")
-	sep := strings.TrimRight(prefix, " ")
-	if inner == "" {
-		return prefix + open + "\n" + sep + "\n" + prefix + closeMarker(k.N)
+	return b.String()
+}
+
+func listMarker(list node, item int, other bool) string {
+	switch {
+	case list.Type == "orderedList" && other:
+		return strconv.Itoa(attrInt(list.Attrs, "order", 1)+item) + ") "
+	case list.Type == "orderedList":
+		return strconv.Itoa(attrInt(list.Attrs, "order", 1)+item) + ". "
+	case other:
+		return "* "
 	}
-	return prefix + open + "\n" + sep + "\n" + inner + "\n" + sep + "\n" + prefix + closeMarker(k.N)
+	return "- "
 }
 
 func isBlock(t string) bool {
@@ -731,122 +763,115 @@ func isBlock(t string) bool {
 	return false
 }
 
-// listItem renders one item: the marker on its first line, continuation
-// lines and nested blocks indented by the marker's width.
-func (w *writer) listItem(li node, marker, prefix string) string {
-	indent := strings.Repeat(" ", len(marker))
-	w.inItem++
-	body := w.blocksUnder("listItem", li.Content, prefix+indent)
-	w.inItem--
-	if body == "" {
-		return prefix + marker + "\n"
-	}
-	// Replace the first line's indent with the marker.
-	first := prefix + indent
-	if strings.HasPrefix(body, first) {
-		body = prefix + marker + body[len(first):]
-	}
-	return body
-}
+// maxColspan is HTML's own limit; a number from an origin sizes a loop here.
+const maxColspan = 1000
 
-func (w *writer) table(n node, prefix string) string {
+func (w *writer) table(n node) string {
 	var rows [][]string
 	header := false
+	width := 0
+	// A merged cell leaves the rest of its place empty, so that what follows
+	// stands under its own column. taken counts the rows a column is merged into.
+	taken := map[int]int{}
 	for ri, row := range n.Content {
 		var cells []string
-		for _, cell := range row.Content {
-			if ri == 0 && cell.Type == "tableHeader" {
-				header = true
+		skip := func() {
+			for taken[len(cells)] > 0 {
+				taken[len(cells)]--
+				cells = append(cells, "")
 			}
-			var parts []string
-			saved := w.cur
-			w.cur = cell.Type
-			for _, c := range cell.Content {
-				parts = append(parts, strings.ReplaceAll(w.block(c, "", 0), "\n", " "))
-			}
-			w.cur = saved
-			cells = append(cells, strings.ReplaceAll(strings.Join(parts, " "), "|", "\\|"))
 		}
+		for _, cell := range row.Content {
+			header = header || (ri == 0 && cell.Type == "tableHeader")
+			skip()
+			text := w.cell(cell)
+			for range min(max(attrInt(cell.Attrs, "colspan", 1), 1), maxColspan) {
+				taken[len(cells)] = attrInt(cell.Attrs, "rowspan", 1) - 1
+				cells = append(cells, text)
+				text = ""
+			}
+		}
+		skip()
+		width = max(width, len(cells))
 		rows = append(rows, cells)
 	}
-	if len(rows) == 0 {
+	if width == 0 {
 		return ""
 	}
-	width := 0
-	for _, r := range rows {
-		if len(r) > width {
-			width = len(r)
-		}
+	if !header {
+		// GFM needs a header row; an ADF table without one gets an empty one.
+		rows = append([][]string{nil}, rows...)
 	}
-	line := func(cells []string) string {
+	lines := make([]string, 0, len(rows)+1)
+	for i, cells := range rows {
 		for len(cells) < width {
 			cells = append(cells, "")
 		}
-		return prefix + "| " + strings.Join(cells, " | ") + " |"
+		lines = append(lines, "| "+strings.Join(cells, " | ")+" |")
+		if i == 0 {
+			lines = append(lines, "|"+strings.Repeat(" --- |", width))
+		}
 	}
-	var b strings.Builder
-	if !header {
-		// GFM needs a header row; an ADF table without one gets an empty one.
-		b.WriteString(line(make([]string, width)) + "\n")
-	} else {
-		b.WriteString(line(rows[0]) + "\n")
-		rows = rows[1:]
-	}
-	seps := make([]string, width)
-	for i := range seps {
-		seps[i] = "---"
-	}
-	b.WriteString(line(seps) + "\n")
-	for _, r := range rows {
-		b.WriteString(line(r) + "\n")
-	}
-	return b.String()
+	return strings.Join(lines, "\n")
 }
 
-func prefixLines(s, prefix string) string {
-	if prefix == "" {
-		return s
+// cell is a cell on one line: GFM has no blocks in it. One that has them comes
+// back as something else, and its table is kept whole for it.
+func (w *writer) cell(cell node) string {
+	saved := w.cur
+	w.cur = cell.Type
+	w.sameLine++
+	defer func() { w.cur = saved; w.sameLine-- }()
+	var parts []string
+	for i := range cell.Content {
+		if s := w.block(&cell.Content[i]); s != "" {
+			parts = append(parts, strings.ReplaceAll(s, "\n", " "))
+		}
 	}
+	return strings.ReplaceAll(strings.Join(parts, " "), "|", "\\|")
+}
+
+// prefixLines puts first before the first line of s and rest before the others.
+func prefixLines(s, first, rest string) string {
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
+		prefix := rest
+		if i == 0 {
+			prefix = first
+		}
+		if l == "" {
+			prefix = strings.TrimRight(prefix, " ")
+		}
 		lines[i] = prefix + l
 	}
 	return strings.Join(lines, "\n")
 }
 
-// inlines renders inline nodes: marks become delimiters, hardBreak a newline,
-// a mention its @label, everything else its visible text.
-// inlinesUnder is inlines with the parent type recorded for kept nodes.
-func (w *writer) inlinesUnder(parent string, ns []node) string {
+// inline renders inline nodes under parent: marks become delimiters, hardBreak
+// a newline, a mention its @label, everything else its visible text.
+func (w *writer) inline(parent string, ns []node) string {
+	if w.typed {
+		var b strings.Builder
+		for _, n := range ns {
+			if n.Type == "hardBreak" {
+				b.WriteString("\n")
+			}
+			b.WriteString(n.Text)
+		}
+		return b.String()
+	}
 	saved := w.cur
 	w.cur = parent
 	defer func() { w.cur = saved }()
-	return w.inlines(ns)
-}
-
-func (w *writer) inlines(ns []node) string {
-	var b strings.Builder
-	for _, n := range ns {
-		if w.placeholders && preservedInline(n) {
-			b.WriteString(w.keep(n, w.cur, true))
-			continue
+	runs := runsOf(tidy(glyphs(ns, w.placeholders)))
+	for {
+		mark := len(w.kept)
+		s := writeTokens(tokensOf(runs, func(n node) string { return w.keep(n, w.cur, true) }), w.sameLine == 0)
+		if !w.placeholders || !w.keepMisreadRun(s, runs) {
+			return s
 		}
-		switch n.Type {
-		case "text":
-			b.WriteString(w.marked(n))
-		case "hardBreak":
-			b.WriteString("\n")
-		case "mention", "emoji", "status", "date", "inlineCard":
-			b.WriteString(inlineLabel(n))
-		case "media", "mediaInline":
-			if alt, _ := n.Attrs["alt"].(string); alt != "" {
-				b.WriteString(alt)
-			}
-		default:
-			b.WriteString(w.inlines(n.Content))
-		}
+		w.kept = w.kept[:mark]
 	}
-	return b.String()
 }
 
 func inlineLabel(n node) string {
@@ -870,114 +895,6 @@ func inlineLabel(n node) string {
 	return ""
 }
 
-func (w *writer) marked(n node) string {
-	s := n.Text
-	code := false
-	for _, m := range n.Marks {
-		if m.Type == "code" {
-			code = true
-		}
-	}
-	if code {
-		s = codeSpan(s)
-	} else if w.escape {
-		s = escapeInline(s, w.inHeading == 0)
-	}
-	var href, title string
-	for _, m := range n.Marks {
-		switch m.Type {
-		case "strong":
-			s = "**" + s + "**"
-		case "em":
-			s = "_" + s + "_"
-		case "strike":
-			s = "~~" + s + "~~"
-		case "link":
-			href, _ = m.Attrs["href"].(string)
-			title, _ = m.Attrs["title"].(string)
-		}
-	}
-	if href != "" {
-		if title != "" {
-			return "[" + s + "](" + href + " \"" + strings.ReplaceAll(title, `"`, `\"`) + "\")"
-		}
-		return "[" + s + "](" + href + ")"
-	}
-	return s
-}
-
-func codeSpan(s string) string {
-	run := "`"
-	for strings.Contains(s, run) {
-		run += "`"
-	}
-	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
-		s = " " + s + " "
-	}
-	return run + s + run
-}
-
-// Line-leading block markers, which would start a heading, quote, list or
-// rule if left unescaped; digits before `.`/`)` too, escaped at the
-// punctuation — CommonMark honours a backslash only before ASCII
-// punctuation, so `1\.` is the form that keeps the line a paragraph
-// (GDK-1868: `\1.` left the backslash in the text).
-var leadingEscape = regexp.MustCompile(`(?m)^(\s*)([#>+\-=]|\d+[.)])`)
-
-// escapeInline neutralizes the markdown punctuation in literal text that
-// FromMarkdown would otherwise read as syntax, so a Jira-authored "2 * 3"
-// comes back as "2 * 3" and "[x]" stays brackets. Only positions where the
-// character could open or close something are escaped — a_b and 2 * 3 are
-// left alone, because CommonMark leaves them alone too. leading is false
-// for heading text, which follows the `## ` marker on the same line: no
-// line-leading marker can apply there.
-func escapeInline(s string, leading bool) string {
-	var b strings.Builder
-	rs := []rune(s)
-	for i, r := range rs {
-		prev, next := ' ', ' '
-		if i > 0 {
-			prev = rs[i-1]
-		}
-		if i+1 < len(rs) {
-			next = rs[i+1]
-		}
-		switch r {
-		case '\\', '`', '[':
-			b.WriteRune('\\')
-		case '*':
-			if !isSpace(prev) || !isSpace(next) {
-				b.WriteRune('\\')
-			}
-		case '_':
-			if !(isWord(prev) && isWord(next)) && !(isSpace(prev) && isSpace(next)) {
-				b.WriteRune('\\')
-			}
-		case '~':
-			if next == '~' || prev == '~' {
-				b.WriteRune('\\')
-			}
-		case '<':
-			if isWord(next) || next == '/' || next == '!' || next == '?' {
-				b.WriteRune('\\')
-			}
-		}
-		b.WriteRune(r)
-	}
-	out := b.String()
-	if !leading {
-		return out
-	}
-	return leadingEscape.ReplaceAllStringFunc(out, func(m string) string {
-		sub := leadingEscape.FindStringSubmatch(m)
-		marker := sub[2]
-		if marker[0] >= '0' && marker[0] <= '9' {
-			return sub[1] + marker[:len(marker)-1] + `\` + marker[len(marker)-1:]
-		}
-		return sub[1] + `\` + marker
-	})
-}
-
 // escapeClosingHash protects a heading's trailing `#` run: CommonMark reads
 // it (with the space before it, and trailing spaces after) as the heading's
 // closing sequence and drops it, so the first `#` of the run is escaped. A
@@ -996,12 +913,6 @@ func escapeClosingHash(s string) string {
 		return s
 	}
 	return s[:start] + `\` + s[start:]
-}
-
-func isSpace(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }
-
-func isWord(r rune) bool {
-	return r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r > 0x7f
 }
 
 func attrInt(attrs map[string]any, key string, def int) int {

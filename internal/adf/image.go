@@ -154,8 +154,5 @@ func webImage(n node, parent string) (alt, url string, ok bool) {
 var altEscape = strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`, "`", "\\`", `*`, `\*`, `_`, `\_`, `~`, `\~`, `<`, `\<`, `&`, `\&`)
 
 func imageMarkdown(alt, url string) string {
-	if strings.ContainsAny(url, `()\`) {
-		url = "<" + url + ">"
-	}
-	return "![" + altEscape.Replace(strings.Join(strings.Fields(alt), " ")) + "](" + url + ")"
+	return "![" + altEscape.Replace(strings.Join(strings.Fields(alt), " ")) + "](" + linkTarget(url, "") + ")"
 }

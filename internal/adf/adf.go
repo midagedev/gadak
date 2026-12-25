@@ -160,6 +160,13 @@ func FormatLoss(raw string) []string {
 	var out []string
 	seen := map[string]bool{}
 	collectLoss(n, typed, "", seen, &out)
+	// What is of the subset and still does not fit it, by the same judgment the
+	// placeholders come from: a replace would destroy that too.
+	for _, k := range Preserved(json.RawMessage(raw)) {
+		if (markdownTypes[k.Type] && len(k.Node.Marks) == 0) || markdownMarks[k.Type] {
+			noteLoss(k.Type, seen, &out)
+		}
+	}
 	return out
 }
 

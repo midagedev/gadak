@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/midagedev/gadak/internal/adf"
+	"github.com/midagedev/gadak/internal/config"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1084,5 +1085,65 @@ func TestErrNoSentinelsWrapErrUnsupported(t *testing.T) {
 		t.Errorf("AsIssueLinker err %v, want errors.Is ErrNoIssueLinks", err)
 	} else if !errors.Is(err, ErrUnsupported) {
 		t.Errorf("AsIssueLinker err %v, want errors.Is ErrUnsupported", err)
+	}
+}
+
+// GDK-2157: what a person types on Linear is what Linear stores. Through ADF and
+// back a checklist became plain bullets, and an escape or an entity was rewritten,
+// so any edit changed a whole body.
+func TestLinearReceivesTheTypedMarkdown(t *testing.T) {
+	const read = "- [ ] open item\n- [x] done item\n\nuse \\*args and &lt;div&gt;\n\n* star\n\n[API]: passed"
+	edited := strings.Replace(read, "open item", "opened item", 1)
+	ctx := context.Background()
+	lw, rec := testLinearWriter(t)
+	sent := func(field string) string {
+		t.Helper()
+		var v struct {
+			Input map[string]any `json:"input"`
+		}
+		if err := json.Unmarshal(rec.lastVars, &v); err != nil {
+			t.Fatal(err)
+		}
+		s, _ := v.Input[field].(string)
+		return s
+	}
+	// A workspace that mirrors a Jira site too: the writer decides, not the config.
+	cfg := &config.Config{Kind: config.KindConnected, Site: "https://x.atlassian.net", Email: "a@b.c", Token: "t"}
+	body := BodyFor(lw, cfg, edited, adf.FromMarkdown(edited))
+
+	if err := lw.UpdateFields(ctx, "FIX-1", map[string]any{"description": body}); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent("description"); got != edited {
+		t.Errorf("description edit sent %q, want %q", got, edited)
+	}
+
+	t.Setenv("GADAK_ACTOR", "claude:test|Claude Test")
+	w := WithActorTrailer(lw, &config.Config{Kind: config.OriginLinear})
+	body = BodyFor(w, cfg, edited, nil)
+	want := edited + "\n\n" + testTrailer
+	comment, err := w.AddComment(ctx, "FIX-1", body, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sent("body"); got != want {
+		t.Errorf("comment sent %q, want %q", got, want)
+	}
+	// A stamped comment that is edited keeps one trailer.
+	ed, err := AsCommentEditor(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ed.UpdateComment(ctx, "FIX-1", "c1", comment.Body); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent("body"); got != want {
+		t.Errorf("comment edit sent %q, want %q", got, want)
+	}
+	if _, err := w.CreateIssue(ctx, map[string]any{"project": map[string]any{"key": "FIX"}, "summary": "s", "description": body}); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent("description"); got != want {
+		t.Errorf("create sent %q, want %q", got, want)
 	}
 }

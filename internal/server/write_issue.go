@@ -216,7 +216,7 @@ func (s *server) handleComment(w http.ResponseWriter, r *http.Request) {
 			media = append(media, jira.Media{ID: mediaID, Filename: filename})
 		}
 		created, err := c.AddComment(ctx, key,
-			origin.BodyValue(s.config(), body.Text, jira.DocWithMedia(body.Text, mentions, media)),
+			origin.BodyFor(c, s.config(), body.Text, jira.DocWithMedia(body.Text, mentions, media)),
 			visibility, body.Internal)
 		if err != nil {
 			return nil, err
@@ -428,7 +428,8 @@ func (s *server) handleDescription(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "invalid_body")
 			return
 		}
-		text = strings.TrimSpace(text)
+		// Only the end: spaces before the first line are an indent.
+		text = strings.TrimRight(text, " \t\r\n")
 		clear = text == ""
 	}
 	key := r.PathValue("key")
@@ -486,7 +487,7 @@ func descriptionFromMarkdown(ctx context.Context, cfg *config.Config, src, key, 
 		if adf.HasPlaceholders(text) {
 			return nil, nil, &adf.PlaceholderError{Msg: "a Linear body has no preserved nodes to put behind a placeholder — drop the markers"}
 		}
-		return origin.BodyValue(cfg, text, jira.Doc(text, nil)), nil, nil
+		return origin.TypedBody(text), nil, nil // markdown there too (GDK-2157)
 	}
 	cur, found, err := origin.CurrentDescription(ctx, cfg, key)
 	if err != nil {

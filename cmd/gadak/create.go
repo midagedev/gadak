@@ -489,12 +489,12 @@ func createLinearOne(ctx context.Context, cfg *config.Config, c origin.Writer, p
 		"summary": summary,
 	}
 	if strings.TrimSpace(body) != "" {
-		// A wiki origin carries the typed characters verbatim (GDK-1637):
-		// markers there are literal, not placeholders standing for nodes.
+		// Linear carries the typed markdown (GDK-2157), but a marker copied
+		// from another body still stands for nothing here.
 		if err := origin.RefuseBodyPlaceholders(cfg, body); err != nil {
 			return "", nil, fmt.Errorf("create: %w", err)
 		}
-		fields["description"] = origin.BodyValue(cfg, body, jira.Doc(body, nil))
+		fields["description"] = origin.TypedBody(body)
 	}
 	if p, err := priorityField(ctx, c, priorityWant); err != nil {
 		return "", nil, err

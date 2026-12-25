@@ -191,3 +191,14 @@ func TestWikiServerPreviewIsCodeBlock(t *testing.T) {
 		t.Fatalf("preview parsed wiki markup as markdown: %s", out.ADF)
 	}
 }
+
+// GDK-2157: a Linear description is saved as it was typed, a checklist and
+// leading spaces included.
+func TestLinearDescriptionIsTheTypedMarkdown(t *testing.T) {
+	const typed = "  - [ ] open\n- [x] done\n\nuse \\*args\n"
+	got, dropped, err := descriptionFromMarkdown(t.Context(), &config.Config{}, "linear", "MID-1", typed, false)
+	want, _ := json.Marshal(typed)
+	if err != nil || len(dropped) > 0 || string(got) != string(want) {
+		t.Fatalf("got %s (dropped %v, err %v), want %s", got, dropped, err, want)
+	}
+}
