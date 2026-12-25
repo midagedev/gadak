@@ -487,6 +487,21 @@ procedure above absorbs it):
   `internal/archlint`'s five consumers are all test imports; a fan-in table
   built from `Imports` alone calls it dead (v0.22 census).
 
+## Compare with a real site before the tag
+
+Fixtures hold what somebody thought of. Before v0.26 one hour against a real
+Cloud site found three defects that the audit had passed (GDK-2244, GDK-2256,
+GDK-2258). Reads only, in a scratch `GADAK_HOME`, never in the workspace itself:
+
+1. Copy the everyday cache (`vacuum into`) and open the copy with the new build
+   (`GADAK_DEV_MIGRATE=1`). Fill a second cache from nothing, and stop that
+   first sync once (SIGTERM) on the way.
+2. Sync the copy, and serve it until one reconcile has run
+   (`reconcileIntervalSec` 300). Then compare the two caches column by column
+   for the rows with the same `updated_at`. Ask the origin which side is right.
+3. Turn every description, comment and page into the editor's text and back
+   (`adf.Source`, `adf.FromMarkdownWith`) and compare the words.
+
 ## Rehearse the release before the tag
 
 `bash tools/release-dryrun.sh` on the commit about to be tagged. It builds both

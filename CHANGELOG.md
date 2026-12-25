@@ -32,7 +32,8 @@ could be skipped, or dropped from the cache, while Jira Server was read
 ([GDK-2147]), and links that could not be read during an outage stayed missing
 ([GDK-2148]); all of these now arrive by themselves. So do issues restored from a
 backup ([GDK-2149]), a replaced wiki file, a moved page and a changed label
-([GDK-2150]), and the epic of an issue on Jira Server ([GDK-2143]). A closed or
+([GDK-2150]), a page that left a wiki folder ([GDK-2244]), the files of a page with
+more than 25 of them ([GDK-2258]), and the epic of an issue on Jira Server ([GDK-2143]). A closed or
 renamed sprint shows in an open window without a restart ([GDK-2144]), and a
 workspace that uses only Linear says when it was last synced and when that failed
 ([GDK-2235]). `text ~` in JQL finds what search finds ([GDK-2172]), JQL that names
@@ -2191,5 +2192,7 @@ priority sorting keyed on `priority_rank`.
 [GDK-2218]: https://gadak.dev/backlog/#/?ks=GDK-2218
 [GDK-2235]: https://gadak.dev/backlog/#/?ks=GDK-2235
 [GDK-2242]: https://gadak.dev/backlog/#/?ks=GDK-2242
+[GDK-2244]: https://gadak.dev/backlog/#/?ks=GDK-2244
 [GDK-2248]: https://gadak.dev/backlog/#/?ks=GDK-2248
 [GDK-2256]: https://gadak.dev/backlog/#/?ks=GDK-2256
+[GDK-2258]: https://gadak.dev/backlog/#/?ks=GDK-2258

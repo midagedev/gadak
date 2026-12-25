@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +108,30 @@ func TestCloudPageAsksForCurrent(t *testing.T) {
 	s := &cloudSite{routes: map[string]string{q: "404", "GET /api/v2/pages/77": cloudPageJSON}}
 	if _, err := s.client(t).Page(context.Background(), "77"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestCloudPageParents(t *testing.T) {
+	r := cloudRoutes()
+	r["GET /api/v2/pages"] = `{"results":[{"id":"77","parentId":"12","parentType":"folder"},{"id":"78","parentId":null}],"_links":{}}`
+	s := &cloudSite{routes: r}
+	c := s.client(t)
+	ids := []string{"77", "78", "79"}
+	for i := range v2PageSize {
+		ids = append(ids, strconv.Itoa(1000+i))
+	}
+	got, err := c.PageParents(context.Background(), ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"77": "12", "78": ""}; !maps.Equal(got, want) {
+		t.Errorf("parents = %v, want %v: a page the answer leaves out is not one at the top", got, want)
+	}
+	if n := s.count("GET /api/v2/pages"); n != 2 {
+		t.Errorf("%d requests for %d pages, want 2", n, len(ids))
+	}
+	if got, err := c.PageParents(context.Background(), nil); err != nil || len(got) != 0 || s.count("GET /api/v2/pages") != 2 {
+		t.Errorf("no pages: %v, %v, and a request was sent", got, err)
 	}
 }
 

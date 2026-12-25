@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -258,6 +260,28 @@ func (c *Client) pageV2(ctx context.Context, id string) (Page, error) {
 	}
 	if err := c.nameUsers(ctx, &out.Version.By); err != nil {
 		return Page{}, err
+	}
+	return out, nil
+}
+
+// PageParents asks for the direct parent of many pages at once: a page, or a
+// folder, which a search hit's ancestors leave out. "" is a page at the top of
+// its space, a page missing from the answer one that this account cannot read.
+// A Server has no folders and no such route, and the answer is empty.
+func (c *Client) PageParents(ctx context.Context, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	if c.cloud == nil {
+		return out, nil
+	}
+	for chunk := range slices.Chunk(ids, v2PageSize) {
+		rows, err := listV2[v2Page](ctx, c, fmt.Sprintf("%s/pages?id=%s&limit=%d",
+			v2Path, url.QueryEscape(strings.Join(chunk, ",")), v2PageSize))
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range rows {
+			out[p.ID] = p.ParentID
+		}
 	}
 	return out, nil
 }

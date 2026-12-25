@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -845,7 +846,8 @@ func (p *confluencePass) scanSpaces(scan []string) error {
 		// (CQL lastModified) pass cannot list an unbumped moved page at
 		// all — a Full or Reconcile pass is what catches it.
 		gate := &pageFetchGate{have: map[string]store.PageStamp{}, spaceOf: map[string]string{}, fetched: map[string]struct{}{},
-			attachments: map[string]map[string]string{}, comments: map[string]map[string]bool{}, commentsUnknown: map[string]bool{}}
+			attachments: map[string]map[string]string{}, comments: map[string]map[string]bool{}, commentsUnknown: map[string]bool{},
+			parents: map[string]string{}}
 		gates := map[string]*pageFetchGate{}
 		for _, key := range chunk.keys {
 			seen[key] = map[string]bool{}
@@ -916,6 +918,19 @@ func (p *confluencePass) scanSpaces(scan []string) error {
 				seen[key][hit.ID] = true
 				listedSpace[hit.ID] = key
 			}
+			// A page that left a folder looks like one that is still in it
+			// (GDK-2244): one request asks for the parents of all such pages.
+			var ask []string
+			for _, hit := range hits {
+				if gate.parentUnsettled(hit) {
+					ask = append(ask, hit.ID)
+				}
+			}
+			parents, err := p.c.PageParents(p.ctx, ask)
+			if err != nil {
+				return err
+			}
+			maps.Copy(gate.parents, parents)
 			return p.processHits(cp)(hits)
 		}); err != nil {
 			return record(p.ctx, p.cfg, p.db, ConfluenceSourceID, err)
@@ -935,8 +950,8 @@ func (p *confluencePass) scanSpaces(scan []string) error {
 			// relabel (GDK-2150) — comments-backfill= comment rows whose parent_id
 			// predates schemaV52, healed by the fetch itself — and
 			// attachments-unchecked=/comments-unchecked= (alone or joined
-			// with a +) a listing truncated at the search limit, where no
-			// comparison was possible.
+			// with a +) a listing truncated at the search limit, where what
+			// is past the limit could not be compared.
 			p.opts.logf("confluence: reconcile scan refetch reasons %s", formatReasons(cp.reasons))
 		}
 		for key, ids := range seen {
@@ -1404,6 +1419,9 @@ type pageFetchGate struct {
 	// set (GDK-1888 comment half).
 	comments        map[string]map[string]bool
 	commentsUnknown map[string]bool
+	// parents is the direct parent of the pages whose hit could not say it: see
+	// parentUnsettled. Filled by the reconcile scan, before it asks needsBody.
+	parents map[string]string
 }
 
 // newPageFetchGate loads one space's mirrored stamps. backfill returns a nil
@@ -1449,8 +1467,8 @@ func (g *pageFetchGate) commentCurrent(hit confluence.Page) bool {
 // on every unchanged tick names its own cause in the sync output.
 //
 // The no-fetch verdicts that still carry a reason are the unchecked ones: a
-// children.* expansion truncated at the search limit proves neither set
-// direction, so the scan refuses to compare and returns the name (the two
+// children.* expansion truncated at the search limit, all of whose ids the
+// mirror holds, says nothing of the rest, so the scan returns the name (the two
 // names join with a + when both listings were truncated) — the caller tallies
 // it so the gap rides the log instead of aging silently. A truncated listing
 // no longer ends the question: attachments truncated still falls through to
@@ -1473,16 +1491,22 @@ type childSetVerdict int
 const (
 	childSetSame      childSetVerdict = iota // listed ids match the mirror exactly: no fetch
 	childSetDiffers                          // a difference in either direction: fetch
-	childSetUnchecked                        // listing truncated at the search limit: no comparison was possible
+	childSetUnchecked                        // listing truncated at the search limit and all of it held: the rest is unknown
 )
 
 // compareChildSet folds needsBody's two duplicate halves into the one rule
-// they always shared: build the listed-id map from a children.* expansion,
-// compare it with the stored set via sameIDSet, and refuse the truncated
-// shape — Size >= Limit proves neither set direction (GDK-1888). Only the
-// reason literals differ between the attachments and comments call sites.
+// they always shared: build the listed-id map from a children.* expansion and
+// compare it with the stored set via sameIDSet. A truncated listing (Size >=
+// Limit) cannot say that a stored id is gone, but a listed id the mirror lacks
+// is a difference all the same (GDK-2258). Only the reason literals differ
+// between the attachments and comments call sites.
 func compareChildSet[V any](listing confluence.ChildList, stored map[string]V) childSetVerdict {
 	if listing.Size >= listing.Limit {
+		for _, r := range listing.Results {
+			if _, held := stored[r.ID]; r.ID != "" && !held {
+				return childSetDiffers
+			}
+		}
 		return childSetUnchecked
 	}
 	listed := make(map[string]bool, len(listing.Results))
@@ -1512,19 +1536,15 @@ func attachmentReplaced(listing confluence.ChildList, stored map[string]string) 
 // and its labels (GDK-2150). Only the reconcile scan's hits name them; nil or
 // empty expansions decide nothing.
 //
-// A stored parent that is no page the mirror holds is a folder, or a page this
-// account cannot see. The scan's ancestors need not name those, so such a
-// parent is not compared: it would differ, and cost a body read, every hour.
+// Where the ancestors do not settle the parent, the origin's own word for it
+// does (parents); without that the parent is not compared.
 func (g *pageFetchGate) placeDiffers(hit confluence.Page, st store.PageStamp) string {
-	if hit.Ancestors != nil {
-		parent := ""
-		if n := len(hit.Ancestors); n > 0 {
-			parent = hit.Ancestors[n-1].ID
-		}
-		_, page := g.have[st.ParentID]
-		if parent != st.ParentID && (page || st.ParentID == "") {
+	if parent, asked := g.parents[hit.ID]; asked {
+		if parent != st.ParentID {
 			return "parent"
 		}
+	} else if hit.Ancestors != nil && lastAncestor(hit) != st.ParentID && !g.parentUnsettled(hit) {
+		return "parent"
 	}
 	if l := hit.Metadata.Labels; l.Results != nil && l.Size < l.Limit {
 		names := hit.LabelNames()
@@ -1536,6 +1556,27 @@ func (g *pageFetchGate) placeDiffers(hit confluence.Page, st store.PageStamp) st
 		}
 	}
 	return ""
+}
+
+func lastAncestor(hit confluence.Page) string {
+	if n := len(hit.Ancestors); n > 0 {
+		return hit.Ancestors[n-1].ID
+	}
+	return ""
+}
+
+// parentUnsettled reports that the hit's ancestors name another parent than the
+// stored one and still prove nothing. A stored parent that is no page the
+// mirror holds is a folder, or a page this account cannot see, and the scan's
+// ancestors leave those out: taken at its word, such a page would cost a body
+// read every hour.
+func (g *pageFetchGate) parentUnsettled(hit confluence.Page) bool {
+	st, held := g.have[hit.ID]
+	if !held || hit.Ancestors == nil || st.ParentID == "" || lastAncestor(hit) == st.ParentID {
+		return false
+	}
+	_, page := g.have[st.ParentID]
+	return !page
 }
 
 func (g *pageFetchGate) needsBody(hit confluence.Page) (bool, string) {
@@ -1587,9 +1628,9 @@ func (g *pageFetchGate) needsBody(hit confluence.Page) (bool, string) {
 	// expansion — issuetap — changes nothing). A complete listing
 	// (size < limit) is compared as a set, both directions: an origin add the
 	// cache misses and a cache row the origin dropped both fetch. A truncated
-	// listing (size >= limit) proves neither direction, so it does not fetch
-	// — the name is remembered below and both unchecked names ride the no
-	// verdict joined with a +.
+	// listing (size >= limit) fetches for what it lists and the cache misses;
+	// otherwise its name is remembered below and both unchecked names ride the
+	// no verdict joined with a +.
 	var unchecked []string
 	if g.attachments != nil && hit.Children.Attachment != nil {
 		if attachmentReplaced(*hit.Children.Attachment, g.attachments[hit.ID]) {

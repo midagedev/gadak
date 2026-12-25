@@ -52,9 +52,18 @@ release. They gather in four places:
 Four were new in the audited diff itself, one of them High: wiki pages that
 could not be read during a first sync were skipped for good.
 
-**Left open, by decision**: GDK-2244 (a page moved out of a wiki folder keeps
-its old place until it is edited) and GDK-2251 (the bulk status menu asks one
-issue per project, type and status).
+**Left open, by decision**: GDK-2251 (the bulk status menu asks one issue per
+project, type and status).
+
+**After the audit, a real Cloud site** (2026-12-25, reads only: 17,028 issues,
+51,860 comments, 1,381 wiki pages in three spaces). A first sync cut off and
+resumed, an upgraded copy of a v0.25.1 cache, and a cache filled from nothing
+were compared column by column. Issues agreed but for two things: a parent's
+history lacks "child added" until the parent changes (GDK-2257, open), and the
+names of inline pictures in three descriptions. It found what no fixture held:
+Windows paths lost backslashes on screen and in an edit (GDK-2256), the files of
+pages with more than 25 of them were never filled in (GDK-2258), and GDK-2244,
+which had been left open, had moved three pages; both wiki defects are fixed.
 
 **`audit-rejected` ledger**: no additions; GDK-2021, GDK-2022 and GDK-2023 stand.
 
@@ -89,6 +98,10 @@ issue per project, type and status).
 - **Close an issue with the commit that fixed it, found by its key.** GDK-2178 was
   filed as Highest and given to nobody. It came up only because it was the one
   key of 96 that no commit named.
+- **Compare with a real site before the tag, not only with doubles.** One hour
+  against real data found three defects that nine readers and every fixture had
+  missed. The two questions that found them: does every body come back unchanged
+  from the editor's text, and does an upgraded cache equal one filled anew.
 - **Check which tree a log came from before reading its result.** An old
   Playwright log with 615 passes was nearly taken for the new run.
 

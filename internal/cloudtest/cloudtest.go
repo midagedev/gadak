@@ -118,6 +118,16 @@ func (c *cloud) serveV2(w http.ResponseWriter, r *http.Request, seg []string) {
 		if decode(w, c.ask(r, http.MethodGet, "/content/"+id+"?expand=body.atlas_doc_format,version,space,ancestors,metadata.labels", nil), &p) {
 			reply(w, http.StatusOK, c.page(p))
 		}
+	case route == "GET pages" && r.URL.Query().Has("id"):
+		rows := []obj{}
+		for _, id := range strings.Split(r.URL.Query().Get("id"), ",") {
+			var p obj
+			// A page that cannot be read is left out of the answer.
+			if res := c.ask(r, http.MethodGet, "/content/"+id+"?expand=ancestors", nil); res.Code < 300 && json.Unmarshal(res.Body.Bytes(), &p) == nil {
+				rows = append(rows, c.page(p))
+			}
+		}
+		reply(w, http.StatusOK, obj{"results": rows})
 	case route == "GET footer-comments" && id != "":
 		var cm obj
 		if decode(w, c.ask(r, http.MethodGet, "/content/"+id+"?expand=ancestors", nil), &cm) {

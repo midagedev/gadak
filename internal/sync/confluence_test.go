@@ -218,7 +218,9 @@ func (f *confFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		f.bodyGETs = append(f.bodyGETs, id)
+		if r.URL.Query().Get("expand") != "ancestors" { // the bulk parent read has no body
+			f.bodyGETs = append(f.bodyGETs, id)
+		}
 		if code := f.bodyStatus[id]; code != 0 {
 			w.WriteHeader(code)
 			_, _ = w.Write([]byte("injected body failure"))
@@ -2529,7 +2531,24 @@ func TestConfluenceReconcileAttachmentChangesReachCache(t *testing.T) {
 		}
 	})
 
-	t.Run("truncated listing is not compared and says so", func(t *testing.T) {
+	// GDK-2258: 28 pages of a real site stayed without their files.
+	t.Run("a truncated listing with a file the mirror lacks is read once", func(t *testing.T) {
+		f, client, db, cfg := prepare(t)
+		f.mu.Lock()
+		f.pages["1001"].Attachments = atts("a1", "a2", "a3")
+		f.searchAttachLimit = 2
+		f.mu.Unlock()
+		reconcile(t, f, client, db, cfg)
+		if got := attRows(t, db, "a1") + attRows(t, db, "a2") + attRows(t, db, "a3"); got != 3 {
+			t.Fatalf("%d of 3 files are in the mirror after the scan", got)
+		}
+		f.resetCounters()
+		if _, bodies := reconcile(t, f, client, db, cfg); containsString(bodies, "1001") {
+			t.Errorf("the next scan read 1001 again: %v", bodies)
+		}
+	})
+
+	t.Run("a truncated listing the mirror holds is not read, and says so", func(t *testing.T) {
 		f, client, db, cfg := prepare(t, "a1", "a2", "a3")
 		f.mu.Lock()
 		f.searchAttachLimit = 3 // size == limit: the expansion may be truncated.
@@ -2742,10 +2761,29 @@ func TestConfluenceReconcileCommentChangesReachCache(t *testing.T) {
 		}
 	})
 
+	t.Run("a truncated listing with a comment the mirror lacks is read once", func(t *testing.T) {
+		f, client, db, cfg := prepare(t, nil)
+		f.mu.Lock()
+		f.pages["1001"].Comments = cms("c1", "c2")
+		f.searchAttachLimit = 1
+		f.mu.Unlock()
+		if _, bodies := reconcile(t, f, client, db, cfg); !containsString(bodies, "1001") {
+			t.Errorf("a listed comment is missing and 1001 was not read: %v", bodies)
+		}
+		f.resetCounters()
+		if _, bodies := reconcile(t, f, client, db, cfg); containsString(bodies, "1001") {
+			t.Errorf("the next scan read 1001 again: %v", bodies)
+		}
+	})
+
 	t.Run("both listings truncated name both", func(t *testing.T) {
 		f, client, db, cfg := prepare(t, cms("c1", "c2"))
 		f.mu.Lock()
 		f.pages["1001"].Attachments = atts("a1", "a2")
+		f.mu.Unlock()
+		reconcile(t, f, client, db, cfg) // the mirror has them before the listings are cut
+		f.resetCounters()
+		f.mu.Lock()
 		f.searchAttachLimit = 1
 		f.mu.Unlock()
 		logs, bodies := reconcile(t, f, client, db, cfg)
@@ -3543,6 +3581,12 @@ func TestConfluenceReconcileSeesMovesLabelsAndReplacedFiles(t *testing.T) {
 		{"attachments", func() { p.Attachments[0].FileSize, p.Attachments[0].When = "999", "2026-09-01T00:00:00.000Z" }, `|["\u003cb\u003e","zeta"]|999`},
 		{"parent", func() { p.Parent = "1002" }, `1002|["\u003cb\u003e","zeta"]|999`},
 		{"parent", func() { p.Parent, p.HideParent = "folder-1", true }, `folder-1|["\u003cb\u003e","zeta"]|999`},
+		// Out of a folder, into another one, and to the top (GDK-2244): the
+		// ancestors of the last two are the same as those of the first.
+		{"parent", func() { p.Parent, p.HideParent = "1002", false }, `1002|["\u003cb\u003e","zeta"]|999`},
+		{"parent", func() { p.Parent, p.HideParent = "folder-1", true }, `folder-1|["\u003cb\u003e","zeta"]|999`},
+		{"parent", func() { p.Parent = "folder-2" }, `folder-2|["\u003cb\u003e","zeta"]|999`},
+		{"parent", func() { p.Parent, p.HideParent = "", false }, `|["\u003cb\u003e","zeta"]|999`},
 	} {
 		if step.why == "nothing changed" {
 			p.Labels = []string{"alpha"}

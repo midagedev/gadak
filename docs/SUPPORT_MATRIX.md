@@ -935,8 +935,9 @@ from the code instead of maintaining it by hand is GDK-1301.
     an attachment bumps no page version, so the hourly reconcile compares
     each search hit's `children.attachment` ids and versions (the ids are a
     shape measured live) with the cached set and re-fetches the page when
-    they differ; a listing truncated at the expansion's limit is left
-    uncompared (`internal/sync/confluence.go#confluencePass.scanSpaces`).
+    they differ. A listing truncated at the expansion's limit (25) shows a
+    file the cache lacks, but not that one past the limit is gone
+    (`internal/sync/confluence.go#confluencePass.scanSpaces`).
 
 [^159]: `POST /wiki/rest/api/content/{pageId}/child/attachment`, one file
     per request (`cmd/gadak/page_attach.go#cmdPageAttach`,
