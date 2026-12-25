@@ -36,7 +36,7 @@ four for the backlog the first ones left. Parent issue: GDK-2142.
 | 13 | Invariants | **ran** — no host outside the five destinations, no write past the origin, no secret in a log. Four statements of SECURITY.md did not hold for serve; the code or the text is corrected |
 | 14 | Schema | **ran** — migration 58 on v0.25.1's file, on a synthetic 1.3 GB cache (0.05 s), with an older binary, and killed on the way: no finding. Migration 59 came with the fixes, after this axis had run; it has its own upgrade test |
 
-**Defects.** 106 issues, GDK-2143 to GDK-2253, most of them older than this
+**Defects.** 108 issues, GDK-2143 to GDK-2255, most of them older than this
 release. They gather in four places:
 
 - *The cache fell behind and said nothing*: time zones, an offset page that
