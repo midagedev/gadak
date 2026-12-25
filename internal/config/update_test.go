@@ -55,6 +55,42 @@ func TestUpdateFromSeveralProcessesLosesNothing(t *testing.T) {
 	}
 }
 
+// A server and a command both hold the settings they read at their start. A
+// save by one must not put its old copy of the other's fields back.
+func TestUpdateStartsFromTheFile(t *testing.T) {
+	t.Setenv("GADAK_HOME", t.TempDir())
+	first := &Config{Site: "https://x.example", Token: "old"}
+	if err := first.Save(); err != nil {
+		t.Fatal(err)
+	}
+	server, err := LoadFor("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := LoadFor("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Update(func(c *Config) error { c.Token = "new"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.Update(func(c *Config) error { c.Locale = "ko"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.Update(func(c *Config) error { c.Token = "x"; return os.ErrInvalid }); err == nil {
+		t.Fatal("a failed change was reported as saved")
+	}
+	stored, err := LoadFor("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*Config{stored, server} {
+		if c.Token != "new" || c.Locale != "ko" || c.Site != "https://x.example" {
+			t.Errorf("token %q, locale %q, site %q; want both changes and nothing else", c.Token, c.Locale, c.Site)
+		}
+	}
+}
+
 func TestUpdateNeverReplacesAnUnreadableDocument(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("GADAK_HOME", home)
@@ -112,8 +148,10 @@ func TestLiveFollowsTheFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := live.Load(); got.Token != "b" {
-		t.Fatalf("token %q after an unreadable save", got.Token)
+	for range 2 {
+		if got := live.Load(); got.Token != "b" {
+			t.Fatalf("token %q after an unreadable save", got.Token)
+		}
 	}
 
 	var memory Live

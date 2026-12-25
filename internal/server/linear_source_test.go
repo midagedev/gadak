@@ -86,6 +86,13 @@ func TestLinearIsAnIssueSourceOfItsOwn(t *testing.T) {
 			if rec := get(t, h, apiBase+"bootstrap/", tag); rec.Code != http.StatusNotModified {
 				t.Errorf("nothing changed: %d, want 304", rec.Code)
 			}
+			must(db.UpsertSource(ctx, store.Source{ID: "confluence", Kind: "confluence"}))
+			_, err = db.UpsertPages(ctx, []store.PageRecord{{Item: store.Item{ID: "confluence:p1", SourceID: "confluence",
+				Kind: "page", ExternalID: "p1", Key: "p1"}, Page: store.Page{SpaceKey: "ENG", Version: 1}}})
+			must(err)
+			if rec := get(t, h, apiBase+"bootstrap/", tag); rec.Code != http.StatusNotModified {
+				t.Errorf("a wiki page changed: %d, want 304", rec.Code)
+			}
 			add("2", "ENG-2", "bob")
 			next := get(t, h, apiBase+"bootstrap/", tag)
 			if next.Code != http.StatusOK {
@@ -101,6 +108,21 @@ func TestLinearIsAnIssueSourceOfItsOwn(t *testing.T) {
 				t.Errorf("a failed Linear sync reads %s %v", d.SyncHealth.Overall, healthOf(d.SyncHealth))
 			}
 		})
+	}
+}
+
+// A workspace that names no origin and holds no rows still says which source
+// it is waiting for.
+func TestEmptyWorkspaceHasAnIssueSource(t *testing.T) {
+	db, err := storetest.Open(filepath.Join(t.TempDir(), "mirror.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	defer shutdownLive(t, db)
+	b := decode[bootstrapResponse](t, get(t, New(db, &config.Config{}), apiBase+"bootstrap/", nil))
+	if got := healthOf(b.SyncHealth); len(got) != 1 || got["jira"] == "" || got["jira"] == "healthy" {
+		t.Errorf("sources = %v, want jira alone, not healthy", got)
 	}
 }
 

@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/linear"
 	"github.com/midagedev/gadak/internal/origin"
+	"github.com/midagedev/gadak/internal/store"
 )
 
 // Finishing a run that was cut off (GDK-2154).
@@ -86,6 +88,12 @@ func TestToJiraRefusedChildIsListedAndSentByTheNextRun(t *testing.T) {
 // A target that stops answering stops the run, and what is at the target then
 // is what the next run starts from.
 func TestToJiraStopsWhenTheTargetIsGoneAndResumes(t *testing.T) {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusTooManyRequests} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) { stopAndResume(t, status) })
+	}
+}
+
+func stopAndResume(t *testing.T, status int) {
 	f := newFakeJira()
 	creates := 0
 	f.refuse = func(w http.ResponseWriter, r *http.Request, _ []byte) bool {
@@ -96,7 +104,7 @@ func TestToJiraStopsWhenTheTargetIsGoneAndResumes(t *testing.T) {
 			creates++
 			return false
 		}
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(status)
 		return true
 	}
 	c := f.start(t)
@@ -217,6 +225,79 @@ func TestToJiraLeavesAStatusThatWasChangedAtTheTarget(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(rep.Warnings, "\n"), "STD-2 → ENG-2") {
 		t.Errorf("warnings %q must name the issue", rep.Warnings)
+	}
+}
+
+// What people did at the target between two runs stays: a clone (it carries
+// the footer of the issue it was made from), another parent, and a status
+// whose change the cut-short changelog does not show.
+func TestToJiraLeavesTheTargetsOwnChanges(t *testing.T) {
+	f := newFakeJira()
+	c := f.start(t)
+	if _, err := ToJira(context.Background(), c, fixtureDoc(), nil, JiraOptions{ProjectKey: "ENG"}); err != nil {
+		t.Fatal(err)
+	}
+	f.created["ENG-3"] = map[string]any{"description": f.created["ENG-2"]["description"]}
+	f.order = append(f.order, "ENG-3")
+	f.created["ENG-2"]["parent"] = map[string]any{"key": "ENG-9"}
+	delete(f.transitions, "ENG-1") // reopened; the source says done
+	f.cutLog = map[string]bool{"ENG-1": true}
+	f.refuse = func(w http.ResponseWriter, r *http.Request, _ []byte) bool {
+		if r.Method != "GET" && !strings.HasSuffix(r.URL.Path, "/search/jql") {
+			t.Errorf("the second run wrote: %s %s", r.Method, r.URL.Path)
+		}
+		return false
+	}
+	rep, err := ToJira(context.Background(), c, fixtureDoc(), nil, JiraOptions{ProjectKey: "ENG"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all := strings.Join(rep.Warnings, "\n"); !strings.Contains(all, "under ENG-9") || !strings.Contains(all, "STD-1 → ENG-1") {
+		t.Errorf("warnings %q must name the parent and the status that were left alone", rep.Warnings)
+	}
+}
+
+// A comment only some people may read must not arrive as one that everybody on
+// the target reads. A target that refuses the restriction refuses the comment.
+func TestToJiraKeepsACommentRestricted(t *testing.T) {
+	path := seedMirror(t)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`UPDATE comments SET visibility_type = 'role', visibility_value = 'Administrators', jsd_public = 0`)
+	_ = db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ro, err := store.OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	doc, st, err := Build(context.Background(), ro, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f := newFakeJira()
+	var sent []string
+	f.refuse = func(w http.ResponseWriter, r *http.Request, body []byte) bool {
+		if r.Method != "POST" || !strings.HasSuffix(r.URL.Path, "/comment") {
+			return false
+		}
+		sent = append(sent, string(body))
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"errorMessages":["no such role"]}`)
+		return true
+	}
+	rep, err := ToJira(context.Background(), f.start(t), doc, st, JiraOptions{ProjectKey: "ENG"})
+	if err == nil || rep == nil || !strings.Contains(strings.Join(rep.Failed, "\n"), "no such role") {
+		t.Fatalf("rep %+v err %v, want the refused comment listed", rep, err)
+	}
+	if len(sent) != 1 || !strings.Contains(sent[0], `"visibility":{"type":"role","value":"Administrators"}`) ||
+		!strings.Contains(sent[0], `"value":{"internal":true}`) {
+		t.Errorf("sent %q, want one comment for Administrators only, internal", sent)
 	}
 }
 
@@ -490,5 +571,18 @@ func TestToLinearSendsWhatAnEarlierRunDidNot(t *testing.T) {
 	}
 	if row := countRows(rep.reportCore)["comments"]; row.Skipped != 1 {
 		t.Errorf("comments row %+v on the third run, want it counted as already there", row)
+	}
+
+	// Linear cannot restrict a comment, so one that is restricted stays behind.
+	d := doc()
+	d.Issues[1].Comments = append(d.Issues[1].Comments,
+		Comment{Author: "acc-a", Body: "secret", Created: "2026-01-02T01:00:00.000Z", Visibility: &jira.CommentVisibility{Type: "role", Value: "Administrators"}},
+		Comment{Author: "acc-a", Body: "agents only", Created: "2026-01-03T01:00:00.000Z", Internal: true})
+	rep, err = ToLinear(context.Background(), c, d, nil, LinearOptions{TeamKey: "FIX"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(issues[1]["comments"].(map[string]any)["nodes"].([]any)); n != 1 || !strings.Contains(strings.Join(rep.NotMigrated, "\n"), "restricted comments 2") {
+		t.Errorf("%d comments in Linear, not migrated: %q; want the open one alone and the two named", n, rep.NotMigrated)
 	}
 }

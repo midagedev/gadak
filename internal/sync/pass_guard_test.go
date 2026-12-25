@@ -111,9 +111,20 @@ func TestReconcileFetchesMissingIssuesWithTheirHistory(t *testing.T) {
 	db := newMirror(t)
 	mustRun(t, site, db, Options{Client: client})
 	site.at["NMB-2"], site.id["NMB-2"] = day(1), 30000
-	mustRun(t, site, db, Options{Client: client, Reconcile: true})
+	site.at["NMB-3"], site.id["NMB-3"] = day(1), 30001
+	scans := site.keyScans
+	site.onSearch = func(int) {
+		if site.keyScans > scans {
+			delete(site.at, "NMB-3") // the scan listed it, the search has not got it
+		}
+	}
+	var log strings.Builder
+	mustRun(t, site, db, Options{Client: client, Reconcile: true, Log: func(l string) { log.WriteString(l + "\n") }})
 	if !holds(t, db, "NMB-2") {
 		t.Fatal("premise: the missing issue was not fetched")
+	}
+	if !strings.Contains(log.String(), "1 of 2 missing keys did not come back") || jiraState(t, db).Reconcile.MissingFetched != 1 {
+		t.Errorf("the key that did not come back is not reported:\n%s", log.String())
 	}
 	// The site records a listing only when it asks for the changelog.
 	if !slices.ContainsFunc(site.jqls, func(q string) bool { return strings.Contains(q, "key in") }) {

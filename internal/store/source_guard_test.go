@@ -108,6 +108,31 @@ func TestLinkRemovalStaysInItsSource(t *testing.T) {
 	}
 }
 
+// Two trackers can use one key. A Linear child makes no epic of the Jira issue
+// that happens to have its parent's key.
+func TestEpicsAreRaisedByTheirOwnSource(t *testing.T) {
+	db := openTwoSources(t)
+	mustUpsert(t, db, epicIssue("1", "NMB-1", "a story", "", 0), ofSource(epicIssue("2", "NMB-2", "a child", "NMB-1", 0), "linear"))
+	level := `SELECT hierarchy_level FROM issues_raw WHERE item_id = 'jira:1'`
+	if _, err := db.UpsertIssues(context.Background(), Batch{
+		Records: []IssueRecord{epicIssue("3", "NMB-3", "b", "", 0)}, EpicsFromChildren: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MarkEpicParents(context.Background(), "jira"); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, level); n != 0 {
+		t.Errorf("level %d after a full pass, want 0", n)
+	}
+	mustUpsert(t, db, epicIssue("4", "NMB-4", "its own child", "NMB-1", 0))
+	if err := db.MarkEpicParents(context.Background(), "jira"); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, level); n != 1 {
+		t.Errorf("premise: level %d with a child of its own, want 1", n)
+	}
+}
+
 func TestSprintListingStaysInItsSource(t *testing.T) {
 	db := openTwoSources(t)
 	mustUpsert(t, db, sprintIssue("1", "NMB-1", 7, "Sprint 7", "active"),
@@ -122,9 +147,16 @@ func TestSprintListingStaysInItsSource(t *testing.T) {
 	if count(t, db, q, "LIN-1", "Cycle 7", "active") != 1 {
 		t.Error("a Jira sprint rewrote a Linear issue that holds the same sprint number")
 	}
+	// A sprint listed without its name does not take the name from its issues.
+	if err := db.ReplaceAgile(context.Background(), "jira", nil, []SprintRow{{ID: 7, State: "active"}}); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, db, q, "NMB-1", "Sprint 7", "active") != 1 {
+		t.Error("an unnamed sprint wiped the name on its issue")
+	}
 }
 
-func TestPageMoveAndRelabelAreChanges(t *testing.T) {
+func TestPageChangesWithoutANewVersionAreWritten(t *testing.T) {
 	db := openTemp(t)
 	ctx := context.Background()
 	if err := db.UpsertSource(ctx, Source{ID: "confluence", Kind: "confluence"}); err != nil {
@@ -146,6 +178,11 @@ func TestPageMoveAndRelabelAreChanges(t *testing.T) {
 	upsert("moved", 1)
 	rec.Page.Labels = []string{"ops", "runbook"}
 	upsert("relabelled", 1)
+	rec.Comments = []Comment{{ID: "confluence:c1", ExternalID: "c1", BodyText: "yes", CreatedAt: ago(1), UpdatedAt: ago(1)}}
+	upsert("commented", 1)
+	rec.Comments[0].BodyText = "no"
+	upsert("comment edited", 1)
+	upsert("same comment again", 0)
 }
 
 func TestTombstonesEnd(t *testing.T) {

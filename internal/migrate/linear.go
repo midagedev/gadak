@@ -344,6 +344,9 @@ func (r *linearRun) sourceReport() {
 		fmt.Sprintf("history %d (Linear has no changelog write API — reopen counts and time-in-status start over)", r.tally.history),
 		fmt.Sprintf("authorship: reporter and the authors of %d comments are text in the body; the API key's user is the creator (timestamps are backdated)", r.tally.comments),
 		fmt.Sprintf("attachment bytes %d (linked by URL to the source when it has one; never uploaded)", r.tally.attachments))
+	if r.tally.restricted > 0 {
+		r.rep.NotMigrated = append(r.rep.NotMigrated, fmt.Sprintf("restricted comments %d (only a role, a group or the service agents may read them; Linear would show them to everyone, so they are not sent)", r.tally.restricted))
+	}
 	if r.st != nil {
 		if r.st.Pages > 0 {
 			r.rep.NotMigrated = append(r.rep.NotMigrated, fmt.Sprintf("wiki pages %d (Linear has no wiki)", r.st.Pages))
@@ -678,8 +681,10 @@ func (r *linearRun) completeComments(is *Issue, held linear.Issue) error {
 	for _, c := range held.Comments.Nodes {
 		have = append(have, c.Body)
 	}
-	absent, unclear := missingComments(is.Comments, have, body)
-	r.skipped["comments"] += len(is.Comments) - len(absent) - len(unclear)
+	// Linear shows a comment to everyone who sees the issue (sourceReport).
+	open := slices.DeleteFunc(slices.Clone(is.Comments), Comment.restricted)
+	absent, unclear := missingComments(open, have, body)
+	r.skipped["comments"] += len(open) - len(absent) - len(unclear)
 	for _, c := range unclear {
 		r.out.miss(what(c), "Linear has comments with the same time and another text, so it was not sent; compare them there")
 	}

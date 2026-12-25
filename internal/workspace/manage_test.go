@@ -8,13 +8,16 @@ package workspace
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/midagedev/gadak/internal/config"
@@ -755,5 +758,68 @@ func TestRecreatedWorkspaceSyncs(t *testing.T) {
 	seedProfile(t, "work", conf)
 	if !reg.ensureWatch("work") {
 		t.Fatal("no loop started for the recreated workspace")
+	}
+}
+
+// While the directory goes, a page that polls the workspace must not open it
+// again, and the mirror stays open until its sync loop has ended.
+func TestRemovalHoldsTheWorkspaceClosed(t *testing.T) {
+	setupHome(t)
+	site := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(site.Close)
+	seedProfile(t, "work", &config.Config{
+		Site: site.URL, Email: "b@example.invalid", Token: "test-token", Projects: []string{"BBB"},
+	})
+	reg := New()
+	t.Cleanup(reg.Close)
+	opened, inLoop, closing := make(chan *Entry, 1), make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	reg.WatchAll(t.Context(), "", func(line string) {
+		if strings.HasSuffix(line, "watch started") {
+			return // not from the loop
+		}
+		once.Do(func() {
+			e := <-opened
+			close(inLoop)
+			<-closing
+			for range 200 {
+				if _, err := e.DB.SyncState(t.Context(), "jira"); err != nil {
+					t.Errorf("the mirror was closed under its running loop: %v", err)
+					return
+				}
+			}
+		})
+	})
+	e, err := reg.Get("work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened <- e
+	<-inLoop
+
+	_, err = remove("work", true, false, "workspaces", func() func() {
+		go func() {
+			defer close(closing)
+			for { // until the entry is out of the map; closing it comes next
+				reg.mu.Lock()
+				open := reg.entries["work"] != nil
+				reg.mu.Unlock()
+				if !open {
+					return
+				}
+				runtime.Gosched()
+			}
+		}()
+		release := reg.holdForRemoval("work")
+		if _, err := reg.Get("work"); !errors.Is(err, errRemoving) {
+			t.Errorf("Get during the removal: %v, want %v", err, errRemoving)
+		}
+		return release
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(manageDir(t, "work")); !os.IsNotExist(err) {
+		t.Errorf("the directory is back: %v", err)
 	}
 }

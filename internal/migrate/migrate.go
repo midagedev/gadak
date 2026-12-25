@@ -29,6 +29,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/statuscat"
 )
 
@@ -124,7 +125,13 @@ type Comment struct {
 	Body    string `json:"body"`
 	BodyADF string `json:"bodyAdf,omitempty"` // see Issue.DescriptionADF
 	Created string `json:"created,omitempty"`
+	// Who may read it: a role or a group, and on a service desk the agents
+	// only. A destination that cannot say either must not receive the comment.
+	Visibility *jira.CommentVisibility `json:"visibility,omitempty"`
+	Internal   bool                    `json:"internal,omitempty"`
 }
+
+func (c Comment) restricted() bool { return c.Visibility != nil || c.Internal }
 
 type Attachment struct {
 	Filename   string `json:"filename"`
@@ -456,7 +463,8 @@ func buildIssues(ctx context.Context, db *sql.DB, doc *Doc, st *Stats) error {
 func fillComments(ctx context.Context, db *sql.DB, itemID string, is *Issue, st *Stats) error {
 	rows, err := db.QueryContext(ctx, `
 		SELECT COALESCE(NULLIF(author_id,''), COALESCE(author,'')), COALESCE(body_text,''),
-		       COALESCE(body_adf,''), COALESCE(created_at,'')
+		       COALESCE(body_adf,''), COALESCE(created_at,''),
+		       visibility_type, visibility_value, COALESCE(jsd_public, 1) = 0
 		FROM comments WHERE item_id = ? ORDER BY created_at, id`, itemID)
 	if err != nil {
 		return err
@@ -465,8 +473,12 @@ func fillComments(ctx context.Context, db *sql.DB, itemID string, is *Issue, st 
 	for rows.Next() {
 		var c Comment
 		var adf string
-		if err := rows.Scan(&c.Author, &c.Body, &adf, &c.Created); err != nil {
+		var only jira.CommentVisibility
+		if err := rows.Scan(&c.Author, &c.Body, &adf, &c.Created, &only.Type, &only.Value, &c.Internal); err != nil {
 			return err
+		}
+		if only.Type != "" || only.Value != "" {
+			c.Visibility = &only
 		}
 		c.BodyADF = adf
 		countFormatting(adf, st)

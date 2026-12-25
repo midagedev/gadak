@@ -300,6 +300,9 @@ func TestCommentThreadParentSurvivesTheScrub(t *testing.T) {
 			t.Fatalf("seed %s: %v", up.id, err)
 		}
 	}
+	if _, err := sdb.Exec(`UPDATE comments SET visibility_type = 'role', visibility_value = 'Administrators', jsd_public = 0 WHERE id = 'jira:c-1'`); err != nil {
+		t.Fatal(err)
+	}
 	sdb.Close()
 
 	out := filepath.Join(t.TempDir(), "snap.db")
@@ -309,6 +312,14 @@ func TestCommentThreadParentSurvivesTheScrub(t *testing.T) {
 	}
 	db := openRO(t, out)
 	defer db.Close()
+	var restricted string
+	if err := db.QueryRow(`SELECT COALESCE(group_concat(id), '') FROM comments
+		WHERE visibility_type = 'role' AND visibility_value = 'Administrators' AND jsd_public = 0`).Scan(&restricted); err != nil {
+		t.Fatal(err)
+	}
+	if restricted != "jira:c-1" {
+		t.Errorf("restricted comments in the snapshot = %q, want jira:c-1: it reads as open to everybody", restricted)
+	}
 	for _, want := range threaded {
 		var parent sql.NullString
 		if err := db.QueryRow(`SELECT parent_id FROM comments WHERE id = ?`, want.id).Scan(&parent); err != nil {

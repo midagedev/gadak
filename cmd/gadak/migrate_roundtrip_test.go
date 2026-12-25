@@ -50,7 +50,9 @@ func TestMigrateBuiltInRoundtrip(t *testing.T) {
 		t.Fatalf("create nasty: %v\n%s", err, out)
 	}
 
-	if out, err := capture(t, func() error { return cmdComment([]string{keyA, "-m", "first comment"}) }); err != nil {
+	if out, err := capture(t, func() error {
+		return cmdComment([]string{keyA, "-m", "first comment", "--visibility", "role=Administrators", "--internal"})
+	}); err != nil {
 		t.Fatalf("comment: %v\n%s", err, out)
 	}
 	if out, err := capture(t, func() error { return cmdLink([]string{keyA, keyB, "--type", "blocks"}) }); err != nil {
@@ -105,6 +107,9 @@ func TestMigrateBuiltInRoundtrip(t *testing.T) {
 	}
 	if got := dstSQL(t, "select count(*) from links"); strings.TrimSpace(got) != "2" {
 		t.Fatalf("link rows in target (want both projections): %q", got)
+	}
+	if got := dstSQL(t, "select visibility_type || '=' || visibility_value || ' ' || coalesce(jsd_public, 'unset') from comments where body_text = 'first comment'"); strings.TrimSpace(got) != "role=Administrators 0" {
+		t.Fatalf("the restricted comment arrived for %q", got)
 	}
 	if got := dstSQL(t, "select count(*) from pages"); strings.TrimSpace(got) != "1" {
 		t.Fatalf("pages in target: %q", got)

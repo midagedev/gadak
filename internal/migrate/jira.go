@@ -83,6 +83,7 @@ func scopeIssues(all []Issue, limit int) (issues []Issue, keyset map[string]bool
 // sourceTally is the network-free half of both destinations' count table.
 type sourceTally struct {
 	comments    int
+	restricted  int // comments not everybody may read
 	parents     int
 	attachments int
 	assigned    int
@@ -93,6 +94,11 @@ func tallyIssues(issues []Issue) sourceTally {
 	var t sourceTally
 	for _, is := range issues {
 		t.comments += len(is.Comments)
+		for _, c := range is.Comments {
+			if c.restricted() {
+				t.restricted++
+			}
+		}
 		t.attachments += len(is.Attachments)
 		t.history += len(is.History)
 		if is.Parent != "" {
@@ -942,7 +948,7 @@ func (r *jiraRun) completeComments(is *Issue, held *jiraHeld) error {
 	}
 	for _, c := range absent {
 		done, stop := r.out.send(what(c), func() error {
-			_, err := r.client.AddComment(r.ctx, r.target[is.Key], r.commentBody(c), nil, false)
+			_, err := r.client.AddComment(r.ctx, r.target[is.Key], r.commentBody(c), c.Visibility, c.Internal)
 			return err
 		})
 		if done {

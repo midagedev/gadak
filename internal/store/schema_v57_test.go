@@ -411,6 +411,25 @@ func TestTwoOpensAcrossTheRewriteMigrateAndCompactOnce(t *testing.T) {
 	}
 }
 
+// The level a waiting open read before it got the lock can be out of date in
+// both directions: nothing is replayed from it, and a file that a newer build
+// has carried further meanwhile is not marked down to this build's level.
+func TestMigrationGoesByTheLevelUnderTheLock(t *testing.T) {
+	db := openTemp(t)
+	head := len(migrations)
+	for _, now := range []int{head, head + 1} {
+		if _, err := db.sql.Exec("PRAGMA user_version = " + strconv.Itoa(now)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.migrateTx(context.Background(), head-1, head); err != nil {
+			t.Fatalf("file at %d: %v", now, err)
+		}
+		if got := count(t, db, `PRAGMA user_version`); got != now {
+			t.Errorf("file at %d is marked %d afterwards", now, got)
+		}
+	}
+}
+
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

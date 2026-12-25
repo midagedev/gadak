@@ -942,6 +942,8 @@ var (
 		// source knew the thread (GDK-1911); NULL stays "parent unknown",
 		// which insertRow gives a source row that carries nothing.
 		"parent_id",
+		// Who may read the comment.
+		"visibility_type", "visibility_value", "jsd_public",
 	}
 	attachmentColumns = []string{
 		"id", "item_id", "external_id", "filename", "mime_type", "size", "author", "created_at",

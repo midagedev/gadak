@@ -72,6 +72,17 @@ func TestServerEpicsHoldBetweenFullPasses(t *testing.T) {
 	site.fields["NMB-4"], site.at["NMB-4"] = childOf("NMB-3"), day(8)
 	mustRun(t, site, db, Options{Client: client})
 	epicOf("an issue got its first child", map[string]string{"NMB-4": "NMB-3"})
+
+	// A subtask makes no epic; it belongs to one once its parent has become one.
+	site.fields["NMB-6"], site.at["NMB-6"], site.id["NMB-6"] = childOf("NMB-5"), day(9), 30000
+	site.fields["NMB-6"]["issuetype"] = map[string]any{"id": "10003", "name": "Sub-task", "subtask": true}
+	mustRun(t, site, db, Options{Client: client})
+	epicOf("a subtask alone", map[string]string{"NMB-6": ""})
+	site.at["NMB-1"] = day(10) // the next window opens after the subtask
+	mustRun(t, site, db, Options{Client: client})
+	site.fields["NMB-7"], site.at["NMB-7"], site.id["NMB-7"] = childOf("NMB-5"), day(11), 30001
+	mustRun(t, site, db, Options{Client: client})
+	epicOf("its parent got a first child", map[string]string{"NMB-7": "NMB-5", "NMB-6": "NMB-5"})
 }
 
 // JQL times are read in the profile's zone, whatever offset the stamps carry:
@@ -178,11 +189,14 @@ func TestUnreadLinksAreReadAgainAtTheNextReconcile(t *testing.T) {
 	for _, c := range []struct {
 		status int
 		again  bool
+		// written: the read that failed was the one after a write.
+		written bool
 	}{
-		{http.StatusInternalServerError, true}, {http.StatusTooManyRequests, true},
-		{http.StatusNotFound, false}, {http.StatusForbidden, false}, {http.StatusNotImplemented, false},
+		{http.StatusInternalServerError, true, false}, {http.StatusTooManyRequests, true, false},
+		{http.StatusInternalServerError, true, true}, {http.StatusNotFound, false, true},
+		{http.StatusNotFound, false, false}, {http.StatusForbidden, false, false}, {http.StatusNotImplemented, false, false},
 	} {
-		t.Run(fmt.Sprint(c.status), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%d written=%v", c.status, c.written), func(t *testing.T) {
 			site := newFillSite(t, map[string]string{"NMB-1": day(1), "NMB-2": day(2)})
 			client := site.client()
 			db := newMirror(t)
@@ -197,6 +211,11 @@ func TestUnreadLinksAreReadAgainAtTheNextReconcile(t *testing.T) {
 			}
 			run(Options{})
 			site.remoteStatus, site.at["NMB-1"] = c.status, day(3)
+			if c.written {
+				if err := SyncIssue(context.Background(), cfg, db.DB, "NMB-1", Options{Client: client}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			run(Options{})
 			site.remoteStatus = 0
 			run(Options{})

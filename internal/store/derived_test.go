@@ -107,7 +107,10 @@ func TestRenamedVersionReachesItsIssues(t *testing.T) {
 	r.Issue.FixVersions, r.Issue.FixVersionIDs = []string{"R&D <1>", "2.0"}, []string{"10", "20"}
 	other := epicIssue("2", "NMB-2", "b", "", 0)
 	other.Issue.FixVersions, other.Issue.FixVersionIDs = []string{"R&D <1>"}, []string{"10"}
-	if _, err := db.UpsertIssues(ctx, Batch{Records: []IssueRecord{r, other}}); err != nil {
+	// One id for two names: which name it is of cannot be told.
+	unpaired := epicIssue("3", "NMB-3", "c", "", 0)
+	unpaired.Issue.FixVersions, unpaired.Issue.FixVersionIDs = []string{"1.0", "2.0"}, []string{"20"}
+	if _, err := db.UpsertIssues(ctx, Batch{Records: []IssueRecord{r, other, unpaired}}); err != nil {
 		t.Fatal(err)
 	}
 	catalog := func(second string) func() error {
@@ -125,6 +128,12 @@ func TestRenamedVersionReachesItsIssues(t *testing.T) {
 	}
 	if got := rows[0].FixVersions; len(got) != 2 || got[0] != "R&D <1>" || got[1] != "2.0 GA" {
 		t.Errorf("fix versions = %q, want the renamed second name in place", got)
+	}
+	if rows, err = db.IssueLitesByKeys(ctx, []string{"NMB-3"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows[0].FixVersions; len(got) != 2 || got[0] != "1.0" || got[1] != "2.0" {
+		t.Errorf("fix versions = %q, want both names as they came", got)
 	}
 }
 
@@ -172,6 +181,17 @@ func TestMovedIssueKeepsItsLinksAndChildren(t *testing.T) {
 		return err
 	}, "OPS-9", "NMB-2", "NMB-3")
 
+	// A parent that is no epic: only parent_key names it.
+	story := epicIssue("5", "NMB-5", "story", "", 0)
+	if _, err := db.UpsertIssues(ctx, Batch{Records: []IssueRecord{story, epicIssue("6", "NMB-6", "subtask", "NMB-5", -1)}}); err != nil {
+		t.Fatal(err)
+	}
+	story.Item.Key, story.Item.UpdatedAt = "NMB-50", ago(0)
+	moved(t, db, func() error {
+		_, err := db.UpsertIssues(ctx, Batch{Records: []IssueRecord{story}})
+		return err
+	}, "NMB-50", "NMB-6")
+
 	var parent, epicKey, target string
 	if err := db.sql.QueryRow(`SELECT parent_key, epic_key FROM issues_raw WHERE key = 'NMB-2'`).Scan(&parent, &epicKey); err != nil {
 		t.Fatal(err)
@@ -189,7 +209,7 @@ func TestMovedIssueKeepsItsLinksAndChildren(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(gone) != 1 || gone[0] != "NMB-1" {
-		t.Errorf("deleted keys = %v, want the old key so a client drops that row", gone)
+	if len(gone) != 2 || gone[0] != "NMB-1" || gone[1] != "NMB-5" {
+		t.Errorf("deleted keys = %v, want the old keys so a client drops those rows", gone)
 	}
 }

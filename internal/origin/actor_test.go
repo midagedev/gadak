@@ -25,6 +25,7 @@ import (
 
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jira"
+	"github.com/midagedev/gadak/internal/pairing"
 )
 
 // builtInActorWorkspace is origin_test.go's built-in fixture shape,
@@ -230,6 +231,26 @@ func TestConnectedClientNeverCarriesActor(t *testing.T) {
 	defer mu.Unlock()
 	if sawActor || sawName {
 		t.Fatal("connected workspace request carried X-Issuetap-Actor(-Name) — the header must never leave for a real site")
+	}
+}
+
+// An id with a slash in it stays one path segment on the way to a home serve.
+func TestPairedRequestKeepsItsEscaping(t *testing.T) {
+	var path string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.EscapedPath()
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer ts.Close()
+	c, err := pairedJira(&config.Config{}, &pairing.Remote{Endpoint: ts.URL, Token: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.RemoteLinks(context.Background(), "NMB/1"); err != nil {
+		t.Fatal(err)
+	}
+	if want := RESTPrefix + "/rest/api/3/issue/NMB%2F1/remotelink"; path != want {
+		t.Errorf("asked for %s, want %s", path, want)
 	}
 }
 

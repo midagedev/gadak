@@ -9,7 +9,7 @@ package mcp
 // only reader is an agent with no shell to check it with. tools/mcp-tool-enums.sh
 // exists and prints THIS SCRIPT DOES NOT ENFORCE ANYTHING (GDK-1820).
 //
-// These three tests close what is closeable from inside the package:
+// These tests close what is closeable from inside the package:
 //
 //   - TestEveryToolRefusesAnUnknownArgument — the tool's own InputSchema is the
 //     allowlist for its arguments, and the dispatch enforces it for every tool,
@@ -21,6 +21,9 @@ package mcp
 //     gadak_query schema block is a real table, view or column of the shipped
 //     fixture (GDK-1813's rider: the block gained six columns; this is what
 //     stops the seventh from being a typo nobody can see).
+//   - TestDescriptionsNameOnlyValuesTheServerSends — the values a description
+//     lists for a status category, an origin type or a transport are the ones
+//     the code has (GDK-2237).
 //
 // What they do NOT close: the omission direction — a new column or a new verb
 // that no description mentions. tools/audit/surface-coverage.sh detects that
@@ -34,12 +37,15 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/midagedev/gadak/internal/config"
+	"github.com/midagedev/gadak/internal/statuscat"
 )
 
 // schemaArgNames is the argument allowlist a tool publishes: the property names
@@ -241,6 +247,68 @@ func TestQuerySchemaBlockNamesOnlyRealColumns(t *testing.T) {
 		t.Errorf("the gadak_query schema block names %q; examples/demo.db has no table, view or column by that name — "+
 			"an agent with no shell cannot find that out. Fix the description, or add the word to notAColumn if it is not a mirror name.", name)
 	}
+}
+
+// The values of three axes, wherever a description spells them: as a list,
+// `transport (local|remote)`, which must be complete, or in SQL,
+// `status_category = 'done'`, where one wrong word is an empty answer.
+func TestDescriptionsNameOnlyValuesTheServerSends(t *testing.T) {
+	values := map[string][]string{
+		"status_category": {statuscat.Category("new"), statuscat.Category("indeterminate"), statuscat.Category("done")},
+	}
+	src, err := os.ReadFile("../config/config.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	axisOf := map[string]string{"Origin": "origin_type", "Transport": "transport"}
+	for _, m := range regexp.MustCompile(`(?m)^\t(Origin|Transport)\w+\s*=\s*"([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
+		values[axisOf[m[1]]] = append(values[axisOf[m[1]]], m[2])
+	}
+	if !slices.Contains(values["origin_type"], config.OriginJiraServer) || !slices.Contains(values["transport"], config.TransportRemote) {
+		t.Fatalf("premise: the constants were not found in config.go: %v", values)
+	}
+
+	list := regexp.MustCompile(`\b(status_category|origin_type|transport)\s*\(([^()]*\|[^()]*)\)`)
+	literal := regexp.MustCompile(`\b(status_category|origin_type|transport)\s*(?:=|!=|<>)\s*'([^']*)'`)
+	listed := map[string]bool{}
+	for _, def := range toolDefinitions() {
+		for _, text := range descriptionsIn(map[string]any{"description": def.Description, "schema": def.InputSchema}) {
+			for _, m := range list.FindAllStringSubmatch(text, -1) {
+				listed[m[1]] = true
+				got, want := strings.Split(m[2], "|"), slices.Sorted(slices.Values(values[m[1]]))
+				slices.Sort(got)
+				if !slices.Equal(got, want) {
+					t.Errorf("%s teaches %s, the code has %v", def.Name, m[0], want)
+				}
+			}
+			for _, m := range literal.FindAllStringSubmatch(text, -1) {
+				if !slices.Contains(values[m[1]], m[2]) {
+					t.Errorf("%s teaches %s, the code has %v", def.Name, m[0], values[m[1]])
+				}
+			}
+		}
+	}
+	for axis := range values {
+		if !listed[axis] {
+			t.Errorf("no description lists the values of %s, or it does so in a form this test cannot read", axis)
+		}
+	}
+}
+
+// descriptionsIn collects every "description" under v.
+func descriptionsIn(v map[string]any) []string {
+	var out []string
+	for k, x := range v {
+		switch x := x.(type) {
+		case string:
+			if k == "description" {
+				out = append(out, x)
+			}
+		case map[string]any:
+			out = append(out, descriptionsIn(x)...)
+		}
+	}
+	return out
 }
 
 func quoteLiteral(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }

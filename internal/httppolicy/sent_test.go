@@ -42,6 +42,34 @@ func TestDoWriteTellsUnansweredFromUnsent(t *testing.T) {
 	}
 }
 
+// The caller of TimeoutOnce asks for less only when the last attempt went out:
+// an earlier one that did says nothing about a connection that then failed.
+func TestTimeoutOnceTellsOfTheLastAttempt(t *testing.T) {
+	ctx, last := TimeoutOnce(context.Background())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer srv.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := DoWrite(srv.Client(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if !last.TimedOut(errSilent{}) {
+		t.Fatal("the request went out, so a timeout is the origin's")
+	}
+	unsent := &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) { return nil, errSilent{} })}
+	if _, err := DoWrite(unsent, req); err == nil || last.TimedOut(err) {
+		t.Errorf("err %v counts as the origin's timeout, but nothing was sent this time", err)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func streamFrom(t *testing.T, limit time.Duration, h http.HandlerFunc) (*http.Response, error) {
 	t.Helper()
 	srv := httptest.NewServer(h)

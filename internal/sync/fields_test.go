@@ -67,6 +67,7 @@ func TestDiscoverySavesOnlyTheFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	meanwhile.Token, meanwhile.StaleThresholdHours = "replaced", 12
+	meanwhile.Fields = []config.FieldSpec{{Alias: "team", Label: "Team", IDs: []string{"customfield_1"}, Role: "facet"}}
 	if err := meanwhile.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +84,9 @@ func TestDiscoverySavesOnlyTheFields(t *testing.T) {
 	if got.Token != "replaced" || got.StaleThresholdHours != 12 {
 		t.Fatalf("discovery wrote back what it had read before: replaced token kept=%v staleThresholdHours=%d",
 			got.Token == "replaced", got.StaleThresholdHours)
+	}
+	if len(got.Fields) != 1 || got.Fields[0].Alias != "team" {
+		t.Errorf("fields = %+v, want the one a person set while the sync ran", got.Fields)
 	}
 }
 

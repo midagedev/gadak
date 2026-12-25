@@ -151,6 +151,8 @@ type fakeJira struct {
 	// priorities is the site catalog, most urgent first.
 	priorities string
 	next       int
+	// cutLog names the issues whose inline changelog comes without its entries.
+	cutLog map[string]bool
 }
 
 func newFakeJira() *fakeJira {
@@ -191,8 +193,12 @@ func (f *fakeJira) issueJSON(key string) string {
 		}
 	}
 	fields["issuelinks"] = links
+	total := len(histories)
+	if f.cutLog[key] {
+		total, histories = total+1, []any{}
+	}
 	b, _ := json.Marshal(map[string]any{"key": key, "fields": fields,
-		"changelog": map[string]any{"total": len(histories), "histories": histories}})
+		"changelog": map[string]any{"total": total, "histories": histories}})
 	return string(b)
 }
 
@@ -262,6 +268,9 @@ func (f *fakeJira) serve(t *testing.T) http.HandlerFunc {
 				Body json.RawMessage `json:"body"`
 			}
 			_ = json.Unmarshal(body, &in)
+			if bytes.Contains(body, []byte("visibility")) || bytes.Contains(body, []byte("sd.public.comment")) {
+				t.Errorf("a comment anybody may read was sent restricted: %s", body)
+			}
 			key := issueKeyOf(p, "/comment")
 			f.comments[key] = append(f.comments[key], in.Body)
 			fmt.Fprint(w, `{"id":"c1"}`)

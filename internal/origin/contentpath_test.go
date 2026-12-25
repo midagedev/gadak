@@ -15,8 +15,10 @@ func TestSiteRelativeKeepsTheCredentialOnTheSite(t *testing.T) {
 		t.Fatalf("path = %q — want it relative to the base, escaping intact", got)
 	}
 	// A path outside the site's own prefix is refused, not trimmed into one.
-	if _, err := SiteRelative(base, "http://jira.example:2990/other/secure/attachment/1/x.png"); err == nil {
-		t.Fatal("a URL outside the site path was accepted")
+	for _, path := range []string{"/other", "/jira2"} {
+		if _, err := SiteRelative(base, "http://jira.example:2990"+path+"/secure/attachment/1/x.png"); err == nil {
+			t.Fatalf("%s: a URL outside the site path was accepted", path)
+		}
 	}
 	// A site with no context path keeps the whole path.
 	got, err = SiteRelative("https://site.atlassian.net", "https://site.atlassian.net/secure/attachment/2/y.png")

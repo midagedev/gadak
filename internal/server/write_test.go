@@ -70,6 +70,8 @@ type fakeJira struct {
 	// description is NMB-1's body as the search and GET /issue answer it; a
 	// PUT that carries one replaces it, the way Jira does.
 	description string
+	// descriptionStatus, when set, is the answer to a direct read of it.
+	descriptionStatus int
 }
 
 func newFakeJira(t *testing.T) *fakeJira {
@@ -257,6 +259,10 @@ func (f *fakeJira) route(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if strings.HasSuffix(path, "/NMB-1") && r.URL.Query().Get("fields") == "description" {
+			if f.descriptionStatus != 0 {
+				w.WriteHeader(f.descriptionStatus)
+				return
+			}
 			desc := f.description
 			if desc == "" {
 				desc = "null"

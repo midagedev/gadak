@@ -471,6 +471,10 @@ func TestFullPassKeepsAChangeMadeWhileALaterProjectWasRead(t *testing.T) {
 		if _, err := Run(context.Background(), cfg, db.DB, Options{Client: client}); err != nil {
 			t.Fatal(err)
 		}
+		// Both listings are in, so the next pass need not ask from day 2 on.
+		if st, err := db.SyncState(context.Background(), SourceID); err != nil || st.Watermark != day(20) {
+			t.Errorf("watermark = %q (%v), want %q", st.Watermark, err, day(20))
+		}
 	}
 	site.sameAsMirror(t, db)
 }

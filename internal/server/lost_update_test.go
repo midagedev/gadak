@@ -197,6 +197,15 @@ func TestDescriptionForceAndSame(t *testing.T) {
 	if rec, _ := putDescription(t, h, "NMB-1", map[string]any{"description": "mine", "base": "older", "force": true}); rec.Code != http.StatusOK || puts(f) != 1 {
 		t.Fatalf("force → %d %s", rec.Code, rec.Body.String())
 	}
+	// Spaces before the first line are part of the text.
+	if rec, got := putDescription(t, h, "NMB-1", map[string]any{"description": "    mine", "base": "mine"}); rec.Code != http.StatusOK || got.Noop || puts(f) != 2 {
+		t.Fatalf("an indent → %d %s (%d writes)", rec.Code, rec.Body.String(), puts(f))
+	}
+	// Nothing is written over a text that could not be read.
+	f.descriptionStatus = http.StatusBadGateway
+	if rec, _ := putDescription(t, h, "NMB-1", map[string]any{"description": "late", "base": "mine"}); rec.Code < 400 || puts(f) != 2 {
+		t.Fatalf("unread description → %d %s (%d writes)", rec.Code, rec.Body.String(), puts(f))
+	}
 }
 
 // The detail falls back to body_text, which also holds body-role custom
