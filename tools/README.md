@@ -226,23 +226,23 @@ with a Latin word, and `internal/mcp/tools.go` echoes a multi-line protocol
 string on purpose.
 
 A `(module, GOOS)` pair that the host cannot cross-compile is skipped with a
-note rather than reported — `desktop/` pulls wails, whose linux backend is cgo,
-so `GOOS=linux` cannot be analysed from macOS and `GOOS=darwin` cannot be from
-the linux CI runner. A compile error in a path **inside** this repo is a real
-break and fails; one in the module cache is the skip. Either way the run
-contributes no findings, because an incomplete package set would demote real
-ones by accident.
+note rather than reported — `desktop/` pulls wails, whose darwin and linux
+backends are cgo, so those two pairs are not even tried on a host that cannot
+build them (the script says so). A compile error in a path **inside** this repo
+is a real break and fails; one in the module cache is the skip. Either way the
+run contributes no findings, because an incomplete package set would demote
+real ones by accident.
 
 ```bash
 tools/staticcheck.sh               # exit 1 on cross-platform findings
-tools/staticcheck.sh --warn-only   # always exit 0 — what CI runs today
+tools/staticcheck.sh --warn-only   # always exit 0
 tools/staticcheck.sh --goos darwin # one GOOS, to reproduce a single finding
 tools/staticcheck.sh --self-test   # classifier vs fixtures; no toolchain needed
 ```
 
-Requires `go install honnef.co/go/tools/cmd/staticcheck@latest` (the script
-prints that line and exits 2 if the binary is missing). CI pins the version and
-runs `--warn-only` in the `Staticcheck (warning-only)` job.
+Without staticcheck on PATH the script prints the install line, with the version
+CI pins, and exits 2.
+The `Staticcheck` job in CI is a gate: a cross-platform finding fails it.
 
 ## `mirror-pins.sh`
 

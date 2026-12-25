@@ -2,18 +2,10 @@ package jql
 
 import "strings"
 
-// ResolvePeople replaces assignee/reporter display names and account ids
+// ResolveIdentity replaces assignee/reporter display names and account ids
 // with the matched person's account id (email fallback). Unresolved values
 // move to Unsupported rather than silently matching nothing, and a clause
-// with no value left is no longer Applied. currentUser()
-// becomes me, which this wrapper treats as an email.
-//
-// Prefer ResolveIdentity when the configured account id is known.
-func ResolvePeople(res *Result, people []Person, me string) {
-	ResolveIdentity(res, people, Identity{Email: me})
-}
-
-// ResolveIdentity is the identity owner: currentUser() becomes AccountID
+// with no value left is no longer Applied. currentUser() becomes AccountID
 // when set, otherwise Email; roster lookups return AccountID when the
 // matched person has one. Email-less roster rows are not skipped.
 func ResolveIdentity(res *Result, people []Person, me Identity) {

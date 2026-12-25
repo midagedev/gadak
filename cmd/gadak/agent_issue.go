@@ -103,9 +103,9 @@ func warnIfStale(db freshness.Querier) {
 	warn := func(format string, a ...any) { fmt.Fprintf(os.Stderr, "warning: "+format+"\n", a...) }
 	switch rep.State {
 	case freshness.StateFirstSync:
-		count := formatIntComma(rep.Fetched)
+		count := syncer.FormatCount(rep.Fetched)
 		if rep.Total.Valid {
-			count += " / " + formatIntComma(int(rep.Total.Int64))
+			count += " / " + syncer.FormatCount(int(rep.Total.Int64))
 		}
 		var line string
 		if rep.SourceID == syncer.ConfluenceSourceID {

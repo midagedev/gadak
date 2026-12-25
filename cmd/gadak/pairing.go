@@ -17,9 +17,7 @@ package main
 // shaping, the QR encodings) into internal/pairflow so the desktop app's
 // Devices tab runs the identical flow. This file keeps what is
 // CLI-shaped only: flag parsing, the stdout/stderr contracts, the hints,
-// and the terminal QR renderer (qr.go). parseTTL and
-// endpointFromAdvertise stay as one-line wrappers because the package's
-// own tests pin them by name.
+// and the terminal QR renderer (qr.go).
 
 import (
 	"context"
@@ -65,10 +63,6 @@ func cmdPairing(args []string) error {
 // parseTTL moved to internal/pairflow.ParseTTL (one owner); this wrapper
 // keeps the package-main name the tests pin.
 func parseTTL(s string) (time.Duration, error) { return pairflow.ParseTTL(s) }
-
-// endpointFromAdvertise moved with the rest of endpoint resolution to
-// pairflow.EndpointFromAdvertise; same deal — the tests pin this name.
-func endpointFromAdvertise(addr string) string { return pairflow.EndpointFromAdvertise(addr) }
 
 // pairingDir resolves where the token store lives and refuses the two
 // states that cannot mint (paired away, no credential); the rules moved

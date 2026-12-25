@@ -1191,16 +1191,6 @@ func TestHandlerShutdownCancelsSyncJob(t *testing.T) {
 	}
 }
 
-func TestSnapshotSyncMatchesProgressEndpoint(t *testing.T) {
-	db, cfg := fixture(t)
-	h := New(db, cfg)
-	httpDoc := decode[progressResponse](t, get(t, h, apiBase+"sync/progress/", nil))
-	snap := h.snapshotSync()
-	if snap != httpDoc {
-		t.Fatalf("snapshotSync %+v != GET sync/progress/ %+v", snap, httpDoc)
-	}
-}
-
 // TestServeAnnouncesVersionHeader is FAIL-first for GDK-1273's serve half:
 // every response carries the serve's gadak version as X-Gadak-Version, so a
 // paired client can tell which side is older from any round trip — the

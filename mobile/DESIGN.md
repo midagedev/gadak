@@ -705,9 +705,10 @@ vocabulary is not re-spelled here: `web/src/lib/terminal/protocol.ts` is
 imported, the way `app.css` imports the web tokens.
 
 **The endpoint check is ours, not the platform's.** No capability covers the
-socket, so the Rust side builds the URL from the stored pairing, holds it to
-the same list as `http:default` (`endpoint_in_scope`) and reads the token
-itself; the webview supplies a session id and nothing else (GDK-897).
+socket, so `src-tauri/src/shell.rs` builds the URL from the stored pairing,
+holds it to the same list as `http:default` (`endpoint_in_scope`) and reads the
+token itself; a dial takes a session id from the webview and nothing else
+(GDK-897).
 
 **One socket at a time**. `src-tauri/shell-socket/` closes the old
 socket when a new one is claimed, also one that is still dialling, and every

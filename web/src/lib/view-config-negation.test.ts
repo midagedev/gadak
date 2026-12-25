@@ -22,7 +22,6 @@ import {
   VIEW_PARAM_KEYS,
   configToParams,
   emptyConfig,
-  hasAnyFilter,
   matchesMulti,
   negationOf,
   parseConfig,
@@ -84,13 +83,6 @@ describe('GDK-438 serialization round-trip', () => {
     const parsed = parseConfig(new URLSearchParams('pj=ABC&pjn='))
     expect(parsed.filters.jira_project).toEqual(['ABC'])
     expect(parsed.filters.jira_project_not).toEqual([])
-  })
-
-  test('negation-only view counts as a filter (save-view button)', () => {
-    const c = emptyConfig()
-    expect(hasAnyFilter(c.filters)).toBe(false)
-    c.filters.jira_project_not = ['XYZ']
-    expect(hasAnyFilter(c.filters)).toBe(true)
   })
 
   // Contract rewrite (GDK-771, 2026-08-24): the previous assertion pinned

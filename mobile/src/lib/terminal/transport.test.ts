@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   applyServerTextFrame,
   assertAllowedShellEndpoint,
-  assertPairedWsUrl,
   nativeBinaryToBytes,
   openShellSocket,
   shellWsUrl,
@@ -173,63 +172,6 @@ describe('shellWsUrl', () => {
       )
     } finally {
       vi.unstubAllGlobals()
-    }
-  })
-})
-
-describe('assertPairedWsUrl', () => {
-  const paired = 'wss://home.example.ts.net/api/v1/terminal/sessions/sess-1/ws/'
-
-  it('accepts the same origin after http→ws mapping', () => {
-    expect(() => assertPairedWsUrl(ENDPOINT, paired)).not.toThrow()
-    expect(() =>
-      assertPairedWsUrl(
-        'http://home.example.ts.net',
-        'ws://home.example.ts.net/api/v1/terminal/sessions/x/ws/',
-      ),
-    ).not.toThrow()
-  })
-
-  it('accepts a default https port written on only one side', () => {
-    expect(() => assertPairedWsUrl('https://home.example.ts.net:443', paired)).not.toThrow()
-  })
-
-  it('rejects a different host', () => {
-    expect(() =>
-      assertPairedWsUrl(ENDPOINT, 'wss://other.example.ts.net/api/v1/terminal/sessions/s/ws/'),
-    ).toThrow('shell websocket is not the paired origin')
-  })
-
-  it('rejects a different port', () => {
-    expect(() =>
-      assertPairedWsUrl(
-        'https://home.example.ts.net:8443',
-        'wss://home.example.ts.net/api/v1/terminal/sessions/s/ws/',
-      ),
-    ).toThrow('shell websocket is not the paired origin')
-  })
-
-  it('rejects a downgraded scheme', () => {
-    expect(() =>
-      assertPairedWsUrl(ENDPOINT, 'ws://home.example.ts.net/api/v1/terminal/sessions/s/ws/'),
-    ).toThrow('shell websocket is not the paired origin')
-  })
-
-  it('rejects a host that merely starts with the endpoint host', () => {
-    expect(() =>
-      assertPairedWsUrl(
-        'https://home.ts.net',
-        'wss://home.ts.net.evil.example/api/v1/terminal/sessions/s/ws/',
-      ),
-    ).toThrow('shell websocket is not the paired origin')
-  })
-
-  it('does not put the token in the error', () => {
-    try {
-      assertPairedWsUrl(ENDPOINT, 'wss://evil.example/')
-      throw new Error('expected throw')
-    } catch (err) {
-      expect((err as Error).message).not.toContain(TOKEN)
     }
   })
 })
@@ -468,21 +410,12 @@ describe('openShellSocket packaged branch', () => {
     expect(fake.sent[0]).toEqual([0x62])
     expect(fake.sent[1]).toBe('{"t":"resize","cols":40,"rows":12}')
   })
-
-  it('builds a URL that assertPairedWsUrl accepts', () => {
-    const url = shellWsUrl(ENDPOINT, 'sess-1', false)
-    expect(() => assertPairedWsUrl(ENDPOINT, url)).not.toThrow()
-  })
 })
 
 describe('assertAllowedShellEndpoint', () => {
   /*
-   * 2026-08-25 — GDK-865 (lead review). Track A shipped assertPairedWsUrl
-   * called on a URL shellWsUrl had just derived from that same endpoint, so
-   * on the real path it could not fail, and the capability description
-   * pointed at it as the replacement for the missing websocket allowlist.
-   * This is the check with content: the endpoint must be inside the list the
-   * platform already enforces for http (capabilities/default.json).
+   * GDK-865: the endpoint must be inside the list the platform already
+   * enforces for http (capabilities/default.json).
    *
    * FAIL-first is not available for the guard itself — it did not exist —
    * but the row it exists for did: before this, openShellSocket would have

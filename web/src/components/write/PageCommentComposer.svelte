@@ -3,7 +3,7 @@
    * Page comment composer (GDK-381). The text belongs to the page's draft
    * (stores/comment-draft), so opening another document neither carries it
    * along nor drops it (GDK-2218). POST + error UX live on the write store so
-   * a failure cannot skip formatWriteRejection (GDK-637).
+   * a failure cannot skip writeRejectionMessage (GDK-637).
    */
   import { t } from '../../lib/i18n'
   import { can, isHostedDemo } from '../../lib/config'

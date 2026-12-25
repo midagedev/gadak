@@ -501,11 +501,6 @@ class MeStore {
     column.close('feed')
   }
 
-  toggleFeed(): void {
-    if (this.feedOpen) this.closeFeed()
-    else this.openFeed(this.#lastFocus)
-  }
-
   /* ── Recent issues and documents (local + server visit) ── */
 
   /**

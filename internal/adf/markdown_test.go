@@ -2,6 +2,7 @@ package adf
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -246,4 +247,22 @@ func TestGDK1161DerivesTheSameBlocksFromWallAndOriginal(t *testing.T) {
 	if strings.Contains(string(fromFlat), `"text":"## `) {
 		t.Fatalf("a heading marker survived as literal text: %s", fromFlat)
 	}
+}
+
+// kinds is the doc's node kinds in document order.
+func kinds(raw json.RawMessage) string {
+	var d node
+	if json.Unmarshal(raw, &d) != nil {
+		return "?"
+	}
+	var out []string
+	var walk func(n node, depth int)
+	walk = func(n node, depth int) {
+		out = append(out, fmt.Sprintf("%s%s", strings.Repeat(" ", depth), n.Type))
+		for _, c := range n.Content {
+			walk(c, depth+1)
+		}
+	}
+	walk(d, 0)
+	return strings.Join(out, "\n")
 }

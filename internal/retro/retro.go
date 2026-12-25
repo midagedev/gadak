@@ -1167,16 +1167,8 @@ func HasDoneWord(body string) bool {
 	return ok
 }
 
-// DoneWordMatch reports the first done word that fires in body (GDK-1943):
-// the word a counted mismatch actually matched, for the surfaces that show
-// it — the JSON document's mismatch_comments array carries it per counted
-// comment, so "which sentence, and what fired on it" is answerable from the
-// product instead of a throwaway probe. Same rule as HasDoneWord; empty and
-// false when nothing fires.
-func DoneWordMatch(body string) (string, bool) {
-	return doneWordIn(body)
-}
-
+// doneWordIn also answers which done word fired: retro names it per counted
+// comment (GDK-1943).
 func doneWordIn(body string) (string, bool) {
 	text := stripQuotedAndCode(body)
 	if strings.TrimSpace(text) == "" {

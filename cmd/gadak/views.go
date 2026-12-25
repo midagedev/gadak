@@ -103,7 +103,7 @@ func viewsShow(args []string) error {
 		// GDK-1015: `gadak view GDK-377` is an issue key read as a view name.
 		// FindView's refusal (internal/views) stays byte-identical for its own
 		// callers — the CLI layer appends the next step it knows.
-		if looksLikeIssueKey(name) {
+		if fields.IsIssueKey(name) {
 			return fmt.Errorf("%w (an issue? try: gadak issue %s)", err, fields.CanonicalKey(name))
 		}
 		return err
@@ -170,7 +170,7 @@ func viewsOpen(args []string) error {
 		hash, label = h, "jql"
 	case name == "":
 		return usageError("views", `usage: gadak views open <name-or-id|KEY> | --jql '…' | --keys '…'`)
-	case looksLikeIssueKey(name):
+	case fields.IsIssueKey(name):
 		hash, label = issueOrExactView(name)
 	default:
 		db, err := openStore()
@@ -289,10 +289,6 @@ func readKeysFlag(raw string) ([]string, error) {
 		raw = string(buf)
 	}
 	return jql.SplitKeys(raw), nil
-}
-
-func looksLikeIssueKey(s string) bool {
-	return fields.IssueKeyLiteral(strings.ToUpper(strings.TrimSpace(s)))
 }
 
 // issueOrExactView focuses detail (issue=KEY) unless a stored view has that

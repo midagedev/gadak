@@ -264,17 +264,11 @@ func installSkill(w io.Writer, content []byte, dest string, force, printOnly boo
 // internal/skillinstall (GDK-1508) so `gadak doctor`, the installer and the
 // desktop app's integrations list can all reach one owner. These aliases keep
 // the CLI's own call sites reading the way they did.
-type skillReceipt = skillinstall.Receipt
-
 var legacySkillDigests = skillinstall.LegacyDigests
 
 func skillDestStatus(dest string, content []byte) (string, []byte, error) {
 	return skillinstall.DestStatus(dest, content)
 }
-
-func skillDigest(content []byte) string { return skillinstall.Digest(content) }
-
-func readSkillReceipt(dir string) (skillReceipt, bool) { return skillinstall.ReadReceipt(dir) }
 
 func writeSkillReceipt(dir string, content []byte) error {
 	return skillinstall.WriteReceipt(dir, content, version)

@@ -929,24 +929,6 @@ func attrInt(attrs map[string]any, key string, def int) int {
 	return def
 }
 
-// String is a debugging aid: the doc's node kinds in document order.
-func kinds(raw json.RawMessage) string {
-	var d node
-	if json.Unmarshal(raw, &d) != nil {
-		return "?"
-	}
-	var out []string
-	var walk func(n node, depth int)
-	walk = func(n node, depth int) {
-		out = append(out, fmt.Sprintf("%s%s", strings.Repeat(" ", depth), n.Type))
-		for _, c := range n.Content {
-			walk(c, depth+1)
-		}
-	}
-	walk(d, 0)
-	return strings.Join(out, "\n")
-}
-
 // trimEdgeSpace strips leading space from the first text node and trailing
 // space from the last, dropping either if that empties it.
 func trimEdgeSpace(nodes []any) []any {

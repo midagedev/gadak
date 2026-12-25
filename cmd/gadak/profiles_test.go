@@ -355,22 +355,6 @@ func TestRelativeAge(t *testing.T) {
 	}
 }
 
-func TestFormatIntComma(t *testing.T) {
-	cases := map[int]string{
-		0:     "0",
-		12:    "12",
-		999:   "999",
-		1000:  "1,000",
-		6832:  "6,832",
-		12345: "12,345",
-	}
-	for n, want := range cases {
-		if got := formatIntComma(n); got != want {
-			t.Errorf("formatIntComma(%d) = %q, want %q", n, got, want)
-		}
-	}
-}
-
 func TestSiteHostOnly(t *testing.T) {
 	cases := map[string]string{
 		"":                                   "",

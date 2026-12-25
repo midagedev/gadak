@@ -287,11 +287,11 @@ func runSource(
 	if res.Skips > 0 {
 		// The stamp gate's tally (GDK-1075): how many window hits the mirror
 		// answered. Absent on full passes and on quiet windows with no echo.
-		unchanged = fmt.Sprintf(" (%s unchanged)", formatCount(res.Skips))
+		unchanged = fmt.Sprintf(" (%s unchanged)", FormatCount(res.Skips))
 	}
 	opts.logf("%sdone: %s fetched, %s changed, %s deleted%s in %s",
 		donePrefix,
-		formatCount(res.Fetched), formatCount(res.Changed), formatCount(res.Deleted), unchanged, elapsed)
+		FormatCount(res.Fetched), FormatCount(res.Changed), FormatCount(res.Deleted), unchanged, elapsed)
 	return res, nil
 }
 

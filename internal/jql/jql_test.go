@@ -80,7 +80,7 @@ func TestParseCommonDashboard(t *testing.T) {
 		t.Fatalf("unsupported %v", res.Unsupported)
 	}
 
-	ResolvePeople(&res, nil, "dana@example.com")
+	ResolveIdentity(&res, nil, Identity{Email: "dana@example.com"})
 	if got := res.Filters.AssigneeEmail; len(got) != 1 || got[0] != "dana@example.com" {
 		t.Fatalf("resolved assignee %+v", got)
 	}
@@ -615,7 +615,7 @@ func TestI1EmailHiddenNameResolvesToAccountID(t *testing.T) {
 	if res.Error != "" {
 		t.Fatalf("%s: %s", res.Error, res.Message)
 	}
-	ResolvePeople(&res, people, "")
+	ResolveIdentity(&res, people, Identity{})
 	if got := res.Filters.AssigneeEmail; len(got) != 1 || got[0] != "acc-me" {
 		t.Fatalf("resolved assignee %+v unsupported %v", got, res.Unsupported)
 	}
@@ -871,7 +871,7 @@ func TestI2UnassignedIgnoresIDOnlyAssignee(t *testing.T) {
 func TestLegacyEmailOnlyPersonStillMatches(t *testing.T) {
 	people := []Person{{Email: "old@example.com", Name: "Old", AccountID: ""}}
 	res := Parse(`assignee = Old`, Opts{})
-	ResolvePeople(&res, people, "")
+	ResolveIdentity(&res, people, Identity{})
 	if got := res.Filters.AssigneeEmail; len(got) != 1 || got[0] != "old@example.com" {
 		t.Fatalf("legacy email %+v unsupported %v", got, res.Unsupported)
 	}
@@ -887,7 +887,7 @@ func TestAmbiguousNameStaysUnsupported(t *testing.T) {
 		{AccountID: "acc-2", Name: "Kim", Email: ""},
 	}
 	res := Parse(`assignee = Kim`, Opts{})
-	ResolvePeople(&res, people, "")
+	ResolveIdentity(&res, people, Identity{})
 	if len(res.Filters.AssigneeEmail) != 0 {
 		t.Fatalf("ambiguous should not apply: %+v", res.Filters.AssigneeEmail)
 	}
@@ -918,7 +918,7 @@ func TestResolveUnsupportedReasons(t *testing.T) {
 	}
 
 	res = Parse(`assignee = Nobody`, Opts{})
-	ResolvePeople(&res, nil, "")
+	ResolveIdentity(&res, nil, Identity{})
 	blob = strings.Join(res.Unsupported, " ")
 	if !strings.Contains(blob, "(not in the mirror)") {
 		t.Fatalf("missing person: %q", blob)

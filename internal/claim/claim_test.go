@@ -258,7 +258,7 @@ func TestApplyCloudFallbackFresh(t *testing.T) {
 
 // foldedInProgress is the GDK-1521 payload, identical to the one the REST
 // and internal/transition tests resolve: two transitions onto statuses that
-// display the same name in the same category, so PickTransitionWith folds
+// display the same name in the same category, so PickTransition folds
 // them, and the pick inside the group is the mirror tiebreak. Destination
 // 10099 is the cutover phantom with zero issues; 3 is the one the mirror
 // holds in use. Payload order answers 81.

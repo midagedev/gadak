@@ -105,11 +105,6 @@ class TerminalChrome {
     this.#writeMode(this.narrow ? 'dock' : 'full')
   }
 
-  /** Back to the window's verdict — the palette's "follow the window". */
-  resetMode(): void {
-    this.#writeMode('')
-  }
-
   #writeMode(mode: TerminalMode): void {
     this.#mode = mode
     try {

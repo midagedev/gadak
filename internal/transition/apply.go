@@ -217,7 +217,7 @@ func resolveTransition(ctx context.Context, o Origin, key, target, transitionID 
 			}
 		}
 	}
-	picked, perr := PickTransitionWith(key, target, list, opt)
+	picked, perr := PickTransition(key, target, list, opt)
 	if perr != nil {
 		return "", false, perr, nil
 	}

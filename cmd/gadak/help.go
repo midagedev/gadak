@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/midagedev/gadak/internal/sqlhint"
 )
 
 // cmdHelp is the prose around a command. Flag names and descriptions for
@@ -1260,50 +1262,11 @@ func suggestCommand(name string) string {
 	}
 	best, bestDist := "", 3 // beyond the ≤2 suggestion threshold
 	for _, c := range commandNames() {
-		if d := levenshtein(name, c); d < bestDist {
+		if d := sqlhint.Levenshtein(name, c); d < bestDist {
 			best, bestDist = c, d
 		}
 	}
 	return best
-}
-
-// levenshtein is the plain two-row edit distance. internal/sqlhint has one
-// too, but it is unexported and this package must not reach into internal
-// helpers for a ten-line function.
-func levenshtein(a, b string) int {
-	if a == b {
-		return 0
-	}
-	if a == "" {
-		return len(b)
-	}
-	if b == "" {
-		return len(a)
-	}
-	prev := make([]int, len(b)+1)
-	cur := make([]int, len(b)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(a); i++ {
-		cur[0] = i
-		for j := 1; j <= len(b); j++ {
-			cost := 1
-			if a[i-1] == b[j-1] {
-				cost = 0
-			}
-			n := prev[j] + 1 // deletion
-			if ins := cur[j-1] + 1; ins < n {
-				n = ins // insertion
-			}
-			if sub := prev[j-1] + cost; sub < n {
-				n = sub // substitution
-			}
-			cur[j] = n
-		}
-		prev, cur = cur, prev
-	}
-	return prev[len(b)]
 }
 
 // jsonList returns s, or a non-nil empty slice so encoding/json writes [].

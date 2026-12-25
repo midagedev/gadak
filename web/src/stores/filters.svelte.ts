@@ -28,7 +28,6 @@ import {
   emptyConfig,
   emptyFilters,
   filtersMatchIgnoringQuery,
-  hasAnyFilter,
   HIDDEN_MULTI,
   isStale,
   isViewParam,
@@ -321,8 +320,6 @@ class FiltersStore {
       new Map(issues.fieldSpecs.map((s) => [s.alias, axisLabel(s.alias, s.label)])),
     ),
   )
-
-  hasFilters = $derived(hasAnyFilter(this.#config.filters))
 
   /** The reader changed the view's filters (GDK-479). A chip says so, except
    *  where everything the view had on an axis was taken away: then there is only

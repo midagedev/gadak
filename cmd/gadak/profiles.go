@@ -13,6 +13,7 @@ import (
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/origin"
 	"github.com/midagedev/gadak/internal/store"
+	syncer "github.com/midagedev/gadak/internal/sync"
 )
 
 // profileInventory is the JSON document for `gadak profiles --json`.
@@ -218,8 +219,8 @@ func printProfilesText(inv profileInventory) {
 		if !p.hasMirror {
 			issues, docs = emDash, emDash
 		} else {
-			issues = formatIntComma(p.Issues)
-			docs = formatIntComma(p.Documents)
+			issues = syncer.FormatCount(p.Issues)
+			docs = syncer.FormatCount(p.Documents)
 		}
 		sync := "never"
 		if p.LastSyncAt != nil {
@@ -282,29 +283,6 @@ func printProfilesText(inv profileInventory) {
 	fmt.Println("* = the workspace this command ran against. Target another one per command with")
 	fmt.Printf("  `gadak --workspace %s <cmd>`, or for this shell with `export GADAK_WORKSPACE=%s`.\n",
 		example, example)
-}
-
-// formatIntComma renders n with thousands separators (e.g. 6832 → "6,832").
-func formatIntComma(n int) string {
-	if n < 0 {
-		return "-" + formatIntComma(-n)
-	}
-	s := strconv.Itoa(n)
-	if len(s) <= 3 {
-		return s
-	}
-	var b strings.Builder
-	// First group may be shorter than 3.
-	rem := len(s) % 3
-	if rem == 0 {
-		rem = 3
-	}
-	b.WriteString(s[:rem])
-	for i := rem; i < len(s); i += 3 {
-		b.WriteByte(',')
-		b.WriteString(s[i : i+3])
-	}
-	return b.String()
 }
 
 // relativeAge formats how long ago iso was: "just now", "4m ago", "2h ago",

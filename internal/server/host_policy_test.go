@@ -214,41 +214,41 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-func TestTailscaleDNSNameParsesSelfDNSName(t *testing.T) {
-	fakeTailscale(t, `{"Self":{"DNSName":"Vps.Example.TS.Net."}}`, 0)
-	if got := TailscaleDNSName(); got != "Vps.Example.TS.Net" {
-		t.Fatalf("TailscaleDNSName() = %q, want Vps.Example.TS.Net (dot stripped)", got)
+func TestProbeTailscaleName(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"Self":{"DNSName":"Vps.Example.TS.Net."}}`: "Vps.Example.TS.Net", // dot stripped
+		`{"Self":{}}`: "",
+	} {
+		fakeTailscale(t, body, 0)
+		if node, err := probeTailscale(tailscaleProbeTimeout); err != nil || node.name != want {
+			t.Errorf("%s: name = %q, %v; want %q", body, node.name, err, want)
+		}
 	}
 }
 
-func TestTailscaleDNSNameEmptyWhenNoSelfName(t *testing.T) {
-	fakeTailscale(t, `{"Self":{}}`, 0)
-	if got := TailscaleDNSName(); got != "" {
-		t.Fatalf("TailscaleDNSName() = %q, want \"\"", got)
-	}
-}
-
-func TestTailscaleDNSNameGarbageOutputIsEmpty(t *testing.T) {
+func TestProbeTailscaleFailures(t *testing.T) {
 	fakeTailscale(t, "not json at all", 0)
-	if got := TailscaleDNSName(); got != "" {
-		t.Fatalf("TailscaleDNSName() = %q, want \"\"", got)
+	if node, err := probeTailscale(tailscaleProbeTimeout); err == nil || node != (tailscaleNode{}) {
+		t.Errorf("garbage output: %+v, %v; want an error and no node", node, err)
+	}
+
+	// Without the fallback paths emptied this asks the Tailscale of the machine
+	// the test runs on.
+	paths := tailscaleFallbackPaths
+	tailscaleFallbackPaths = nil
+	t.Cleanup(func() { tailscaleFallbackPaths = paths })
+	t.Setenv("PATH", t.TempDir())
+	if node, err := probeTailscale(tailscaleProbeTimeout); err == nil || node != (tailscaleNode{}) {
+		t.Errorf("no binary: %+v, %v; want an error and no node", node, err)
 	}
 }
 
-func TestTailscaleDNSNameNotOnPathIsEmpty(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("PATH", dir)
-	if got := TailscaleDNSName(); got != "" {
-		t.Fatalf("TailscaleDNSName() = %q, want \"\"", got)
-	}
-}
-
-func TestTailscaleDNSNameTimeoutIsEmpty(t *testing.T) {
+func TestProbeTailscaleTimeout(t *testing.T) {
 	fakeTailscale(t, `{"Self":{"DNSName":"never.example.ts.net.","UserID":42},"User":{"42":{"LoginName":"owner@example.com"}}}`, 30*time.Second)
 	start := time.Now()
-	dns, owner := tailscaleSelf(50 * time.Millisecond)
-	if dns != "" || owner != "" {
-		t.Fatalf("tailscaleSelf(timed out) = (%q, %q), want (\"\", \"\")", dns, owner)
+	node, err := probeTailscale(50 * time.Millisecond)
+	if err == nil || node != (tailscaleNode{}) {
+		t.Fatalf("timed out: %+v, %v; want an error and no node", node, err)
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
 		t.Fatalf("probe took %s — the timeout did not bound it", elapsed)
@@ -259,40 +259,18 @@ func TestTailscaleDNSNameTimeoutIsEmpty(t *testing.T) {
 // User map, and the three shapes that own nobody — a tagged node, a missing
 // UserID, a User map without that id — each answer "" with the DNS name
 // intact, because owning nobody is a state, not a failure.
-func TestTailscaleSelfParsesOwnerLogin(t *testing.T) {
-	fakeTailscale(t, `{"Self":{"DNSName":"vps.example.ts.net.","UserID":12345678901234},"User":{"12345678901234":{"LoginName":"owner@example.com"}}}`, 0)
-	dns, owner := TailscaleSelf()
-	if dns != "vps.example.ts.net" {
-		t.Fatalf("dnsName = %q, want vps.example.ts.net", dns)
-	}
-	if owner != "owner@example.com" {
-		t.Fatalf("ownerLogin = %q, want owner@example.com", owner)
-	}
-}
-
-func TestTailscaleSelfTaggedNodeHasNoOwner(t *testing.T) {
-	fakeTailscale(t, `{"Self":{"DNSName":"server.example.ts.net.","UserID":7,"Tags":["tag:prod"]},"User":{"7":{"LoginName":"owner@example.com"}}}`, 0)
-	dns, owner := TailscaleSelf()
-	if owner != "" {
-		t.Fatalf("tagged node ownerLogin = %q, want \"\"", owner)
-	}
-	if dns != "server.example.ts.net" {
-		t.Fatalf("tagged node dnsName = %q, want the name intact", dns)
-	}
-}
-
-func TestTailscaleSelfZeroUserIDHasNoOwner(t *testing.T) {
-	fakeTailscale(t, `{"Self":{"DNSName":"vps.example.ts.net."},"User":{"1":{"LoginName":"owner@example.com"}}}`, 0)
-	if _, owner := TailscaleSelf(); owner != "" {
-		t.Fatalf("zero UserID ownerLogin = %q, want \"\"", owner)
-	}
-}
-
-func TestTailscaleSelfUnknownUserHasNoOwner(t *testing.T) {
-	// The User map is present but lacks Self.UserID's entry.
-	fakeTailscale(t, `{"Self":{"DNSName":"vps.example.ts.net.","UserID":7},"User":{"9":{"LoginName":"other@example.com"}}}`, 0)
-	if _, owner := TailscaleSelf(); owner != "" {
-		t.Fatalf("unknown user ownerLogin = %q, want \"\"", owner)
+func TestProbeTailscaleOwner(t *testing.T) {
+	for name, tc := range map[string]struct{ body, owner string }{
+		"owned":        {`{"Self":{"DNSName":"vps.example.ts.net.","UserID":12345678901234},"User":{"12345678901234":{"LoginName":"owner@example.com"}}}`, "owner@example.com"},
+		"tagged":       {`{"Self":{"DNSName":"vps.example.ts.net.","UserID":7,"Tags":["tag:prod"]},"User":{"7":{"LoginName":"owner@example.com"}}}`, ""},
+		"no user id":   {`{"Self":{"DNSName":"vps.example.ts.net."},"User":{"1":{"LoginName":"owner@example.com"}}}`, ""},
+		"unknown user": {`{"Self":{"DNSName":"vps.example.ts.net.","UserID":7},"User":{"9":{"LoginName":"other@example.com"}}}`, ""},
+	} {
+		fakeTailscale(t, tc.body, 0)
+		node, err := probeTailscale(tailscaleProbeTimeout)
+		if err != nil || node.name != "vps.example.ts.net" || node.owner != tc.owner {
+			t.Errorf("%s: %+v, %v; want the name and owner %q", name, node, err, tc.owner)
+		}
 	}
 }
 

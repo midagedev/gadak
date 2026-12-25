@@ -13,6 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/midagedev/gadak/internal/config"
+	"github.com/midagedev/gadak/internal/fields"
 )
 
 // sqlDemoHome copies examples/demo.db into a throwaway GADAK_HOME, the same
@@ -47,7 +48,7 @@ func TestSQLNoHeaderOmitsTSVHeader(t *testing.T) {
 	if lines[0] == "key" {
 		t.Fatalf("first row is the header, want an issue key: %q", out)
 	}
-	if !looksLikeIssueKey(lines[0]) {
+	if !fields.IsIssueKey(lines[0]) {
 		t.Fatalf("first row %q is not an issue key", lines[0])
 	}
 	if len(lines) != 3 {
@@ -100,7 +101,7 @@ func TestSQLNoHeaderOmitsCSVHeader(t *testing.T) {
 	if first == "key" {
 		t.Fatalf("csv first row is the header, want an issue key: %q", out)
 	}
-	if !looksLikeIssueKey(first) {
+	if !fields.IsIssueKey(first) {
 		t.Fatalf("csv first row %q is not an issue key", first)
 	}
 }
@@ -237,7 +238,7 @@ func TestSQLWarnsOnStaleMirror(t *testing.T) {
 	if first != "key" {
 		t.Fatalf("first stdout row must stay the header, got %q", first)
 	}
-	if !looksLikeIssueKey(strings.Split(strings.TrimSuffix(freshOut, "\n"), "\n")[1]) {
+	if !fields.IsIssueKey(strings.Split(strings.TrimSuffix(freshOut, "\n"), "\n")[1]) {
 		t.Fatalf("stdout must still carry data rows, got %q", freshOut)
 	}
 }

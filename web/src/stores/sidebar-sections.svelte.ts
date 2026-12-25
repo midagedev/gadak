@@ -100,11 +100,6 @@ class SidebarSectionsStore {
     this.order = mergeSectionOrder(loadArray(STORAGE_KEYS.sidebarSectionsOrder), SECTION_IDS)
   }
 
-  isCollapsed(id: SectionId): boolean {
-    this.hydrate()
-    return this.collapsedIds.includes(id)
-  }
-
   toggle(id: SectionId): void {
     this.hydrate()
     this.collapsedIds = this.collapsedIds.includes(id)

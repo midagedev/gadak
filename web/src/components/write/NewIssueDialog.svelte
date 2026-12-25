@@ -46,7 +46,7 @@
   import DialogShell from '../ui/DialogShell.svelte'
   import LoadingState from '../ui/LoadingState.svelte'
   import { createSkeletonGrace } from '../../lib/skeleton-grace.svelte'
-  import { labelOnEnter } from '../../lib/label-pick'
+  import { labelFrequency, labelOnEnter, suggestLabels } from '../../lib/label-pick'
 
   type WriteDialogState = 'loading' | 'need-token' | 'meta-failed' | 'form'
 
@@ -315,32 +315,13 @@
     form.assignee = null
   }
 
-  // ── Label autocomplete ── project frequency + recent on top.
-  const labelFreq = $derived.by(() => {
-    const freq = new Map<string, number>()
-    for (const it of issues.allIssues) {
-      if (write.projectOf(it) !== effectiveProjectKey) continue
-      for (const l of it.labels ?? []) freq.set(l, (freq.get(l) ?? 0) + 1)
-    }
-    return freq
-  })
-  const labelSuggestions = $derived.by<string[]>(() => {
-    const q = form.labelInput.trim().toLowerCase()
-    const recent = recentOf('label')
-    const all = new Set<string>([...recent, ...labelFreq.keys()])
-    const arr = [...all].filter(
-      (l) => !form.labels.includes(l) && (!q || l.toLowerCase().includes(q)),
-    )
-    arr.sort((a, b) => {
-      const ra = recent.indexOf(a)
-      const rb = recent.indexOf(b)
-      const rra = ra === -1 ? Infinity : ra
-      const rrb = rb === -1 ? Infinity : rb
-      if (rra !== rrb) return rra - rrb // recent first
-      return (labelFreq.get(b) ?? 0) - (labelFreq.get(a) ?? 0) // then by frequency
-    })
-    return arr.slice(0, 8)
-  })
+  // ── Label autocomplete ──
+  const labelFreq = $derived(
+    labelFrequency(issues.allIssues, (it) => write.projectOf(it) === effectiveProjectKey),
+  )
+  const labelSuggestions = $derived(
+    suggestLabels(form.labelInput.trim(), labelFreq, (l) => form.labels.includes(l)),
+  )
 
   function addLabel(l: string) {
     const v = l.trim()

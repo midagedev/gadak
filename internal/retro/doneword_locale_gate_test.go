@@ -117,7 +117,7 @@ func countNotDoneDoneWordComments(t *testing.T, path string) (int, map[string]in
 		if err := rows.Scan(&body); err != nil {
 			t.Fatal(err)
 		}
-		if w, ok := DoneWordMatch(body); ok {
+		if w, ok := doneWordIn(body); ok {
 			n++
 			per[w]++
 		}

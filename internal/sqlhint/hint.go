@@ -248,13 +248,6 @@ func hintColumns(db *sql.DB) ([]string, map[string]string, error) {
 	return out, owner, nil
 }
 
-func suggestColumn(unknown string, columns []string) string {
-	if sug := suggestColumns(unknown, columns); len(sug) == 1 {
-		return sug[0]
-	}
-	return ""
-}
-
 // suggestColumns returns every column worth offering for an unknown name:
 // the suffix rule first (issue_key → key), then the prefix rule
 // (created → created_at, description → description_adf and description_text
@@ -322,7 +315,7 @@ func suggestColumns(unknown string, columns []string) []string {
 	winner := ""
 	ties := 0
 	for _, c := range columns {
-		d := levenshtein(lower, strings.ToLower(c))
+		d := Levenshtein(lower, strings.ToLower(c))
 		if d < bestDist {
 			bestDist = d
 			winner = c
@@ -347,7 +340,8 @@ func distanceOK(dist, nameLen int) bool {
 	return false
 }
 
-func levenshtein(a, b string) int {
+// Levenshtein is the edit distance, in bytes.
+func Levenshtein(a, b string) int {
 	if a == b {
 		return 0
 	}

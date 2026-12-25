@@ -254,7 +254,7 @@ func TestSkillInstallUpgradesPreReceiptCopy(t *testing.T) {
 	if err := os.WriteFile(dest, shipped, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	digest := skillDigest(shipped)
+	digest := skillinstall.Digest(shipped)
 	legacySkillDigests[digest] = "test-fixture"
 	t.Cleanup(func() { delete(legacySkillDigests, digest) })
 
@@ -266,7 +266,7 @@ func TestSkillInstallUpgradesPreReceiptCopy(t *testing.T) {
 		t.Errorf("expected updated:, got:\n%s", buf.String())
 	}
 	// And the upgrade leaves a receipt, so the next one needs no ledger entry.
-	if r, ok := readSkillReceipt(filepath.Dir(dest)); !ok || r.SHA256 != skillDigest(gadak.SkillMarkdown()) {
+	if r, ok := skillinstall.ReadReceipt(filepath.Dir(dest)); !ok || r.SHA256 != skillinstall.Digest(gadak.SkillMarkdown()) {
 		t.Errorf("install did not record a receipt for what it wrote: %+v ok=%v", r, ok)
 	}
 }
@@ -291,7 +291,7 @@ func TestLegacySkillDigestsAreFrozenAndWellFormed(t *testing.T) {
 			t.Errorf("digest %s has no provenance note", digest)
 		}
 	}
-	if _, found := legacySkillDigests[skillDigest(gadak.SkillMarkdown())]; found {
+	if _, found := legacySkillDigests[skillinstall.Digest(gadak.SkillMarkdown())]; found {
 		t.Error("the current embedded skill is in the legacy table; an unchanged install would report as an update")
 	}
 }
@@ -1153,7 +1153,7 @@ func TestSkillAutoSyncUpdatesStaleCopyOnAnyCommand(t *testing.T) {
 	}
 	// The receipt must describe the new bytes, so the next classifier still
 	// sees gadak's own copy rather than a foreign file.
-	if r, rok := readSkillReceipt(filepath.Dir(dest)); !rok || r.SHA256 != skillDigest(gadak.SkillMarkdown()) {
+	if r, rok := skillinstall.ReadReceipt(filepath.Dir(dest)); !rok || r.SHA256 != skillinstall.Digest(gadak.SkillMarkdown()) {
 		t.Errorf("auto-sync left no receipt for the new bytes: %+v ok=%v", r, rok)
 	}
 }
@@ -1497,7 +1497,7 @@ func TestSkillInstallOnDevBuildRecordsDevTreeReceipt(t *testing.T) {
 	if err := installSkill(io.Discard, gadak.SkillMarkdown(), dest, false, false); err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	r, ok := readSkillReceipt(filepath.Dir(dest))
+	r, ok := skillinstall.ReadReceipt(filepath.Dir(dest))
 	if !ok {
 		t.Fatal("no receipt after an install")
 	}
@@ -1523,7 +1523,7 @@ func TestSkillInstallOnReleaseRecordsReleaseSource(t *testing.T) {
 	if err := installSkill(io.Discard, gadak.SkillMarkdown(), dest, false, false); err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	r, ok := readSkillReceipt(filepath.Dir(dest))
+	r, ok := skillinstall.ReadReceipt(filepath.Dir(dest))
 	if !ok {
 		t.Fatal("no receipt after an install")
 	}
@@ -1722,7 +1722,7 @@ func TestAutoInstallSkillDevBuildInstallsIntoEmptyDest(t *testing.T) {
 	if !bytes.Equal(got, gadak.SkillMarkdown()) {
 		t.Fatal("bytes differ from embed")
 	}
-	r, ok := readSkillReceipt(filepath.Dir(dest))
+	r, ok := skillinstall.ReadReceipt(filepath.Dir(dest))
 	if !ok {
 		t.Fatal("no receipt after a dev-build auto-install")
 	}

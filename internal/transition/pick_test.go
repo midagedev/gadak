@@ -49,7 +49,7 @@ func TestPickCategoryFoldsSameNamedDuplicates(t *testing.T) {
 		tr("3", "Done", "10003", "Done", "done"),
 		tr("4", "In Progress", "3", "In Progress", "indeterminate"),
 	}
-	id, err := PickTransition("GDK-1", "inprogress", list)
+	id, err := PickTransition("GDK-1", "inprogress", list, PickOptions{})
 	if err != nil {
 		t.Fatalf("same-named duplicates must fold, got %v", err)
 	}
@@ -66,7 +66,7 @@ func TestPickCategoryFoldsOnDestinationName(t *testing.T) {
 		tr("1", "Start work", "10001", "In Progress", "indeterminate"),
 		tr("4", "Resume", "3", "In Progress", "indeterminate"),
 	}
-	if _, err := PickTransition("GDK-1", "inprogress", list); err != nil {
+	if _, err := PickTransition("GDK-1", "inprogress", list, PickOptions{}); err != nil {
 		t.Fatalf("destination-name fold: %v", err)
 	}
 }
@@ -79,7 +79,7 @@ func TestPickCategoryDistinctNamesStillAmbiguous(t *testing.T) {
 		tr("2", "In Review", "10002", "In Review", "indeterminate"),
 		tr("5", "Blocked", "10004", "Blocked", "indeterminate"),
 	}
-	_, err := PickTransition("GDK-1", "inprogress", list)
+	_, err := PickTransition("GDK-1", "inprogress", list, PickOptions{})
 	var amb *AmbiguousTransitionError
 	if !errors.As(err, &amb) {
 		t.Fatalf("three distinct names must refuse, got %v", err)
@@ -97,7 +97,7 @@ func TestPickCategoryDistinctNamesStillAmbiguous(t *testing.T) {
 // went, because a reader who saw id 4 in `gadak transition KEY` must not
 // think gadak stopped seeing it.
 func TestPickCategoryRefusalNamesFoldedDuplicates(t *testing.T) {
-	_, err := PickTransition("GDK-1353", "inprogress", gdkWorkflow())
+	_, err := PickTransition("GDK-1353", "inprogress", gdkWorkflow(), PickOptions{})
 	var amb *AmbiguousTransitionError
 	if !errors.As(err, &amb) {
 		t.Fatalf("two distinct names must refuse, got %v", err)
@@ -130,7 +130,7 @@ func TestPickCategoryFoldPrefersStatusInMirrorUse(t *testing.T) {
 		tr("1", "In Progress", "10001", "In Progress", "indeterminate"),
 	}
 	use := map[string]int{"3": 0, "10001": 8}
-	id, err := PickTransitionWith("GDK-1", "inprogress", list, PickOptions{
+	id, err := PickTransition("GDK-1", "inprogress", list, PickOptions{
 		StatusUse: func(statusID string) int { return use[statusID] },
 	})
 	if err != nil {
@@ -148,7 +148,7 @@ func TestPickCategoryFoldWithoutUsageKeepsPayloadOrder(t *testing.T) {
 		tr("4", "In Progress", "3", "In Progress", "indeterminate"),
 		tr("1", "In Progress", "10001", "In Progress", "indeterminate"),
 	}
-	id, err := PickTransition("GDK-1", "inprogress", list)
+	id, err := PickTransition("GDK-1", "inprogress", list, PickOptions{})
 	if err != nil {
 		t.Fatalf("fold: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestPickCategoryFoldDropsCurrentStatus(t *testing.T) {
 		tr("1", "In Progress", "10001", "In Progress", "indeterminate"),
 		tr("4", "In Progress", "3", "In Progress", "indeterminate"),
 	}
-	id, err := PickTransitionWith("GDK-1", "inprogress", list, PickOptions{CurrentStatusID: "10001"})
+	id, err := PickTransition("GDK-1", "inprogress", list, PickOptions{CurrentStatusID: "10001"})
 	if err != nil {
 		t.Fatalf("fold: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestPickCategoryCurrentStatusAloneIsStillACandidate(t *testing.T) {
 		tr("1", "In Progress", "10001", "In Progress", "indeterminate"),
 		tr("2", "In Review", "10002", "In Review", "indeterminate"),
 	}
-	_, err := PickTransitionWith("GDK-1", "inprogress", list, PickOptions{CurrentStatusID: "10001"})
+	_, err := PickTransition("GDK-1", "inprogress", list, PickOptions{CurrentStatusID: "10001"})
 	var amb *AmbiguousTransitionError
 	if !errors.As(err, &amb) {
 		t.Fatalf("want the two-name refusal, got %v", err)
@@ -195,7 +195,7 @@ func TestPickCategoryEmptyDestinationNamesDoNotFold(t *testing.T) {
 		tr("1", "A", "10001", "", "indeterminate"),
 		tr("2", "B", "10002", "", "indeterminate"),
 	}
-	_, err := PickTransitionWith("GDK-1", "inprogress", list, PickOptions{})
+	_, err := PickTransition("GDK-1", "inprogress", list, PickOptions{})
 	var amb *AmbiguousTransitionError
 	if !errors.As(err, &amb) {
 		t.Fatalf("nameless destinations must refuse, got %v", err)
@@ -214,7 +214,7 @@ func TestPickStatusIDWithTwoTransitionsStillAmbiguous(t *testing.T) {
 		tr("1", "Start", "10001", "In Progress", "indeterminate"),
 		tr("9", "Resume", "10001", "In Progress", "indeterminate"),
 	}
-	_, err := PickTransition("GDK-1", "10001", list)
+	_, err := PickTransition("GDK-1", "10001", list, PickOptions{})
 	var amb *AmbiguousTransitionError
 	if !errors.As(err, &amb) {
 		t.Fatalf("two transitions onto one status id must still refuse, got %v", err)
@@ -228,7 +228,7 @@ func TestPickStatusIDWithTwoTransitionsStillAmbiguous(t *testing.T) {
 // rewrap that used to live there is gone), so the pick itself owns the class.
 func TestPickMissIsRefused(t *testing.T) {
 	list := []jira.Transition{tr("1", "Start", "10001", "In Progress", "indeterminate")}
-	_, err := PickTransition("GDK-1", "nonexistent", list)
+	_, err := PickTransition("GDK-1", "nonexistent", list, PickOptions{})
 	if err == nil {
 		t.Fatal("want a miss error")
 	}
@@ -243,7 +243,7 @@ func TestPickIDAndStatusIDCollisionIsRefused(t *testing.T) {
 		tr("11", "Start", "10001", "In Progress", "indeterminate"),
 		tr("2", "Elsewhere", "11", "Blocked", "indeterminate"),
 	}
-	_, err := PickTransition("GDK-1", "11", list)
+	_, err := PickTransition("GDK-1", "11", list, PickOptions{})
 	if err == nil {
 		t.Fatal("want the collision refusal")
 	}
@@ -261,7 +261,7 @@ func TestPickPrecedenceUnchangedByFold(t *testing.T) {
 		{"In Review", "2"}, // transition / status name
 		{"done", "3"},      // a category with one landing
 	} {
-		id, err := PickTransition("GDK-1", tc.want, list)
+		id, err := PickTransition("GDK-1", tc.want, list, PickOptions{})
 		if err != nil {
 			t.Fatalf("%q: %v", tc.want, err)
 		}
@@ -284,7 +284,7 @@ func TestPickNameWithSeveralDestinationsIsRefused(t *testing.T) {
 			tr("2", "Done", "5", "Finished", "done"),
 		},
 	} {
-		_, err := PickTransition("GDK-1", "Done", list)
+		_, err := PickTransition("GDK-1", "Done", list, PickOptions{})
 		var amb *AmbiguousTransitionError
 		if !errors.As(err, &amb) || !IsRefused(err) || len(amb.Candidates) != 2 {
 			t.Errorf("%s: err = %v, want a refusal with both", name, err)
@@ -303,7 +303,7 @@ func TestPickNameWithOneDestinationWorks(t *testing.T) {
 	}
 	use := PickOptions{StatusUse: func(id string) int { return map[string]int{"10001": 8}[id] }}
 	for want, id := range map[string]string{"to do": "1", "Back": "2", "In Progress": "5"} {
-		if got, err := PickTransitionWith("GDK-1", want, list, use); err != nil || got != id {
+		if got, err := PickTransition("GDK-1", want, list, use); err != nil || got != id {
 			t.Errorf("%q → %q (%v), want %q", want, got, err, id)
 		}
 	}

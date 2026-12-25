@@ -177,14 +177,9 @@ var LegacyDigests = map[string]string{
 	"1f7000999eaebdeade1995b97373a083a3cc9f02673a8798020f463e3b7d27d8": "f2b8d94",
 }
 
-// IsOurs reports whether gadak wrote these exact bytes.
-func IsOurs(dir string, existing []byte) bool {
-	return isOursIn([]string{dir}, existing)
-}
-
-// isOursIn is IsOurs over every directory that could hold the receipt for
-// these bytes — one beside the file, plus the target's directory when the
-// file itself is a symlink. A byte-equal hit is the original rule; the text
+// isOursIn reports whether gadak wrote these exact bytes. dirs is every
+// directory that could hold their receipt — the one beside the file, plus the
+// target's directory when the file itself is a symlink. A byte-equal hit is the original rule; the text
 // digest extends it to a copy an OS line-ending conversion rewrote after
 // gadak wrote it (GDK-1520). Receipts from before the field, and the frozen
 // legacy table, stay byte-exact — that boundary costs one --force and is

@@ -44,6 +44,7 @@
   import CommentComposer from '../write/CommentComposer.svelte'
   import Icon from '../ui/Icon.svelte'
   import EmptyState from '../list/EmptyState.svelte'
+  import StaleNotice from './StaleNotice.svelte'
   import HistoryTimeline from './HistoryTimeline.svelte'
   import LinkedIssues from './LinkedIssues.svelte'
   import RelatedDocs from './RelatedDocs.svelte'
@@ -241,26 +242,14 @@
       {/if}
     </div>
 
-    <!-- The body below is what an earlier load brought (GDK-2220). It stays,
-         because an open description edit stands on it. -->
     {#if staleKind && detailForKey}
-      <div
-        class="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b border-border-subtle bg-status-stale/10 px-5 py-2 text-micro text-status-stale"
-        role="status"
-        data-testid="detail-stale"
-      >
-        <span>{staleKind === 'notfound' ? t('detail.notFound') : t('detail.refreshFailed')}</span>
-        {#if staleKind === 'network'}
-          <button
-            type="button"
-            disabled={resource.loading}
-            onclick={retry}
-            class="font-medium text-accent-text hover:underline disabled:opacity-50"
-          >
-            {t('common.retry')}
-          </button>
-        {/if}
-      </div>
+      <StaleNotice
+        kind={staleKind}
+        notFound={t('detail.notFound')}
+        busy={resource.loading}
+        onretry={retry}
+        testid="detail-stale"
+      />
     {/if}
 
     <!-- Body — the panel's own scroller. -->

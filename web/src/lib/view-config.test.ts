@@ -14,7 +14,6 @@ import {
   emptyConfig,
   filterFields,
   filtersMatchIgnoringQuery,
-  hasAnyFilter,
   isStale,
   workAge,
   matchesIdFirst,
@@ -768,7 +767,6 @@ describe('stale band boundaries (GDK-1571)', () => {
  *   equality/diff/any (chip and view-origin machinery must see the flags)
  *     filtersMatchIgnoringQuery distinguishes mine/delegated on/off
  *     subtractFilters keeps only user-added mine/delegated
- *     hasAnyFilter counts the identity flags
  *   C4 status_changed is a URL SortKey
  *     status_changed parses from s= and serializes back
  *     SORT_KEY_VALUES owns the key (isSortKey reads the array)
@@ -829,15 +827,6 @@ describe('my-work pack: identity flags', () => {
     const diff = subtractFilters(current, origin)
     expect(diff.mine, 'view-default mine is not a user chip').toBe(false)
     expect(diff.delegated).toBe(true)
-  })
-
-  test('hasAnyFilter counts the identity flags', () => {
-    expect(hasAnyFilter(normalized((c) => {
-      c.filters.mine = true
-    }).filters)).toBe(true)
-    expect(hasAnyFilter(normalized((c) => {
-      c.filters.delegated = true
-    }).filters)).toBe(true)
   })
 })
 

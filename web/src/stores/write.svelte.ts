@@ -17,7 +17,7 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import * as api from '../lib/api'
 import { t } from '../lib/i18n'
-import { writeErrorMessage } from '../lib/i18n/en'
+import { writeErrorMessage, writeRejectionMessage } from '../lib/i18n/errors'
 import { ApiError } from '../lib/api'
 import { issues } from './issues.svelte'
 import { me } from './me.svelte'
@@ -509,7 +509,7 @@ class WriteStore {
       failMsg,
       (e) => {
         if (e instanceof ApiError && e.status === 400) {
-          this.toast(formatWriteRejection(e, failMsg), 'error', originAction(key))
+          this.toast(writeRejectionMessage(e.code, e.jiraErrors, failMsg, t), 'error', originAction(key))
           return
         }
         this.#handleError(e, failMsg)
@@ -979,7 +979,7 @@ class WriteStore {
     } catch (e) {
       if (e instanceof ApiError) {
         console.warn('[write] create', e.code ?? e.message, e)
-        return { ok: false, error: formatWriteRejection(e, t('write.createFailed')) }
+        return { ok: false, error: writeRejectionMessage(e.code, e.jiraErrors, t('write.createFailed'), t) }
       }
       return { ok: false, error: t('write.createFailed') }
     }
@@ -1007,7 +1007,7 @@ class WriteStore {
       // (or Jira prose + jira_errors). Unknown snake_case codes use fallback,
       // never e.message.
       console.warn('[write]', e.code ?? e.message, e)
-      this.toast(formatWriteRejection(e, fallback), 'error')
+      this.toast(writeRejectionMessage(e.code, e.jiraErrors, fallback, t), 'error')
       return
     }
     console.warn('[write]', fallback, e)
@@ -1101,20 +1101,6 @@ function compactCreatePayload(input: CreateIssuePayload): CreateIssuePayload {
 function originAction(key: string): ToastAction | undefined {
   if (!issueOriginUrl(key)) return undefined
   return { label: t('detail.openJira', { tracker: originTrackerName() }), openIssueKey: key }
-}
-
-/** Jira's Message() plus any jira_errors the message did not already carry. */
-function formatWriteRejection(e: ApiError, fallback: string): string {
-  const head = writeErrorMessage(e.code, fallback, t)
-  if (!e.jiraErrors) return head
-  const extras: string[] = []
-  for (const [field, val] of Object.entries(e.jiraErrors)) {
-    if (typeof val !== 'string' || !val) continue
-    if (head.includes(val)) continue
-    extras.push(`${field}: ${val}`)
-  }
-  if (extras.length === 0) return head
-  return [head, ...extras].join('; ')
 }
 
 function omittedCreateFields(body: CreateIssuePayload): string[] {

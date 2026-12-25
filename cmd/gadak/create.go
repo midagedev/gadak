@@ -822,7 +822,7 @@ func parseParentKey(raw, cmd string) (string, error) {
 	if strings.TrimSpace(raw) == "" {
 		return "", nil
 	}
-	if !looksLikeIssueKey(raw) {
+	if !fields.IsIssueKey(raw) {
 		return "", fmt.Errorf("gadak %s --parent %q is not a Jira key (want ABC-123)", cmd, raw)
 	}
 	return fields.CanonicalKey(raw), nil

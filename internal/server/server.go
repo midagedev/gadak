@@ -575,17 +575,6 @@ func (h *Handler) Close() error {
 	return h.Shutdown(ctx)
 }
 
-// snapshotSync is the debug document for "what background work is running
-// right now": the same one-shot job + activity picture that
-// GET /api/v1/issues/sync/progress/ already returns. No new endpoint — that
-// GET already carries it; this is the in-process form.
-func (h *Handler) snapshotSync() progressResponse {
-	if h == nil || h.s == nil {
-		return progressResponse{}
-	}
-	return h.s.syncProgressResponse()
-}
-
 // WebConfig renders the config document the UI fetches before mount
 // (`GadakConfig` in web/src/lib/config.ts). Credentials never appear in it.
 func WebConfig(cfg *config.Config) ([]byte, error) {

@@ -352,9 +352,9 @@ func syncStateJSON(ss store.SyncState) map[string]any {
 // (GDK-1677): `issues 1,200 / 3,514 · wiki next`. The denominator and the
 // wiki fragment appear only when the facts exist.
 func formatFirstSyncLine(d *syncer.FirstSyncDoc) string {
-	line := d.Phase + " " + formatIntComma(d.Fetched)
+	line := d.Phase + " " + syncer.FormatCount(d.Fetched)
 	if d.Total != nil {
-		line += " / " + formatIntComma(*d.Total)
+		line += " / " + syncer.FormatCount(*d.Total)
 	}
 	if d.WikiPending {
 		line += " · wiki next"
@@ -386,11 +386,11 @@ func formatReconcileLine(r store.ReconcileStats, now time.Time) string {
 	}
 	changed := ""
 	if r.ChangedFetched > 0 {
-		changed = " · " + formatIntComma(r.ChangedFetched) + " fetched changed"
+		changed = " · " + syncer.FormatCount(r.ChangedFetched) + " fetched changed"
 	}
 	return fmt.Sprintf("%s upstream · %s fetched missing%s · %s deleted · %s",
-		formatIntComma(r.UpstreamKeys), formatIntComma(r.MissingFetched), changed,
-		formatIntComma(r.GoneDeleted), relativeAge(r.At, now))
+		syncer.FormatCount(r.UpstreamKeys), syncer.FormatCount(r.MissingFetched), changed,
+		syncer.FormatCount(r.GoneDeleted), relativeAge(r.At, now))
 }
 
 // wikiPathStatus reports whether the wiki sync pass will run for this

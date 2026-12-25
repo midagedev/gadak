@@ -24,7 +24,7 @@
   import type { IssueLite, JiraUser, PriorityOption } from '../../lib/types'
   import { moveTo, questionsOf, type BulkStatus, type Offers } from '../../lib/bulk-status'
   import { eachLimited } from '../../lib/each-limited'
-  import { labelOnEnter, normalizeLabel } from '../../lib/label-pick'
+  import { labelFrequency, labelOnEnter, normalizeLabel, suggestLabels } from '../../lib/label-pick'
   import * as api from '../../lib/api'
   import { ApiError } from '../../lib/api'
   import {
@@ -132,32 +132,15 @@
 
   const labelFreq = $derived.by(() => {
     const projects = new Set(selectedIssues.map((it) => write.projectOf(it)))
-    const freq = new Map<string, number>()
-    for (const it of issues.allIssues) {
-      if (!projects.has(write.projectOf(it))) continue
-      for (const l of it.labels) freq.set(l, (freq.get(l) ?? 0) + 1)
-    }
-    return freq
+    return labelFrequency(issues.allIssues, (it) => projects.has(write.projectOf(it)))
   })
 
   const typedLabel = $derived(normalizeLabel(labelQuery))
 
   const labelSuggestions = $derived.by<string[]>(() => {
-    const q = typedLabel.toLowerCase()
     const n = selectedIssues.length
     const onAll = new Set(onSelection.filter((x) => x.count === n).map((x) => x.label))
-    const recent = recentOf('label')
-    const all = new Set<string>([...recent, ...labelFreq.keys()])
-    const arr = [...all].filter((l) => !onAll.has(l) && (!q || l.toLowerCase().includes(q)))
-    arr.sort((a, b) => {
-      const ra = recent.indexOf(a)
-      const rb = recent.indexOf(b)
-      const rra = ra === -1 ? Infinity : ra
-      const rrb = rb === -1 ? Infinity : rb
-      if (rra !== rrb) return rra - rrb
-      return (labelFreq.get(b) ?? 0) - (labelFreq.get(a) ?? 0)
-    })
-    return arr.slice(0, 8)
+    return suggestLabels(typedLabel, labelFreq, (l) => onAll.has(l))
   })
 
   const canCreateLabel = $derived(

@@ -196,7 +196,7 @@ func runLinearPass(ctx context.Context, c *linear.Client, cfg *config.Config, db
 				maxUTC = iss.UpdatedAt
 			}
 		}
-		opts.logf("  linear: %s issues", formatCount(res.Fetched))
+		opts.logf("  linear: %s issues", FormatCount(res.Fetched))
 		if res.Full {
 			// The first-sync heartbeat (GDK-1677). Linear exposes no count to
 			// hang a denominator on, so total stays NULL.
@@ -265,7 +265,7 @@ func runLinearPass(ctx context.Context, c *linear.Client, cfg *config.Config, db
 			return record(ctx, cfg, db, LinearSourceID, err)
 		}
 		opts.logf("linear reconcile: %s upstream keys · %s fetched missing · %s fetched changed · %s deleted gone",
-			formatCount(stats.UpstreamKeys), formatCount(stats.MissingFetched), formatCount(stats.ChangedFetched), formatCount(stats.GoneDeleted))
+			FormatCount(stats.UpstreamKeys), FormatCount(stats.MissingFetched), FormatCount(stats.ChangedFetched), FormatCount(stats.GoneDeleted))
 		// Bookkeeping must never fail the sync that produced it.
 		if rerr := db.RecordReconcile(ctx, LinearSourceID, stats); rerr != nil {
 			opts.logf("linear reconcile: tally not stored: %v", rerr)

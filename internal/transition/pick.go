@@ -66,13 +66,7 @@ type PickOptions struct {
 	StatusUse func(statusID string) int
 }
 
-// PickTransition resolves want with no mirror and no current-status read.
-// See PickTransitionWith for the resolution order.
-func PickTransition(key, want string, list []jira.Transition) (string, error) {
-	return PickTransitionWith(key, want, list, PickOptions{})
-}
-
-// PickTransitionWith resolves want against the issue's available transitions.
+// PickTransition resolves want against the issue's available transitions.
 // Order: transition id, target status id, transition name / target status
 // name, then category tokens (new|inprogress|done). Two *distinguishable*
 // landings for one name or one category refuse rather than picking the first
@@ -80,7 +74,7 @@ func PickTransition(key, want string, list []jira.Transition) (string, error) {
 // landings the reader cannot tell apart — same destination status name, same
 // category — are one landing and fold (GDK-1356). A token that is one
 // transition's id and a different transition's to.id is also refused.
-func PickTransitionWith(key, want string, list []jira.Transition, opt PickOptions) (string, error) {
+func PickTransition(key, want string, list []jira.Transition, opt PickOptions) (string, error) {
 	var idHit *jira.Transition
 	var toHits []jira.Transition
 	for i := range list {

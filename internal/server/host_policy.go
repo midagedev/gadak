@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"net/url"
 	"os/exec"
@@ -188,28 +187,7 @@ func (p *HostPolicy) Describe() string {
 	return strings.Join(parts, ", ")
 }
 
-// TailscaleSelf is this machine's Tailscale state in one probe, best-effort:
-// the tailscale binary on PATH, `status --json` with a 2s timeout, the
-// Self.DNSName field with its trailing dot stripped, and — for the owner —
-// Self.UserID resolved through the User map to its LoginName. Every probe
-// failure mode — binary missing, command failing, timeout, unparseable
-// output — answers ("", "") after exactly one stderr line; the serve must
-// start without a tailnet. An owner that parses as nobody is not a failure:
-// a tagged node (Self.Tags non-empty) is owned by no account, UserID 0
-// names no account, and a User map without Self.UserID's entry resolves to
-// nobody — each answers "" for the owner with the DNS name intact.
-func TailscaleSelf() (dnsName, ownerLogin string) {
-	return tailscaleSelf(tailscaleProbeTimeout)
-}
-
 const tailscaleProbeTimeout = 2 * time.Second
-
-// TailscaleDNSName keeps the DNS-name-only surface the policy was first
-// built on; the serve reads both halves from one probe (HostNames).
-func TailscaleDNSName() string {
-	dns, _ := TailscaleSelf()
-	return dns
-}
 
 // tailscaleFallbackPaths covers a serve started by launchd or a login item,
 // whose PATH has no brew directory, and the app-only macOS install, which puts
@@ -230,17 +208,15 @@ func TailscalePath() (string, bool) {
 	return "", false
 }
 
-func tailscaleSelf(timeout time.Duration) (dnsName, ownerLogin string) {
-	self, err := probeTailscale(timeout)
-	if err != nil {
-		log.Printf("serve: %v — MagicDNS name not added to allowed hosts, tailnet owner not learned", err)
-	}
-	return self.name, self.owner
-}
-
 // tailscaleNode is one answer of the probe.
 type tailscaleNode struct{ name, owner string }
 
+// probeTailscale asks the tailscale CLI once: `status --json`, the Self.DNSName
+// field with its trailing dot stripped, and Self.UserID resolved through the
+// User map to its LoginName. An owner that parses as nobody is not a failure:
+// a tagged node (Self.Tags non-empty) is owned by no account, UserID 0 names
+// no account, and a User map without Self.UserID's entry resolves to nobody.
+// Each answers "" for the owner with the name intact.
 func probeTailscale(timeout time.Duration) (tailscaleNode, error) {
 	path, ok := TailscalePath()
 	if !ok {

@@ -381,9 +381,9 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 					pct = 100
 				}
 			}
-			opts.logf("  %s / %s  (%d%%)", formatCount(local), formatCount(unitDenom), pct)
+			opts.logf("  %s / %s  (%d%%)", FormatCount(local), FormatCount(unitDenom), pct)
 		} else {
-			opts.logf("  %s issues", formatCount(local))
+			opts.logf("  %s issues", FormatCount(local))
 		}
 		if res.Full {
 			heartbeat.touch(ctx, opts, res.Fetched, unitDenom)
@@ -424,7 +424,7 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 		}
 		fill.counted(n, ok)
 		if withAbout && ok {
-			opts.logf("%s — about %s issues", startLine, formatCount(n))
+			opts.logf("%s — about %s issues", startLine, FormatCount(n))
 			return
 		}
 		opts.logf("%s", startLine)
@@ -497,7 +497,7 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 		fetchKeys := func(ctx context.Context, why string, keys []string) (int, error) {
 			before := res.Fetched
 			for _, batch := range keyBatches(keys) {
-				beginSearch(fmt.Sprintf("reconcile: fetching %s %s", formatCount(len(batch)), why), "", false)
+				beginSearch(fmt.Sprintf("reconcile: fetching %s %s", FormatCount(len(batch)), why), "", false)
 				if err := c.Search(ctx, keyInJQL(batch), fieldIDs, true, page); err != nil {
 					return res.Fetched - before, err
 				}
@@ -695,7 +695,7 @@ func warnProjectScopeMismatch(ctx context.Context, cfg *config.Config, db *store
 	}
 	held := make([]string, 0, len(extra))
 	for _, k := range extra {
-		held = append(held, fmt.Sprintf("%s (%s issues)", k, formatCount(counts[k])))
+		held = append(held, fmt.Sprintf("%s (%s issues)", k, FormatCount(counts[k])))
 	}
 	opts.logf("warning: the projects config lists %s but the mirror holds no %s issues; the mirror holds %s, which the config does not list — a renamed Jira project key? fix with: gadak config set projects '[\"%s\", ...]'",
 		strings.Join(empty, ", "), strings.Join(empty, ", "), strings.Join(held, ", "), extra[0])
@@ -740,8 +740,8 @@ func runDiscovery(ctx context.Context, c *jira.Client, cfg *config.Config, db *s
 		opts.logf("fields: no custom fields in use")
 		return nil
 	}
-	opts.logf("fields: discovered %s custom fields in use — labels, filters, and editors configured", formatCount(len(specs)))
-	opts.logf("fields: backfilled %s issues from the mirror (version/synced_at bumped, no re-download)", formatCount(n))
+	opts.logf("fields: discovered %s custom fields in use — labels, filters, and editors configured", FormatCount(len(specs)))
+	opts.logf("fields: backfilled %s issues from the mirror (version/synced_at bumped, no re-download)", FormatCount(n))
 	return nil
 }
 
@@ -917,7 +917,7 @@ func (f *firstFill) level(ctx context.Context, c *jira.Client, db *store.DB, cfg
 func reconcileUnlessLevel(ctx context.Context, c *jira.Client, db *store.DB, cfg *config.Config, opts Options, res *Result, fill *firstFill, refetch *refetchSet, fetch keyedFetch) error {
 	var stats store.ReconcileStats
 	if n, ok := fill.level(ctx, c, db, cfg); ok && res.Full && !opts.Reconcile {
-		opts.logf("reconcile: keys not scanned — the mirror was empty before this pass, the origin counted %s before and after it, and the mirror holds %s", formatCount(n), formatCount(n))
+		opts.logf("reconcile: keys not scanned — the mirror was empty before this pass, the origin counted %s before and after it, and the mirror holds %s", FormatCount(n), FormatCount(n))
 		stats.UpstreamKeys = n
 	} else {
 		var err error
@@ -962,7 +962,7 @@ func diverged(ctx context.Context, c *jira.Client, db *store.DB, cfg *config.Con
 		return false
 	}
 	opts.logf("divergence probe: the origin reports %s issues in scope, the mirror holds %s — reconciling now (GDK-1400)",
-		formatCount(upstream), formatCount(have))
+		FormatCount(upstream), FormatCount(have))
 	return true
 }
 
@@ -1244,17 +1244,17 @@ func reconcile(ctx context.Context, c *jira.Client, db *store.DB, projects []str
 		}
 	}
 	if len(missing) > 0 {
-		opts.logf("reconcile: %s upstream keys the mirror is missing — fetching", formatCount(len(missing)))
+		opts.logf("reconcile: %s upstream keys the mirror is missing — fetching", FormatCount(len(missing)))
 		if stats.MissingFetched, err = fetch(ctx, "missing", missing); err != nil {
 			return stats, err
 		}
 		if n := len(missing) - stats.MissingFetched; n > 0 {
 			opts.logf("reconcile: %s of %s missing keys did not come back — the key scan can see them and the search cannot",
-				formatCount(n), formatCount(len(missing)))
+				FormatCount(n), FormatCount(len(missing)))
 		}
 	}
 	if len(changed) > 0 {
-		opts.logf("reconcile: %s issues stand at another time than the mirror holds — fetching", formatCount(len(changed)))
+		opts.logf("reconcile: %s issues stand at another time than the mirror holds — fetching", FormatCount(len(changed)))
 		if stats.ChangedFetched, err = fetch(ctx, "changed", changed); err != nil {
 			return stats, err
 		}
@@ -1262,7 +1262,7 @@ func reconcile(ctx context.Context, c *jira.Client, db *store.DB, projects []str
 	again := refetch.among(upstream)
 	defer refetch.save(ctx)
 	if len(again) > 0 {
-		opts.logf("reconcile: reading %s issues again — their links could not be read before", formatCount(len(again)))
+		opts.logf("reconcile: reading %s issues again — their links could not be read before", FormatCount(len(again)))
 		if _, err := fetch(ctx, "again", again); err != nil {
 			return stats, err
 		}
@@ -1282,7 +1282,7 @@ func reconcile(ctx context.Context, c *jira.Client, db *store.DB, projects []str
 	// answer to "is this mirror level with its origin?", and the field
 	// diagnosis needed a second machine to get it.
 	opts.logf("reconcile: %s upstream keys · %s fetched missing · %s fetched changed · %s deleted gone",
-		formatCount(stats.UpstreamKeys), formatCount(stats.MissingFetched), formatCount(stats.ChangedFetched), formatCount(stats.GoneDeleted))
+		FormatCount(stats.UpstreamKeys), FormatCount(stats.MissingFetched), FormatCount(stats.ChangedFetched), FormatCount(stats.GoneDeleted))
 	return stats, nil
 }
 
@@ -1974,11 +1974,11 @@ func sinceLabel(watermark string, loc *time.Location) string {
 	return floorTime(watermark, loc).Format("2006-01-02 15:04")
 }
 
-// formatCount renders n with ASCII thousands separators (6543 → "6,543").
+// FormatCount renders n with ASCII thousands separators (6543 → "6,543").
 // No external locale package — keep the binary dependency-free.
-func formatCount(n int) string {
+func FormatCount(n int) string {
 	if n < 0 {
-		return "-" + formatCount(-n)
+		return "-" + FormatCount(-n)
 	}
 	s := fmt.Sprintf("%d", n)
 	if len(s) <= 3 {

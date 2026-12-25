@@ -74,17 +74,6 @@ func TestInRangeEmptyRaw(t *testing.T) {
 	}
 }
 
-func TestExplainReportsDecision(t *testing.T) {
-	d := Explain("2026-08-17T16:00:00.000Z", Instant, seoul(t))
-	if !d.OK || d.CalendarDay != "2026-08-18" || d.Kind != "instant" || d.Zone != "Asia/Seoul" {
-		t.Fatalf("%+v", d)
-	}
-	d = Explain("2026-08-20", Date, la(t))
-	if !d.OK || d.CalendarDay != "2026-08-20" || d.Kind != "date" {
-		t.Fatalf("%+v", d)
-	}
-}
-
 func TestFormatDayUsesZone(t *testing.T) {
 	ts := time.Date(2026, 8, 17, 16, 0, 0, 0, time.UTC)
 	if got := FormatDay(ts, seoul(t)); got != "2026-08-18" {

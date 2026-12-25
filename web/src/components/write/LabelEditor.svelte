@@ -1,9 +1,8 @@
 <script lang="ts">
   /*
    * Detail-header label row: chips you can filter on or remove, plus an add
-   * field. Suggestions are the same ranking as the new-issue dialog — recent
-   * first, then this project's frequency. Writes go through
-   * write.changeLabels, which sends only the change (optimistic).
+   * field. Writes go through write.changeLabels, which sends only the change
+   * (optimistic).
    */
   import { t } from '../../lib/i18n'
   import { INLINE_ACTION } from '../../lib/chrome'
@@ -11,8 +10,7 @@
   import { filters } from '../../stores/filters.svelte'
   import { issues } from '../../stores/issues.svelte'
   import { write } from '../../stores/write.svelte'
-  import { recentOf } from '../../lib/recency'
-  import { labelOnEnter, normalizeLabel } from '../../lib/label-pick'
+  import { labelFrequency, labelOnEnter, normalizeLabel, suggestLabels } from '../../lib/label-pick'
   import { ESC_TIER, isEscapeKey, onEscape, onOutsideClick } from '../../lib/dom-actions'
   import { DETAIL_TESTID } from '../../lib/commands'
   import { asKeyTarget } from '../../lib/key-targets'
@@ -28,34 +26,13 @@
 
   const projectKey = $derived(write.projectOf(issue))
 
-  const labelFreq = $derived.by(() => {
-    const freq = new Map<string, number>()
-    for (const it of issues.allIssues) {
-      if (write.projectOf(it) !== projectKey) continue
-      for (const l of it.labels) freq.set(l, (freq.get(l) ?? 0) + 1)
-    }
-    return freq
-  })
+  const labelFreq = $derived(
+    labelFrequency(issues.allIssues, (it) => write.projectOf(it) === projectKey),
+  )
 
   const typed = $derived(normalizeLabel(labelInput))
 
-  const suggestions = $derived.by<string[]>(() => {
-    const q = typed.toLowerCase()
-    const recent = recentOf('label')
-    const all = new Set<string>([...recent, ...labelFreq.keys()])
-    const arr = [...all].filter(
-      (l) => !issue.labels.includes(l) && (!q || l.toLowerCase().includes(q)),
-    )
-    arr.sort((a, b) => {
-      const ra = recent.indexOf(a)
-      const rb = recent.indexOf(b)
-      const rra = ra === -1 ? Infinity : ra
-      const rrb = rb === -1 ? Infinity : rb
-      if (rra !== rrb) return rra - rrb
-      return (labelFreq.get(b) ?? 0) - (labelFreq.get(a) ?? 0)
-    })
-    return arr.slice(0, 8)
-  })
+  const suggestions = $derived(suggestLabels(typed, labelFreq, (l) => issue.labels.includes(l)))
 
   const canCreate = $derived(Boolean(typed && !issue.labels.includes(typed)))
 

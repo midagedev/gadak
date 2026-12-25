@@ -24,8 +24,6 @@ const UNIFIED_PAGE_LIMIT = 6
 /** Server Search() uses 50 when the caller sends limit <= 0. */
 export const UNIFIED_FETCH_LIMIT = 50
 
-export type UnifiedStatus = 'idle' | 'pending' | 'loading' | 'ready' | 'error'
-
 export interface UnifiedHit {
   kind: 'issue' | 'page'
   key: string

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,18 +96,7 @@ func cmdMigrate(args []string) error {
 		return fmt.Errorf("workspace %q already exists — migrate only fills a new one (changing an existing workspace's origin is a new workspace)", target)
 	}
 
-	srcCfg, err := config.LoadFor(*from)
-	if err != nil {
-		return err
-	}
-	srcDBPath, err := config.DBPathFor(*from)
-	if err != nil {
-		return err
-	}
-	if _, err := os.Stat(srcDBPath); err != nil {
-		return fmt.Errorf("source workspace %q has no mirror yet — run `gadak --workspace %s sync` first", *from, *from)
-	}
-	srcDB, err := store.OpenReadOnly(srcDBPath)
+	srcCfg, srcDB, err := openMigrateSource(*from)
 	if err != nil {
 		return err
 	}
@@ -258,18 +248,7 @@ func migrateToLinear(target, from, team, projects string, limit int, dryRun, jso
 	if tcfg.OriginType() != config.OriginLinear {
 		return fmt.Errorf("workspace %q is not a Linear workspace (origin: %s) — --to linear writes through the Linear credential of the workspace it runs in", target, tcfg.OriginType())
 	}
-	srcCfg, err := config.LoadFor(from)
-	if err != nil {
-		return err
-	}
-	srcDBPath, err := config.DBPathFor(from)
-	if err != nil {
-		return err
-	}
-	if _, err := os.Stat(srcDBPath); err != nil {
-		return fmt.Errorf("source workspace %q has no mirror yet — run `gadak --workspace %s sync` first", from, from)
-	}
-	srcDB, err := store.OpenReadOnly(srcDBPath)
+	srcCfg, srcDB, err := openMigrateSource(from)
 	if err != nil {
 		return err
 	}
@@ -468,18 +447,7 @@ func migrateToJira(target, from, project, projects string, limit int, skipAttach
 	if !config.JiraFamily(tcfg.OriginType()) {
 		return fmt.Errorf("workspace %q is not a Jira workspace (origin: %s) — --to jira writes through the Jira credential of the workspace it runs in", target, tcfg.OriginType())
 	}
-	srcCfg, err := config.LoadFor(from)
-	if err != nil {
-		return err
-	}
-	srcDBPath, err := config.DBPathFor(from)
-	if err != nil {
-		return err
-	}
-	if _, err := os.Stat(srcDBPath); err != nil {
-		return fmt.Errorf("source workspace %q has no mirror yet — run `gadak --workspace %s sync` first", from, from)
-	}
-	srcDB, err := store.OpenReadOnly(srcDBPath)
+	srcCfg, srcDB, err := openMigrateSource(from)
 	if err != nil {
 		return err
 	}
@@ -571,4 +539,21 @@ func printMigrateToReport(w *os.File, from, target, dest string, dryRun bool,
 	if !dryRun {
 		fmt.Fprintf(w, "\nnext: gadak --workspace %s sync\n", target)
 	}
+}
+
+// openMigrateSource opens the workspace a migration reads, for reading only.
+func openMigrateSource(name string) (*config.Config, *sql.DB, error) {
+	cfg, err := config.LoadFor(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	path, err := config.DBPathFor(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err := os.Stat(path); err != nil {
+		return nil, nil, fmt.Errorf("source workspace %q has no mirror yet — run `gadak --workspace %s sync` first", name, name)
+	}
+	db, err := store.OpenReadOnly(path)
+	return cfg, db, err
 }

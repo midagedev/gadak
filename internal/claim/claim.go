@@ -225,7 +225,7 @@ func ResolveTransition(ctx context.Context, o Origin, req Request) (string, erro
 	if err != nil {
 		return "", err
 	}
-	id, err := transition.PickTransitionWith(req.Key, req.TransitionID, list, transition.PickOptions{StatusUse: req.StatusUse})
+	id, err := transition.PickTransition(req.Key, req.TransitionID, list, transition.PickOptions{StatusUse: req.StatusUse})
 	if err != nil {
 		return "", err
 	}

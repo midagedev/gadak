@@ -36,6 +36,9 @@ import { MENU_ORIGIN_TIMEOUT_MS } from '../web/src/lib/menu-loading'
  * route.fulfill's own `delay` option does not hold on this Playwright build
  * (measured: a 5000 ms delay answered in 8 ms), and the timer is unref'd so
  * it never holds the runner open after the page is gone.
+ *
+ * The page's clock is Playwright's, so the cap is moved past, not waited out
+ * (GDK-2236). It runs by itself between the moves, as the real one does.
  */
 
 /** Delay that outlives the test on both sides of the fix. */
@@ -47,6 +50,11 @@ async function stall(): Promise<void> {
     const timer = setTimeout(resolve, LONGER_THAN_THE_TEST_MS)
     timer.unref?.()
   })
+}
+
+/** Moves the page past the cap of a wait that is on screen. */
+async function passTheCap(page: Page): Promise<void> {
+  await page.clock.fastForward(MENU_ORIGIN_TIMEOUT_MS)
 }
 
 async function selectBulkRows(page: Page, n: number): Promise<void> {
@@ -75,6 +83,7 @@ test.describe('menu origin wait is capped (GDK-1566)', () => {
         json: { priorities: [{ id: '1', name: 'Highest' }] },
       })
     })
+    await page.clock.install()
     await gotoApp(page)
     await selectBulkRows(page, 2)
 
@@ -88,9 +97,8 @@ test.describe('menu origin wait is capped (GDK-1566)', () => {
     await expect(menu.getByText(en['common.loading'])).toBeVisible()
 
     // At the cap the wait must end: "Loading…" is gone…
-    await expect(menu.getByText(en['common.loading'])).toBeHidden({
-      timeout: MENU_ORIGIN_TIMEOUT_MS + 4_000,
-    })
+    await passTheCap(page)
+    await expect(menu.getByText(en['common.loading'])).toBeHidden({ timeout: 4_000 })
     // …replaced by the catalog's failure sentence and a Retry.
     await expect(menu.getByTestId('menu-load-error')).toHaveText(en['write.prioritiesFailed'])
     const retry = menu.getByTestId('menu-load-retry')
@@ -105,32 +113,36 @@ test.describe('menu origin wait is capped (GDK-1566)', () => {
   })
 
   test('status menu: an origin slower than the cap still opens on Retry (GDK-2136)', async ({ page }) => {
-    // The whole wait is real: longer than the cap, so the first wait must fail,
-    // and the Retry must be answered by the request already in flight. The one
-    // it adds, in case that one is dead, needs longer than this test waits.
+    // The first request is answered only after the Retry, so the first wait
+    // must fail and the Retry must be answered by the request already in
+    // flight. The one it adds, in case that one is dead, is never answered.
     const KEY = 'NMB-110'
     let asked = 0
+    let answerFirst = () => {}
+    const first = new Promise<void>((resolve) => (answerFirst = resolve))
     await page.route(`**/api/v1/issues/${KEY}/transitions/`, async (route) => {
       if (route.request().method() !== 'GET') return route.continue()
-      asked++
-      await new Promise((resolve) => setTimeout(resolve, MENU_ORIGIN_TIMEOUT_MS + 1_500))
+      await (++asked === 1 ? first : stall())
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         json: { transitions: [{ id: '31', name: 'Slow Done', to_status: 'Done', to_category: 'done' }] },
       })
     })
+    await page.clock.install()
     await gotoApp(page)
     await page.goto(`/#/?issue=${KEY}`)
     const panel = page.getByTestId('issue-detail-panel')
     await expect(panel).toBeVisible()
     await panel.getByTestId(DETAIL_TESTID.status).click()
+    await expect(panel.getByText(en['common.loading'])).toBeVisible()
+    await passTheCap(page)
     const retry = panel.getByTestId('menu-load-retry')
-    await expect(retry).toBeVisible({ timeout: MENU_ORIGIN_TIMEOUT_MS + 4_000 })
+    await expect(retry).toBeVisible({ timeout: 4_000 })
     await retry.click()
-    await expect(panel.getByRole('option', { name: 'Slow Done' })).toBeVisible({
-      timeout: MENU_ORIGIN_TIMEOUT_MS,
-    })
-    expect(asked, 'Retry adds one request to the slow one').toBe(2)
+    await expect.poll(() => asked, 'Retry adds one request to the slow one').toBe(2)
+    answerFirst()
+    await expect(panel.getByRole('option', { name: 'Slow Done' })).toBeVisible()
+    expect(asked).toBe(2)
   })
 })

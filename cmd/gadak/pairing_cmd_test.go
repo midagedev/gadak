@@ -21,6 +21,7 @@ import (
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jira"
 	"github.com/midagedev/gadak/internal/origin"
+	"github.com/midagedev/gadak/internal/pairflow"
 	"github.com/midagedev/gadak/internal/pairing"
 	"github.com/midagedev/gadak/internal/serveaddr"
 	"github.com/midagedev/gadak/internal/store"
@@ -973,8 +974,8 @@ func TestEndpointFromAdvertise(t *testing.T) {
 		"https://gadak.ts.net":   "https://gadak.ts.net",
 		"":                       "",
 	} {
-		if got := endpointFromAdvertise(in); got != want {
-			t.Fatalf("endpointFromAdvertise(%q) = %q, want %q", in, got, want)
+		if got := pairflow.EndpointFromAdvertise(in); got != want {
+			t.Fatalf("pairflow.EndpointFromAdvertise(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

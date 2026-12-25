@@ -26,18 +26,26 @@ func TestZeroRowDisplayNameWarning(t *testing.T) {
 	}
 }
 
+// oneSuggestion is the suggestion when there is exactly one, else "".
+func oneSuggestion(unknown string, columns []string) string {
+	if sug := suggestColumns(unknown, columns); len(sug) == 1 {
+		return sug[0]
+	}
+	return ""
+}
+
 func TestSuggestColumnIssueKey(t *testing.T) {
 	cols := []string{"key", "issue_type", "issue_type_id", "status", "status_id", "summary", "id"}
-	if got := suggestColumn("issue_key", cols); got != "key" {
+	if got := oneSuggestion("issue_key", cols); got != "key" {
 		t.Fatalf("issue_key → %q, want key", got)
 	}
-	if got := suggestColumn("keey", cols); got != "key" {
+	if got := oneSuggestion("keey", cols); got != "key" {
 		t.Fatalf("keey → %q, want key", got)
 	}
-	if got := suggestColumn("zzqx", cols); got != "" {
+	if got := oneSuggestion("zzqx", cols); got != "" {
 		t.Fatalf("zzqx → %q, want omit", got)
 	}
-	if got := suggestColumn("issue_type", cols); got != "" {
+	if got := oneSuggestion("issue_type", cols); got != "" {
 		t.Fatalf("exact match must not suggest, got %q", got)
 	}
 }
@@ -67,10 +75,10 @@ var demoIssuesColumns = []string{
 // description_text (both are right answers; the hint must not pick for the
 // caller). Ordered shortest first, then alphabetical.
 func TestSuggestColumnPrefixMisses(t *testing.T) {
-	if got := suggestColumn("created", demoIssuesColumns); got != "created_at" {
+	if got := oneSuggestion("created", demoIssuesColumns); got != "created_at" {
 		t.Errorf("created → %q, want created_at", got)
 	}
-	if got := suggestColumn("updated", demoIssuesColumns); got != "updated_at" {
+	if got := oneSuggestion("updated", demoIssuesColumns); got != "updated_at" {
 		t.Errorf("updated → %q, want updated_at", got)
 	}
 	want := []string{"description_adf", "description_text"}
@@ -257,17 +265,17 @@ func TestSuggestColumnSuffixMisses(t *testing.T) {
 		{"priority_name", "priority"},
 		{"assignee_email_address", "assignee_email"},
 	} {
-		if got := suggestColumn(tc.unknown, demoIssuesColumns); got != tc.want {
+		if got := oneSuggestion(tc.unknown, demoIssuesColumns); got != tc.want {
 			t.Errorf("%s → %q, want %q", tc.unknown, got, tc.want)
 		}
 	}
 	// The rules that were already there keep their answers: a prefix glued
 	// in front still resolves to the column it names, and a name that is a
 	// prefix of real columns still offers those.
-	if got := suggestColumn("issue_key", demoIssuesColumns); got != "key" {
+	if got := oneSuggestion("issue_key", demoIssuesColumns); got != "key" {
 		t.Errorf("issue_key → %q, want key", got)
 	}
-	if got := suggestColumn("created", demoIssuesColumns); got != "created_at" {
+	if got := oneSuggestion("created", demoIssuesColumns); got != "created_at" {
 		t.Errorf("created → %q, want created_at", got)
 	}
 }

@@ -1,4 +1,3 @@
-import type { ViewParamKey } from './view-config'
 
 /*
  * The URL's second job: naming where you are, not what you filter.
@@ -58,21 +57,6 @@ export const PLACE_PARAM_KEYS = [
   'dash',
 ] as const
 export type PlaceParamKey = (typeof PLACE_PARAM_KEYS)[number]
-
-/**
- * Closed view-param aliases. Owned by view-config (`VIEW_PARAM_KEYS` as const);
- * re-exported so `UrlParamKey` can name the closed view half without restating
- * the list. A new alias in view-config is a `ViewParamKey` by the compiler.
- */
-export type { ViewParamKey }
-
-/**
- * Every key the app gives meaning to: a place param, a view param, or a
- * discovered `f.<alias>` axis. The last is an open set — field discovery adds
- * axes at runtime — so `isViewParam` (view-config) stays the runtime
- * authority for that half; this union spells only the closed parts.
- */
-export type UrlParamKey = PlaceParamKey | ViewParamKey | `f.${string}`
 
 const PLACE_KEYS: ReadonlySet<string> = new Set(PLACE_PARAM_KEYS)
 

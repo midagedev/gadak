@@ -134,7 +134,7 @@ type Opts struct {
 	AccountID string // currentUser() body when set
 }
 
-// Identity is the configured Jira user ResolvePeople substitutes for currentUser().
+// Identity is the configured Jira user ResolveIdentity substitutes for currentUser().
 type Identity struct {
 	Email     string
 	AccountID string
@@ -170,7 +170,7 @@ type Issue struct {
 	SprintState    string
 }
 
-// Person is one identity ResolvePeople can match a JQL assignee/reporter
+// Person is one identity ResolveIdentity can match a JQL assignee/reporter
 // value against (email, display name, account id).
 type Person struct {
 	Email       string

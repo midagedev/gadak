@@ -2,15 +2,15 @@
 //
 // Until this module, the packaged shell socket rode tauri-plugin-websocket:
 // a process-wide `websocket:default` grant with no URL allowlist, so the
-// JS-side guards in transport.ts (inDialScope + assertPairedWsUrl) were
-// correctness guards, not a boundary — anything running in the webview
-// could call the plugin directly and dial any host on the internet. The
-// plugin is gone now; the socket is dialled HERE, from commands whose
-// only dial input is a session id: the URL is built from the pairing this
-// process stored at pair time (shell_pair_set), validated against the
-// same scope capabilities/default.json enforces for http, and given its
-// Bearer by reading the terminal token out of secure storage — the JS
-// side never names a URL and never sees the header.
+// JS-side guards in transport.ts were correctness guards, not a boundary —
+// anything running in the webview could call the plugin directly and dial
+// any host on the internet. The plugin is gone now; the socket is dialled
+// HERE, from commands whose only dial input is a session id: the URL is
+// built from the pairing this process stored at pair time
+// (shell_pair_set), validated against the same scope
+// capabilities/default.json enforces for http, and given its Bearer by
+// reading the terminal token out of secure storage — the JS side never
+// names a URL and never sees the header.
 //
 // The wire the webview sees is unchanged on purpose: events on `shell-ws`
 // carry the plugin's message shapes ({type:"Binary",data:[…]} /

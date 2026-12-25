@@ -756,8 +756,6 @@ export const VIEW_PARAM_KEYS = [
   LAYOUT_KEY,
 ] as const satisfies readonly StaticViewAlias[]
 
-export type ViewParamKey = (typeof VIEW_PARAM_KEYS)[number]
-
 /* ── Parse: URLSearchParams → ViewConfig ── */
 
 function splitList(v: string | null): string[] {
@@ -1156,27 +1154,4 @@ export function staleBandFor(
   if (ratio <= 2) return 'quiet'
   if (ratio <= 4) return 'mid'
   return 'loud'
-}
-
-/** Whether any filter is active (for save-view button). Callers decide whether to exclude q. */
-export function hasAnyFilter(f: ViewFilters): boolean {
-  for (const field of MULTI_FIELDS) if (f[field].length) return true
-  // `?? []` — callers can pass partial filters from saved views that predate
-  // the negation keys.
-  for (const field of NEGATION_FIELDS) if ((f[field] ?? []).length) return true
-  for (const alias in f.fields) if (f.fields[alias].length) return true
-  if (f.reopened || f.unassigned || f.stale || f.mine || f.delegated) return true
-  if (
-    f.created_from ||
-    f.created_to ||
-    f.updated_from ||
-    f.updated_to ||
-    f.due_from ||
-    f.due_to ||
-    f.resolved_from ||
-    f.resolved_to
-  )
-    return true
-  if (f.q.trim()) return true
-  return false
 }

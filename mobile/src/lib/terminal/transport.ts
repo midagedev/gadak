@@ -53,13 +53,6 @@ export interface ShellSocketOpts {
   connectNative?: NativeConnect
 }
 
-function effectivePort(u: URL): string {
-  if (u.port !== '') return u.port
-  if (u.protocol === 'https:' || u.protocol === 'wss:') return '443'
-  if (u.protocol === 'http:' || u.protocol === 'ws:') return '80'
-  return ''
-}
-
 function wsProtocolFor(httpProtocol: string): string | null {
   if (httpProtocol === 'https:') return 'wss:'
   if (httpProtocol === 'http:') return 'ws:'
@@ -91,35 +84,6 @@ const ENDPOINT_OUT_OF_SCOPE = 'shell endpoint is outside the app dialling scope'
  */
 export function assertAllowedShellEndpoint(endpoint: string): void {
   if (!inDialScope(endpoint, loopbackAllowedHere())) throw new Error(ENDPOINT_OUT_OF_SCOPE)
-}
-
-/**
- * Throws unless `url` addresses the paired endpoint's own origin.
- *
- * Defence in depth beside assertAllowedShellEndpoint: that one says "a host
- * this app may dial at all", this one says "the host this phone actually
- * paired with". Neither implies the other — the tailnet has many `.ts.net`
- * names and only one of them is yours.
- */
-export function assertPairedWsUrl(endpoint: string, url: string): void {
-  let expected: URL
-  let actual: URL
-  try {
-    expected = new URL(endpoint)
-    actual = new URL(url)
-  } catch {
-    throw new Error(ORIGIN_MISMATCH)
-  }
-  const want = wsProtocolFor(expected.protocol)
-  if (want === null || actual.protocol !== want) {
-    throw new Error(ORIGIN_MISMATCH)
-  }
-  if (actual.hostname !== expected.hostname) {
-    throw new Error(ORIGIN_MISMATCH)
-  }
-  if (effectivePort(actual) !== effectivePort(expected)) {
-    throw new Error(ORIGIN_MISMATCH)
-  }
 }
 
 /** `<endpoint>/api/v1/terminal/sessions/<id>/ws/` with http→ws, https→wss. */

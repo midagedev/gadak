@@ -326,19 +326,6 @@ func (c Client) ProjectRefusal() error {
 // HomeDoc is the user-scope directory as help and documentation write it.
 func (c Client) HomeDoc() string { return c.homeDoc }
 
-// ProjectDoc is the project-scope directory as documentation writes it, or ""
-// for a host that has none.
-func (c Client) ProjectDoc() string {
-	if !c.HasProjectScope() {
-		return ""
-	}
-	return filepath.Join(append(append([]string{}, c.projectRel...), SkillDir)...) + string(filepath.Separator)
-}
-
-// NoProjectWhy is the one-line reason this host has no project skill
-// directory, or "" when it has one.
-func (c Client) NoProjectWhy() string { return c.noProjectWhy }
-
 // Dest is HomeDest or ProjectDest.
 func (c Client) Dest(env Env, project bool) (string, error) {
 	if project {

@@ -1,10 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import {
   calendarDay,
-  explain,
   formatAbs,
   inRange,
-  startOfWeekMonday,
   utcZone,
   zoneNamed,
 } from './calendar'
@@ -46,22 +44,6 @@ describe('calendar owner (aligned with internal/calendar)', () => {
     expect(inRange('', 'date', null, '2026-09-01', seoul)).toBe(false)
     expect(inRange(null, 'date', null, null, seoul)).toBe(true)
     expect(inRange(null, 'date', '2026-08-18', null, seoul)).toBe(false)
-  })
-
-  test('explain reports the decision', () => {
-    expect(explain('2026-08-17T16:00:00.000Z', 'instant', seoul)).toEqual({
-      raw: '2026-08-17T16:00:00.000Z',
-      kind: 'instant',
-      zone: 'Asia/Seoul',
-      calendar_day: '2026-08-18',
-      ok: true,
-    })
-    expect(explain('2026-08-20', 'date', la).calendar_day).toBe('2026-08-20')
-  })
-
-  test('startOfWeekMonday in KST: Wed 08-19 01:00 → Mon 08-17', () => {
-    const now = new Date('2026-08-18T16:00:00.000Z')
-    expect(startOfWeekMonday(now, seoul)).toBe('2026-08-17')
   })
 
   test('formatAbs of a date-only string does not emit a time', () => {

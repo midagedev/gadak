@@ -9,7 +9,6 @@
 //     parse it as UTC midnight.
 //
 // Go and the web (web/src/lib/calendar.ts) implement the same rules.
-// Explain reports the decision so a mismatch is observable.
 package calendar
 
 import (
@@ -28,13 +27,6 @@ const (
 	// Date is a calendar day stored as YYYY-MM-DD.
 	Date
 )
-
-func (k Kind) String() string {
-	if k == Date {
-		return "date"
-	}
-	return "instant"
-}
 
 // Zone is the calendar used for Instant → day. Date values ignore it.
 type Zone struct {
@@ -73,29 +65,6 @@ func (z Zone) locOrLocal() *time.Location {
 
 // Location is the zone as the time package takes it.
 func (z Zone) Location() *time.Location { return z.locOrLocal() }
-
-// Name is the IANA / Local identifier Explain reports.
-func (z Zone) Name() string {
-	return z.locOrLocal().String()
-}
-
-// Decision is one Day conversion, for tests and debugging.
-type Decision struct {
-	Raw         string `json:"raw"`
-	Kind        string `json:"kind"`
-	Zone        string `json:"zone"`
-	CalendarDay string `json:"calendar_day"`
-	OK          bool   `json:"ok"`
-}
-
-// Explain reports how Day classified raw.
-func Explain(raw string, kind Kind, z Zone) Decision {
-	d := Decision{Raw: raw, Kind: kind.String(), Zone: z.Name()}
-	day, ok := Day(raw, kind, z)
-	d.CalendarDay = day
-	d.OK = ok
-	return d
-}
 
 // Day returns YYYY-MM-DD for raw, or false when it cannot be read.
 func Day(raw string, kind Kind, z Zone) (string, bool) {

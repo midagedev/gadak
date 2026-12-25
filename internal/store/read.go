@@ -551,7 +551,6 @@ func (db *DB) DetailWithDialect(ctx context.Context, key string, dialect adf.Dia
 		DescriptionADF:  rawOrNull(descADF),
 		DescriptionText: bodyText,
 		Comments:        []DetailComment{},
-		Attachments:     []DetailAttachment{},
 		History:         []DetailChange{},
 		LinkedIssues:    []DetailLink{},
 		// Created feeds Durations (GDK-590/591); json:"-" keeps it out of
@@ -616,21 +615,11 @@ func (db *DB) DetailWithDialect(ctx context.Context, key string, dialect adf.Dia
 		return nil, err
 	}
 
-	if err := each(ctx, db.sql, `
-		SELECT id, COALESCE(external_id,''), COALESCE(filename,''), COALESCE(mime_type,''),
-		       COALESCE(size,0), COALESCE(author,''), COALESCE(author_id,''), COALESCE(created_at,''),
-		       COALESCE(url,'')
-		FROM attachments WHERE item_id = ? ORDER BY created_at, id`,
-		func(rows *sql.Rows) error {
-			var a DetailAttachment
-			if err := rows.Scan(&a.ID, &a.ExternalID, &a.Filename, &a.MimeType, &a.Size, &a.Author, &a.AuthorID, &a.CreatedAt, &a.URL); err != nil {
-				return err
-			}
-			d.Attachments = append(d.Attachments, a)
-			return nil
-		}, itemID); err != nil {
+	attachments, err := db.attachmentsOf(ctx, itemID)
+	if err != nil {
 		return nil, err
 	}
+	d.Attachments = attachments
 
 	if err := each(ctx, db.sql, `
 		SELECT COALESCE(at,''), COALESCE(author,''), COALESCE(author_id,''), COALESCE(field,''),
@@ -1319,21 +1308,7 @@ func (db *DB) PageDetail(ctx context.Context, key string) (*PageDetail, error) {
 		return nil, err
 	}
 
-	// Page attachments: the same SELECT the issue detail runs, over the same
-	// table — item_id is the only thing that differs (GDK-1541).
-	if err := each(ctx, db.sql, `
-		SELECT id, COALESCE(external_id,''), COALESCE(filename,''), COALESCE(mime_type,''),
-		       COALESCE(size,0), COALESCE(author,''), COALESCE(author_id,''), COALESCE(created_at,''),
-		       COALESCE(url,'')
-		FROM attachments WHERE item_id = ? ORDER BY created_at, id`,
-		func(rows *sql.Rows) error {
-			var a DetailAttachment
-			if err := rows.Scan(&a.ID, &a.ExternalID, &a.Filename, &a.MimeType, &a.Size, &a.Author, &a.AuthorID, &a.CreatedAt, &a.URL); err != nil {
-				return err
-			}
-			d.Attachments = append(d.Attachments, a)
-			return nil
-		}, itemID); err != nil {
+	if d.Attachments, err = db.attachmentsOf(ctx, itemID); err != nil {
 		return nil, err
 	}
 
@@ -1962,6 +1937,26 @@ func (db *DB) HasSource(ctx context.Context, id string) (bool, error) {
 	var n int
 	err := db.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM sources WHERE id = ?`, id).Scan(&n)
 	return n > 0, err
+}
+
+// attachmentsOf reads one item's attachments, issue and page alike (GDK-1541).
+// Never nil: a detail answers [] and not null.
+func (db *DB) attachmentsOf(ctx context.Context, itemID string) ([]DetailAttachment, error) {
+	out := []DetailAttachment{}
+	err := each(ctx, db.sql, `
+		SELECT id, COALESCE(external_id,''), COALESCE(filename,''), COALESCE(mime_type,''),
+		       COALESCE(size,0), COALESCE(author,''), COALESCE(author_id,''), COALESCE(created_at,''),
+		       COALESCE(url,'')
+		FROM attachments WHERE item_id = ? ORDER BY created_at, id`,
+		func(rows *sql.Rows) error {
+			var a DetailAttachment
+			if err := rows.Scan(&a.ID, &a.ExternalID, &a.Filename, &a.MimeType, &a.Size, &a.Author, &a.AuthorID, &a.CreatedAt, &a.URL); err != nil {
+				return err
+			}
+			out = append(out, a)
+			return nil
+		}, itemID)
+	return out, err
 }
 
 // each is the query-rows-and-scan boilerplate, once.

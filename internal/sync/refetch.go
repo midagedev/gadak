@@ -66,7 +66,7 @@ func (r *refetchSet) note(b builtIssue) {
 		r.dirty = true
 	case !r.full:
 		r.full = true
-		r.logf("links: more than %s issues could not be read whole — run `gadak sync --full` once the site answers again", formatCount(refetchMax))
+		r.logf("links: more than %s issues could not be read whole — run `gadak sync --full` once the site answers again", FormatCount(refetchMax))
 	}
 }
 

@@ -6,7 +6,6 @@ import { messages } from './i18n/catalog'
 import {
   COMMANDS,
   collectLabelKeys,
-  dumpKeyBindings,
   duplicateBindingKeys,
   helpSections,
   resolveGlobalKey,
@@ -82,17 +81,7 @@ describe('integrity checkers FAIL when the contract is violated', () => {
   })
 })
 
-describe('dumpKey', () => {
-  test('dumpKeyBindings answers what s is bound to', () => {
-    const dump = dumpKeyBindings('s')
-    expect(dump).toBe(
-      [
-        's\tlist-status\tscope=list\tkeymap\tpalette:a:triage-status\tlist:shortcuts.listStatus',
-        's\tdetail-status\tscope=detail\tkeymap\t-\tdetail:shortcuts.focusStatus',
-      ].join('\n'),
-    )
-  })
-
+describe('help sections', () => {
   test('helpSections keep the previous group order and compose glyph', () => {
     const sections = helpSections('⌘')
     expect(sections.map((s) => s.titleKey)).toEqual([

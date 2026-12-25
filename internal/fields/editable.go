@@ -252,8 +252,7 @@ func CanonicalKey(s string) string {
 
 // IsIssueKey canonicalizes (CanonicalKey) and then checks the shape
 // (IssueKeyLiteral) — the exact composition the "does this look like an
-// issue key" sites used to spell by hand; cmd/gadak's looksLikeIssueKey was
-// the first to fold.
+// issue key" sites used to spell by hand.
 func IsIssueKey(s string) bool {
 	return IssueKeyLiteral(CanonicalKey(s))
 }

@@ -35,30 +35,6 @@ export function zoneNamed(id: string): CalendarZone {
 
 const YMD = /^(\d{4}-\d{2}-\d{2})/
 
-export interface CalendarDecision {
-  raw: string
-  kind: DateKind
-  zone: string
-  calendar_day: string
-  ok: boolean
-}
-
-/** Report how calendarDay classified raw. */
-export function explain(
-  raw: string | null | undefined,
-  kind: DateKind,
-  zone: CalendarZone = localZone(),
-): CalendarDecision {
-  const day = calendarDay(raw, kind, zone)
-  return {
-    raw: raw ?? '',
-    kind,
-    zone: zone.id,
-    calendar_day: day ?? '',
-    ok: day != null,
-  }
-}
-
 /** YYYY-MM-DD for a stored value, or null when unreadable. */
 export function calendarDay(
   raw: string | null | undefined,
@@ -108,21 +84,6 @@ function compareBound(raw: string, day: string, kind: DateKind, bound: string, z
 /** Whether a range bound is a time rather than a whole day. */
 export function isTimeBound(bound: string): boolean {
   return bound.length > 10
-}
-
-/** ISO date of this week's Monday in zone. */
-export function startOfWeekMonday(now: Date = new Date(), zone: CalendarZone = localZone()): string {
-  const weekday = new Intl.DateTimeFormat('en-US', { timeZone: zone.id, weekday: 'short' }).format(now)
-  const offset = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 }[weekday]
-  if (offset == null) return calendarDay(now.toISOString(), 'instant', zone) ?? ''
-  const today = calendarDay(now.toISOString(), 'instant', zone)
-  if (!today) return ''
-  const [y, m, d] = today.split('-').map(Number)
-  const mon = new Date(Date.UTC(y, m - 1, d - offset))
-  const yy = mon.getUTCFullYear()
-  const mm = String(mon.getUTCMonth() + 1).padStart(2, '0')
-  const dd = String(mon.getUTCDate()).padStart(2, '0')
-  return `${yy}-${mm}-${dd}`
 }
 
 /**

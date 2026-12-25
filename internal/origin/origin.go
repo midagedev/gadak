@@ -293,13 +293,22 @@ func transportWiki(tr http.RoundTripper) *confluence.Client {
 	return w
 }
 
-func pairedJira(cfg *config.Config, rem *pairing.Remote) (*jira.Client, error) {
+// pairedTransport carries the actor stamp of the serve's passthrough requests.
+func pairedTransport(cfg *config.Config, rem *pairing.Remote) (*serveOriginTransport, error) {
 	tr, err := newRemoteOriginTransport(rem.Endpoint, rem.Token)
 	if err != nil {
 		return nil, err
 	}
 	if a, ok := config.ResolveActor(cfg); ok {
 		tr.actor, tr.actorName, tr.actorKind = a.Slug, a.Name, a.Kind
+	}
+	return tr, nil
+}
+
+func pairedJira(cfg *config.Config, rem *pairing.Remote) (*jira.Client, error) {
+	tr, err := pairedTransport(cfg, rem)
+	if err != nil {
+		return nil, err
 	}
 	c := transportJira(tr)
 	c.HTTP.Timeout = httppolicy.Timeout(cfg.RequestTimeoutSec)
@@ -309,12 +318,9 @@ func pairedJira(cfg *config.Config, rem *pairing.Remote) (*jira.Client, error) {
 // pairedWiki is Wiki's paired twin: the serve's Confluence passthrough
 // with the same Bearer and the same actor stamp.
 func pairedWiki(cfg *config.Config, rem *pairing.Remote) (*confluence.Client, error) {
-	tr, err := newRemoteOriginTransport(rem.Endpoint, rem.Token)
+	tr, err := pairedTransport(cfg, rem)
 	if err != nil {
 		return nil, err
-	}
-	if a, ok := config.ResolveActor(cfg); ok {
-		tr.actor, tr.actorName, tr.actorKind = a.Slug, a.Name, a.Kind
 	}
 	w := transportWiki(tr)
 	w.HTTP.Timeout = httppolicy.Timeout(cfg.RequestTimeoutSec)

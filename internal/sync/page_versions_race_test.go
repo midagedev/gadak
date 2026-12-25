@@ -19,9 +19,9 @@ import (
 // ReplacePageVersions hit the page_versions→items FOREIGN KEY and the whole
 // wiki pass died with it — five spaces gone from the mirror. Missing
 // history degrades the mirror; it must not break the pass, for the store
-// exactly as for the network (collectPageVersions' own contract). Here the
+// exactly as for the network (fetchPageVersions' own contract). Here the
 // item never existed at all, which is the same state the race leaves.
-func TestCollectPageVersionsSurvivesVanishedItem(t *testing.T) {
+func TestPageVersionsSurviveVanishedItem(t *testing.T) {
 	db, err := store.Open(filepath.Join(t.TempDir(), "gadak.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -46,9 +46,12 @@ func TestCollectPageVersionsSurvivesVanishedItem(t *testing.T) {
 
 	var logs []string
 	opts := Options{Log: func(s string) { logs = append(logs, s) }}
+	rows, err := fetchPageVersions(context.Background(), c, db, opts.logf, "conf:9999", "9999", 2)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("fetchPageVersions = %d rows, %v; want 2", len(rows), err)
+	}
 	// "conf:9999" has no items row: the FK on page_versions.item_id fails.
-	err = collectPageVersions(context.Background(), c, db, opts, "conf:9999", "9999", 2)
-	if err != nil {
+	if err := writePageVersions(context.Background(), db, opts.logf, "conf:9999", "9999", rows); err != nil {
 		t.Fatalf("a stamp write that fails must not fail the pass; got %v", err)
 	}
 	found := false
@@ -64,7 +67,10 @@ func TestCollectPageVersionsSurvivesVanishedItem(t *testing.T) {
 	// A cancelled context is the caller stopping, and still propagates.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := collectPageVersions(ctx, c, db, opts, "conf:9999", "9999", 3); err == nil {
-		t.Fatal("a cancelled context must propagate")
+	if _, err := fetchPageVersions(ctx, c, db, opts.logf, "conf:9999", "9999", 3); err == nil {
+		t.Fatal("a cancelled context must propagate from the read")
+	}
+	if err := writePageVersions(ctx, db, opts.logf, "conf:9999", "9999", rows); err == nil {
+		t.Fatal("a cancelled context must propagate from the write")
 	}
 }

@@ -785,15 +785,6 @@ export interface BoardsResponse {
   boards: BoardRow[]
 }
 
-/** The 409 body a sprint cut gets back when several boards carry sprints
- *  (GDK-1713): the rows the picker is built from, plus the report's own
- *  sentence for a surface that has only a line to print. */
-export interface AmbiguousBoardBody {
-  error: 'ambiguous_board'
-  message: string
-  boards: { id: number; name: string }[]
-}
-
 /* ── Mirrored wiki pages (docs) ── */
 
 /** One mirrored wiki page, without body. Sidebar rows and search hits use this. */

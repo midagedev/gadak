@@ -1414,11 +1414,12 @@ func TestFormatCount(t *testing.T) {
 		999:     "999",
 		1000:    "1,000",
 		6543:    "6,543",
+		12345:   "12,345",
 		1234567: "1,234,567",
 	}
 	for n, want := range cases {
-		if got := formatCount(n); got != want {
-			t.Errorf("formatCount(%d) = %q, want %q", n, got, want)
+		if got := FormatCount(n); got != want {
+			t.Errorf("FormatCount(%d) = %q, want %q", n, got, want)
 		}
 	}
 }

@@ -104,7 +104,7 @@ func RunConfluence(ctx context.Context, cfg *config.Config, db *store.DB, opts O
 // pageFetch is one pooled fetch's whole product: the mapped page record, the
 // space name it carries, its freshest stamp, and the version-history rows the
 // worker read alongside the body (nil when none were needed — the same rule
-// collectPageVersions applies). gone marks an ErrNotFound body — the page
+// fetchPageVersions applies). gone marks an ErrNotFound body — the page
 // left between listing and fetch — and carries that error for the skip log;
 // it is not a failure. Any other fetch error comes back as the fetch's error
 // proper and fails the pass (fetchOrdered's errgroup rule). commitBatch
@@ -469,7 +469,7 @@ func (p *confluencePass) commitBatch(batch []pageFetch, batchSpaces []store.Spac
 	if p.opts.Progress != nil {
 		p.opts.Progress(p.res.Fetched, p.res.Changed)
 	}
-	p.opts.logf("  confluence: %s pages", formatCount(p.res.Fetched))
+	p.opts.logf("  confluence: %s pages", FormatCount(p.res.Fetched))
 	return nil
 }
 
@@ -1909,10 +1909,9 @@ func isUnsupportedEndpoint(err error) bool {
 	return api.Status == http.StatusNotImplemented
 }
 
-// collectPageVersions fetches history stamps for one page and writes them.
-// Since GDK-1673 it is the composition of the two pool halves — read in a
-// worker (fetchPageVersions), write in the committer (writePageVersions) —
-// and remains the definition of the whole operation for one-off callers.
+// fetchPageVersions reads the history stamps of one page, run inside a fetch
+// pool worker (GDK-1673): the stored-stamp check is a WAL read and the
+// history GET is one pooled request. logf is the serialized pool logger.
 //
 // Incremental rule: refetch only when page_versions has no row for the
 // incoming version number. An unchanged version cannot have grown new
@@ -1920,27 +1919,10 @@ func isUnsupportedEndpoint(err error) bool {
 // page spend no extra GET. A missing stamp (first mirror, or a version
 // bump) spends one GET.
 //
-// Nothing here fails the pass. Missing history degrades the mirror, it does
-// not break it — and that has to hold for the store as much as the network,
-// because a page whose stamps could not be written is in exactly the same
-// state as one whose stamps could not be fetched. Only a cancelled context
-// propagates: that is the caller stopping, not a mirror hiccup.
-func collectPageVersions(ctx context.Context, c *confluence.Client, db *store.DB, opts Options, itemID, pageID string, incomingVer int) error {
-	rows, err := fetchPageVersions(ctx, c, db, opts.logf, itemID, pageID, incomingVer)
-	if err != nil {
-		return err
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	return writePageVersions(ctx, db, opts.logf, itemID, pageID, rows)
-}
-
-// fetchPageVersions is collectPageVersions's read half, run inside a fetch
-// pool worker (GDK-1673): the stored-stamp check is a WAL read and the
-// history GET is one pooled request. logf is the serialized pool logger.
-// The degrade contract is collectPageVersions's — nothing fails the pass
-// except a cancelled context.
+// Nothing here or in writePageVersions fails the pass. Missing history
+// degrades the mirror, it does not break it — and that has to hold for the
+// store as much as the network. Only a cancelled context propagates: that is
+// the caller stopping, not a mirror hiccup.
 func fetchPageVersions(ctx context.Context, c *confluence.Client, db *store.DB, logf func(string, ...any), itemID, pageID string, incomingVer int) ([]store.PageVersion, error) {
 	if itemID == "" || pageID == "" {
 		return nil, nil
@@ -1984,7 +1966,7 @@ func fetchPageVersions(ctx context.Context, c *confluence.Client, db *store.DB, 
 	return rows, nil
 }
 
-// writePageVersions is collectPageVersions's write half, run in the
+// writePageVersions stores what fetchPageVersions read, run in the
 // committer after the batch's items rows exist (page_versions→items FK).
 // Same degrade rule as the read half: a store failure logs and never fails
 // the pass — the GDK-1307 race (the item pruned between upsert and stamp
