@@ -49,7 +49,8 @@ somebody else added in the meantime ([GDK-2158]). When a description changed whi
 you were writing, gadak stops, shows you their text and keeps yours ([GDK-2159]).
 Changing one word in a description no longer flattens its tables, bold text or
 Linear checklists, and a line like `[API]: passed` no longer disappears
-([GDK-2155], [GDK-2156], [GDK-2157]). A title, a comment or a page comment you were
+([GDK-2155], [GDK-2156], [GDK-2157]). A Windows path such as `\\nas\models` keeps both
+its backslashes, on screen and after an edit ([GDK-2256]). A title, a comment or a page comment you were
 writing stays with its own issue or page when you move to another one
 ([GDK-2216], [GDK-2217], [GDK-2218]), and the text of a new issue is still there
 after you close its window or reload the page ([GDK-2248]). The status menu for
@@ -2191,3 +2192,4 @@ priority sorting keyed on `priority_rank`.
 [GDK-2235]: https://gadak.dev/backlog/#/?ks=GDK-2235
 [GDK-2242]: https://gadak.dev/backlog/#/?ks=GDK-2242
 [GDK-2248]: https://gadak.dev/backlog/#/?ks=GDK-2248
+[GDK-2256]: https://gadak.dev/backlog/#/?ks=GDK-2256

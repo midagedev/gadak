@@ -54,7 +54,8 @@ func MarkdownDoc(src string) map[string]any {
 }
 
 type conv struct {
-	src []byte
+	src   []byte
+	paths *winPaths // of src, made when a text is read
 	// Placeholder substitution (preserve.go). substitute is on for
 	// MarkdownDocWith; base is the current body's preserved nodes, used the
 	// markers consumed so far, parent the type of the block being filled,
@@ -351,7 +352,15 @@ func (c *conv) inlines(parent ast.Node, marks []any) []any {
 		case *ast.Text:
 			seg := string(v.Segment.Value(c.src))
 			if !v.IsRaw() {
-				seg = resolveEscapes(seg)
+				if c.paths == nil {
+					c.paths = newWinPaths(c.src)
+				}
+				seg = resolveEscapesIn(c.paths, v.Segment.Start, v.Segment.Stop)
+				// The backslash that ends a line makes a break of it; the one
+				// that ends a path stays as well.
+				if end := v.Segment.Stop; v.HardLineBreak() && end < len(c.src) && c.src[end] == '\\' && c.paths.literal(end) {
+					seg += `\`
+				}
 			}
 			out = append(out, textNode(seg, marks)...)
 			if v.HardLineBreak() || v.SoftLineBreak() {
@@ -455,15 +464,23 @@ func typedTarget(url, title []byte) string {
 
 // resolveEscapes does for a text segment what goldmark's HTML writer would:
 // a backslash before ASCII punctuation is dropped, an entity reference is
-// decoded. The parser leaves both in the segment.
+// decoded. The parser leaves both in the segment. A backslash of a Windows path
+// stays.
 func resolveEscapes(s string) string {
+	return resolveEscapesIn(newWinPaths([]byte(s)), 0, len(s))
+}
+
+// resolveEscapesIn does it for src[from:to], where the path that a segment is
+// the middle of can be seen.
+func resolveEscapesIn(paths *winPaths, from, to int) string {
+	s := string(paths.src[from:to])
 	if !strings.ContainsAny(s, "\\&") {
 		return s
 	}
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		ch := s[i]
-		if ch == '\\' && i+1 < len(s) && util.IsPunct(s[i+1]) {
+		if ch == '\\' && i+1 < len(s) && util.IsPunct(s[i+1]) && !paths.literal(from+i) {
 			b.WriteByte(s[i+1])
 			i++
 			continue
