@@ -99,44 +99,44 @@ Markers:
 | **Surface** · in-process origin (no network to the tracker) | —[^101] | —[^101] | —[^101] | ✅[^102] |
 | **Surface** · config.json `capabilities` — the origin's statement of its own abilities (GDK-1152) | ✅[^152] | ✅[^153] | ✅[^154] | ✅[^155] |
 
-[^1]: Atlassian Cloud REST (`internal/jira/client.go:116`), mirrored by the
-    Jira-family sync pass (`internal/sync/run.go:50`, `internal/sync/sync.go:165`).
+[^1]: Atlassian Cloud REST (`internal/jira/client.go:119`), mirrored by the
+    Jira-family sync pass (`internal/sync/run.go:50`, `internal/sync/sync.go:168`).
 
 [^2]: Read-only GraphQL at `api.linear.app` (`internal/linear/client.go`),
     mirrored by the Linear pass (`internal/sync/run.go:62`,
     `internal/sync/linear.go`).
 
 [^3]: The same Jira-family pass, answered in-process by the origin
-    (`internal/origin/transport.go:78`) or by a paired serve (`:238`).
+    (`internal/origin/transport.go:93`) or by a paired serve (`:238`).
 
 [^4]: Runs on the mirror — SQLite FTS over `issues_full`, origin-agnostic
-    (`cmd/gadak/agent_search.go:66`).
+    (`cmd/gadak/agent_search.go:67`).
 
 [^5]: The mirror's schema is the contract (`specs/000-product/data-model.md`);
     queries never touch the origin.
 
 [^6]: Same schema, but columns Linear does not map (issue type, components,
     fix versions, custom fields) read empty/NULL
-    (`internal/sync/linear.go:387`, `internal/linear/MAPPING.md`). The sprint
+    (`internal/sync/linear.go:405`, `internal/linear/MAPPING.md`). The sprint
     columns are mapped from Cycle (footnote 33); `epic_key` is the parent
     chain only — Linear Projects stay unmapped.
 
 [^7]: The documented JQL subset (`docs/decisions/0007-jql-subset.md`),
-    evaluated in-memory over mirror rows (`cmd/gadak/agent_search.go:200`) — the
+    evaluated in-memory over mirror rows (`cmd/gadak/agent_search.go:212`) — the
     origin is not queried, so the subset is the same on every origin.
 
 [^8]: Same in-memory evaluation; a clause over a column Linear does not
     populate matches nothing rather than erroring. A project key or a person
     that the mirror does not hold is named as not applied.
 
-[^9]: Comments mirror with the issue (`internal/sync/sync.go:1320`).
+[^9]: Comments mirror with the issue (`internal/sync/sync.go:1377`).
 
 [^10]: Fetched as follow-up passes after the issue list — comments, labels,
-    attachments each round-trip once (`internal/sync/linear.go:113`); comment
+    attachments each round-trip once (`internal/sync/linear.go:123`); comment
     bodies are Linear markdown.
 
 [^11]: Serve proxies `cfg.Site + /rest/api/3/attachment/content/{id}`
-    (`internal/server/attachment.go:315`), passing the browser's `Range`
+    (`internal/server/attachment.go:321`), passing the browser's `Range`
     through and relaying 206. Measured against a live Cloud site: the media
     target advertises `Accept-Ranges: bytes` and answers `bytes=100-199`
     with 206 and the right slice, on an image and on a 33 MB QuickTime
@@ -146,18 +146,18 @@ Markers:
     ([^13]).
 
 [^12]: Serve fetches `uploads.linear.app` with the workspace's Linear API key
-    (`internal/server/attachment.go:560`).
+    (`internal/server/attachment.go:586`).
 
 [^13]: The origin serves the bytes from disk with `Accept-Ranges` and an
     `ETag` (`issuetap/docs/COMPATIBILITY.md:77`) and serve streams them
     through `origin.Client`, passing `Range` on and relaying 206
-    (`internal/server/attachment.go:793`) — so seeking in a video works on
+    (`internal/server/attachment.go:835`) — so seeking in a video works on
     the path that does not go through the byte cache (GDK-1617). Until
     GDK-1613 the proxy concatenated `cfg.Site`, which a Built-in workspace
     does not have — every view answered 502 on both transports, in-process
     and paired.
 
-[^14]: Changelog events (`internal/jira/client.go:264`) feed
+[^14]: Changelog events (`internal/jira/client.go:286`) feed
     `status_changed_at` and `reopen_count`, and since v43 `started_at` /
     `cycle_hours` — all four derive from the same history in one owner
     (`internal/store/derive.go`); time-in-status is computed from
@@ -166,14 +166,14 @@ Markers:
 
 [^15]: Linear's read path carries no state history — `status_changed_at`,
     `reopen_count` and `reopened_at` stay NULL
-    (`internal/sync/linear.go:54`). Every Linear batch says so
-    (`Batch.NoHistory`, `internal/sync/linear.go:173`, `:586`), which is what
+    (`internal/sync/linear.go:56`). Every Linear batch says so
+    (`Batch.NoHistory`, `internal/sync/linear.go:183`, `:586`), which is what
     stops the born-in-progress rule from guessing a start off an empty
     changelog. The flow columns do fill: the issue's own `startedAt` /
     `completedAt` / `canceledAt` stamps ride the batch as Derive hints
-    (`internal/sync/linear.go:446`), and the NoHistory hint rule fills
+    (`internal/sync/linear.go:464`), and the NoHistory hint rule fills
     `started_at` / `resolved_at` / `cycle_hours` from them
-    (`internal/store/derive.go:262`). A stamp is not a timeline — no
+    (`internal/store/derive.go:258`). A stamp is not a timeline — no
     synthetic changelog comes from it. An existing mirror row fills when its
     Linear `updated_at` next moves; a full sync re-reads but does not
     rewrite unchanged rows (`Batch.Force` is write-through only).
@@ -182,7 +182,7 @@ Markers:
     (`issuetap/docs/COMPATIBILITY.md:66`); the same columns derive from it.
 
 [^17]: `issuelinks` in the issue payload plus the link-type catalog
-    (`internal/jira/write.go:237`, `:215`).
+    (`internal/jira/write.go:240`, `:215`).
 
 [^18]: The write half refuses with `ErrNoIssueLinks`
     (`internal/origin/writer.go:143`); reading relations is [^106].
@@ -201,32 +201,32 @@ Markers:
     workspace the rows update when `ref`/`link` writes, not on sync
     (`internal/origin/writer.go:246`). A remote link whose URL is a GitHub
     pull request also feeds the issue's `linked_prs`, on the CLI and in the
-    app (`internal/server/read.go:562`).
+    app (`internal/server/read.go:564`).
 
 [^22]: Opt-in: `dev_status` in config gates the fetch and the panel
-    (`internal/sync/sync.go:1433`).
+    (`internal/sync/sync.go:1506`).
 
 [^23]: Linear exposes no development panel to mirror — the Linear record
     builder has no dev-link half (`internal/sync/linear.go`).
 
-[^24]: Always fetched, embedded or paired (`internal/sync/sync.go:1945`);
+[^24]: Always fetched, embedded or paired (`internal/sync/sync.go:2031`);
     `dev link|deploy|build` writes pass through (`cmd/gadak/dev.go:55`,
     `issuetap/docs/COMPATIBILITY.md:78`).
 
-[^25]: Mirrored with the issue row (`internal/sync/sync.go:1320`).
+[^25]: Mirrored with the issue row (`internal/sync/sync.go:1377`).
 
-[^26]: Labels arrive as a follow-up fetch (`internal/sync/linear.go:116`).
+[^26]: Labels arrive as a follow-up fetch (`internal/sync/linear.go:126`).
 
 [^27]: Not a Linear concept in gadak's mapping — the columns stay empty
-    (`internal/sync/linear.go:387`).
+    (`internal/sync/linear.go:405`).
 
 [^28]: A per-project catalog derived from the project's issues
     (`issuetap/docs/COMPATIBILITY.md:62`).
 
-[^29]: `GET /project/{key}/versions` (`internal/jira/write.go:185`).
+[^29]: `GET /project/{key}/versions` (`internal/jira/write.go:188`).
 
 [^30]: `ErrNoVersionCatalog` (`internal/origin/writer.go:142`); the columns
-    stay empty (`internal/sync/linear.go:387`).
+    stay empty (`internal/sync/linear.go:405`).
 
 [^31]: The catalog is derived from the project's issues, and this is the one
     origin where a write may mint a version by name (GDK-678,
@@ -238,13 +238,13 @@ Markers:
     bean — both are read, and the state is lowercased so `active` means the
     same thing on either (`internal/sync/sprint.go:196`, GDK-1650). The
     state on an issue row is re-derived from the `sprints` table on every
-    tick (`internal/store/write.go:1997`, GDK-1661): a sprint closing moves
+    tick (`internal/store/write.go:2041`, GDK-1661): a sprint closing moves
     no `updated` on the done issues that stay in it, so the projection
     alone went stale.
 
 [^33]: Linear's Cycle is the sprint, and it maps whole (GDK-1667).
     `Issue.cycle { id number name startsAt endsAt completedAt }` fills the
-    three columns (`internal/sync/linear.go:433`); the state is derived from
+    three columns (`internal/sync/linear.go:451`); the state is derived from
     the dates rather than stored — `completedAt` set or `endsAt` past is
     `closed`, a window containing now is `active`, a future `startsAt` is
     `future` (`internal/linear/client.go:636`). Cycle UUIDs become the
@@ -257,11 +257,11 @@ Markers:
 
 [^135]: `/rest/agile/1.0/board` and `/board/{id}/sprint`, which answer the same
     shape on Cloud and Server — measured on Jira Software 11.3.11 DC
-    (`internal/jira/agile.go:17`, `internal/sync/agile.go:29`, GDK-1654). A
+    (`internal/jira/agile.go:17`, `internal/sync/agile.go:30`, GDK-1654). A
     site without Jira Software has no Agile API and syncs no boards; that is
     silent, not an error. With `projects` configured the boards are listed
     per project (`?projectKeyOrId=`), and kanban boards are not asked for
-    sprints (`internal/sync/agile.go:147`, GDK-2069).
+    sprints (`internal/sync/agile.go:160`, GDK-2069).
 
 [^136]: `gadak sprint` (`cmd/gadak/sprint.go:42`) over
     `POST /rest/agile/1.0/sprint/{id}/issue`, `/backlog/issue`, `/sprint` and
@@ -269,7 +269,7 @@ Markers:
     change re-reads the sprint listing and the issues that were in it, so the
     mirror states what the origin holds rather than what gadak sent.
 
-[^35]: `GET /field` catalog (`internal/jira/client.go:465`); editable kinds
+[^35]: `GET /field` catalog (`internal/jira/client.go:464`); editable kinds
     `text`, `number`, `date`, `option`, `user`, `multi_option` /
     `version_array`, gated by the issue's editmeta and the configured field
     allowlist. Cascading selects and textarea custom fields have no editor.
@@ -277,9 +277,9 @@ Markers:
     option by id or by display label (case- and whitespace-insensitive);
     an unknown label is refused with the valid set and an ambiguous one
     with the matching `label (id)` candidates, never resolved to the first
-    hit (`cmd/gadak/edit.go:1129`). A multi-valued field takes the flag
+    hit (`cmd/gadak/edit.go:1157`). A multi-valued field takes the flag
     repeated; repeating a single-valued one is refused
-    (`cmd/gadak/edit.go:1075`).
+    (`cmd/gadak/edit.go:1103`).
 
 [^36]: No custom-field mapping exists (`internal/linear/MAPPING.md`).
 
@@ -287,14 +287,14 @@ Markers:
     field-creation route (`issuetap/docs/COMPATIBILITY.md:73` — "fixture
     custom fields").
 
-[^38]: From create/edit metadata (`internal/jira/write.go:383`, `:358`).
+[^38]: From create/edit metadata (`internal/jira/write.go:411`, `:358`).
 
 [^39]: `issue_type` maps from nothing (`internal/linear/MAPPING.md:82`).
 
 [^40]: Editable set with allowed values (`issuetap/docs/COMPATIBILITY.md:73`).
 
 [^41]: `parent_key` mirrors the direct parent; `epic_key` (nearest
-    hierarchy-level-1 ancestor) is derived at sync (`internal/sync/sync.go:1401`).
+    hierarchy-level-1 ancestor) is derived at sync (`internal/sync/sync.go:1474`).
 
 [^42]: `parent_key` is a true mapping from `Issue.parent`; `epic_key` stays
     NULL — "epic" is a Jira-ism that would lie whenever a team nests
@@ -303,40 +303,40 @@ Markers:
 [^43]: A parent must exist and sit exactly one hierarchy level above the child
     (`issuetap/docs/COMPATIBILITY.md:76`).
 
-[^44]: Confluence Cloud through the wiki client (`internal/origin/origin.go:556`,
+[^44]: Confluence Cloud through the wiki client (`internal/origin/origin.go:555`,
     `internal/sync/confluence.go`). A team-spaces fix landed on main after
     this table's base (17e48607).
 
 [^45]: Linear provides no wiki — the client refuses with one sentence
-    (`internal/origin/origin.go:75`).
+    (`internal/origin/origin.go:74`).
 
 [^46]: `/wiki/rest/api` spaces, CQL, pages, versions, comments
     (`issuetap/docs/COMPATIBILITY.md:79–83`).
 
 [^47]: One resolver per surface, and it branches on the origin type with no
     fallback across them (GDK-1308): Jira is `cfg.Site + /browse/KEY`
-    (`web/src/lib/issue-origin.ts:29`, `cmd/gadak/agent_issue.go:477`); the
+    (`web/src/lib/issue-origin.ts:29`, `cmd/gadak/agent_issue.go:493`); the
     header key anchor and the copy-link paste lead with it
     (`web/src/components/detail/DetailHeader.svelte:108`).
 
 [^48]: Linear has no site; the page Linear itself minted is stored on the
     row (`items.url`) by sync, and `gadak open`, the key anchor, copy-link
     and the palette all open that (`web/src/lib/issue-origin.ts:34`,
-    `cmd/gadak/agent_issue.go:468`; GDK-1149). A row without a stored url is a
+    `cmd/gadak/agent_issue.go:484`; GDK-1149). A row without a stored url is a
     missing link, never a Jira URL.
 
 [^49]: There is no origin page — the Built-in tracker's page is this app.
     `gadak open` focuses the running serve on the issue
-    (`cmd/gadak/agent_issue.go:489`); the web has no origin link and copy-link
+    (`cmd/gadak/agent_issue.go:505`); the web has no origin link and copy-link
     pastes app links only.
 
-[^50]: `POST /issue` (`internal/jira/write.go:373`). A CLI (agent) create
+[^50]: `POST /issue` (`internal/jira/write.go:401`). A CLI (agent) create
     ends the description with the actor trailer `— via gadak · <actor>`
     (`internal/origin/trailer.go:50`, off with `actor.trailer false`); the web
-    create does not (`internal/server/write_create.go:185`).
+    create does not (`internal/server/write_create.go:184`).
 
 [^51]: Create works; assignee, labels, parent, and issue type are refused on
-    create (`internal/origin/linearwriter.go:351`).
+    create (`internal/origin/linearwriter.go:354`).
     The CLI create carries the same actor trailer as Jira[^50], as the last
     paragraph of the markdown.
 
@@ -344,11 +344,11 @@ Markers:
     rule.
 
 [^53]: ADF body with optional visibility and internal flag
-    (`internal/jira/write.go:259`). A CLI (agent) comment carries the actor
-    trailer as its last paragraph (`internal/origin/trailer.go:115`); the web
+    (`internal/jira/write.go:262`). A CLI (agent) comment carries the actor
+    trailer as its last paragraph (`internal/origin/trailer.go:136`); the web
     comment does not — the person is the author.
 
-[^54]: Neither visibility nor internal (`internal/origin/linearwriter.go:95`);
+[^54]: Neither visibility nor internal (`internal/origin/linearwriter.go:101`);
     the typed markdown is sent as it is (GDK-2157), so a mention is its
     text. A document from `--adf-file` is serialized to markdown (`:107`),
     where mentions and inline media degrade to their text.
@@ -358,30 +358,30 @@ Markers:
 
 [^56]: `POST /issue/{key}/transitions` with fields and comment
     (`internal/jira/write.go:118`). A transition comment from the CLI carries
-    the actor trailer (`internal/origin/trailer.go:119`); a transition without
+    the actor trailer (`internal/origin/trailer.go:140`); a transition without
     a comment gains none.
 
 [^57]: Linear transitions carry no screen fields
-    (`internal/origin/linearwriter.go:85`).
+    (`internal/origin/linearwriter.go:91`).
 
 [^58]: `fields.resolution` and `update.comment` are honored, screen-checked
     (`issuetap/docs/COMPATIBILITY.md:71`). The seeded workflow puts an optional
-    `resolution` on the done transition's screen (`internal/origin/origin.go:865`,
+    `resolution` on the done transition's screen (`internal/origin/origin.go:864`,
     GDK-1347); a workspace seeded before 0.20.1 has none, and its screen 400 is
-    reworded in gadak's terms (`cmd/gadak/agent_write.go:976`).
+    reworded in gadak's terms (`cmd/gadak/agent_write.go:984`).
 
-[^59]: `PUT /issue/{key}/assignee` (`internal/jira/write.go:310`).
+[^59]: `PUT /issue/{key}/assignee` (`internal/jira/write.go:313`).
 
 [^60]: The fields path carries assign and unassign
-    (`internal/origin/linearwriter.go:234`); refused only at create time
+    (`internal/origin/linearwriter.go:237`); refused only at create time
     (`:351`).
 
 [^61]: `POST /issue/{key}/assignee` (`issuetap/docs/COMPATIBILITY.md:76`).
 
 [^62]: The two-part edit — `fields` replaces, `update` carries add/remove
-    operations (`internal/jira/write.go:325`).
+    operations (`internal/jira/write.go:351`).
 
-[^63]: The `update` half is refused outright (`internal/origin/linearwriter.go:259`)
+[^63]: The `update` half is refused outright (`internal/origin/linearwriter.go:262`)
     and any field outside the editable set is refused (`:246`); labels are
     deliberately absent from Linear edit metadata.
 
@@ -391,21 +391,21 @@ Markers:
     name (`issuetap/docs/COMPATIBILITY.md:76`).
 
 [^66]: Linear's 0-4 scale; clearing a priority maps to 0, "No priority"
-    (`internal/origin/linearwriter.go:216`, `:291`).
+    (`internal/origin/linearwriter.go:219`, `:291`).
 
-[^67]: `edit --due YYYY-MM-DD` → `fields.duedate` (`cmd/gadak/edit.go:368`);
-    Linear takes the date as-is (`internal/origin/linearwriter.go:233`).
+[^67]: `edit --due YYYY-MM-DD` → `fields.duedate` (`cmd/gadak/edit.go:352`);
+    Linear takes the date as-is (`internal/origin/linearwriter.go:236`).
 
-[^68]: `edit --due none` → `fields.duedate = nil` (`cmd/gadak/edit.go:366`).
+[^68]: `edit --due none` → `fields.duedate = nil` (`cmd/gadak/edit.go:350`).
 
 [^69]: "clearing a due date is not supported yet"
-    (`internal/origin/linearwriter.go:227`).
+    (`internal/origin/linearwriter.go:230`).
 
 [^70]: `fields.summary` / `fields.description` (`cmd/gadak/edit.go:297`,
-    `internal/jira/write.go:325`).
+    `internal/jira/write.go:351`).
 
 [^71]: The typed markdown is sent as it is
-    (`internal/origin/linearwriter.go:212`, create `:379`), checklists and
+    (`internal/origin/linearwriter.go:213`, create `:379`), checklists and
     escapes included (GDK-2157). On Jira and Built-in, what markdown cannot
     carry of a body stands as placeholders in the editing source and `edit
     -m` puts it back (GDK-1396, decision 0012 addenda 1 and 2); a text with
@@ -417,9 +417,9 @@ Markers:
     panels, media and mentions degrade to text.
 
 [^72]: Any field outside Linear's editable set is refused
-    (`internal/origin/linearwriter.go:246`).
+    (`internal/origin/linearwriter.go:249`).
 
-[^73]: `edit --type` → `fields.issuetype` (`cmd/gadak/edit.go:355`).
+[^73]: `edit --type` → `fields.issuetype` (`cmd/gadak/edit.go:339`).
 
 [^74]: `ErrNoIssueTypes` — Linear has no issue types
     (`internal/origin/writer.go:179`).
@@ -427,7 +427,7 @@ Markers:
 [^75]: `issuetype` with allowed values (`issuetap/docs/COMPATIBILITY.md:73`).
 
 [^76]: `create --parent` / `edit --parent KEY|none` → `fields.parent`
-    (`cmd/gadak/create.go:629`, `cmd/gadak/edit.go:357`). Jira has no
+    (`cmd/gadak/create.go:659`, `cmd/gadak/edit.go:341`). Jira has no
     dedicated REST parent route — the edit fields path is the only road.
     Jira Server keys only a sub-task's parent there; a standard issue's
     epic is the Epic Link custom field, and a `parent` sent for one is
@@ -437,13 +437,13 @@ Markers:
     compared with what was asked before it is printed as success
     (`cmd/gadak/edit_verify.go:19`, GDK-1645).
 
-[^77]: Refused on create (`cmd/gadak/create.go:410`) and on edit
-    (`internal/origin/linearwriter.go:351`).
+[^77]: Refused on create (`cmd/gadak/create.go:444`) and on edit
+    (`internal/origin/linearwriter.go:354`).
 
 [^78]: Same `fields.parent`, with hierarchy validation and honest 400s
     (`issuetap/docs/COMPATIBILITY.md:76`).
 
-[^79]: `POST /issue/{key}/attachments` multipart (`internal/jira/write.go:554`),
+[^79]: `POST /issue/{key}/attachments` multipart (`internal/jira/write.go:632`),
     streamed through a pipe rather than buffered. The part declares its type
     from the filename (`internal/atlhttp/filepart.go:44`): Cloud sniffs
     server-side, but an origin
@@ -452,26 +452,26 @@ Markers:
     (GDK-1617).
 
 [^80]: URL-first: reserve storage, PUT the bytes, confirm
-    (`internal/origin/linearwriter.go:431`).
+    (`internal/origin/linearwriter.go:434`).
 
 [^81]: `POST /issueLink`, `DELETE /issueLink/{id}`, catalog via
-    `GET /issueLinkType` (`internal/jira/write.go:225`, `:250`, `:215`).
+    `GET /issueLinkType` (`internal/jira/write.go:228`, `:250`, `:215`).
 
 [^82]: Same routes (`issuetap/docs/COMPATIBILITY.md:59`, `:76`).
 
 [^83]: `gadak page create|edit|comment` → Confluence REST through the wiki
     client (`cmd/gadak/page.go:219`, `:458`, `:366`;
-    `internal/origin/origin.go:547`).
+    `internal/origin/origin.go:546`).
 
 [^84]: `POST /wiki/rest/api/content`, `PUT …/{id}` with a version check
     (`issuetap/docs/COMPATIBILITY.md:84`).
 
 [^85]: No atomic claim route on Cloud — the fallback runs assignee +
-    transition as two calls and says so (`internal/claim/claim.go:136`,
-    `cmd/gadak/agent_write.go:1482`).
+    transition as two calls and says so (`internal/claim/claim.go:151`,
+    `cmd/gadak/agent_write.go:1497`).
 
 [^86]: Refused before any call: claim is a Jira-workflow verb and the Linear
-    writer does not implement it (`cmd/gadak/agent_write.go:1435`).
+    writer does not implement it (`cmd/gadak/agent_write.go:1443`).
 
 [^87]: One atomic mutation — the origin's own extension route
     (`issuetap/docs/COMPATIBILITY.md:72`).
@@ -480,14 +480,14 @@ Markers:
     (`cmd/gadak/api.go:135`).
 
 [^89]: The `api` verb needs a Jira-family credential; a Linear-only workspace
-    is refused (`internal/origin/origin.go:155`).
+    is refused (`internal/origin/origin.go:154`).
 
 [^90]: Unknown Jira routes get the honest 501 `unsupported_endpoint`
     (`issuetap/internal/api/jira.go:92`).
 
 [^91]: The export reads the mirror; attachment bytes come from the origin's
     attachment route first and the source workspace's own attachment cache
-    second (`cmd/gadak/migrate.go:322`, `internal/migrate/fetch.go`;
+    second (`cmd/gadak/migrate.go:331`, `internal/migrate/fetch.go`;
     GDK-1960), so a source whose origin is out of reach — frozen for the
     cutover, its credential revoked — still carries out everything it had
     already fetched. The count line names which of the two supplied each
@@ -499,12 +499,12 @@ Markers:
     the coverage refusal).
 
 [^93]: The export's byte fetch uses the same passthrough route, behind the
-    same cache fallback (`cmd/gadak/migrate.go:322`). Bodies leave as the origin's ADF beside
+    same cache fallback (`cmd/gadak/migrate.go:331`). Bodies leave as the origin's ADF beside
     their text (`internal/migrate/migrate.go:87`), so headings, lists and
     paragraph breaks arrive as written (GDK-1382).
 
 [^94]: `--to linear --team KEY` sends a mirror's issues into a Linear team
-    through the Linear workspace the command runs in (`cmd/gadak/migrate.go:66`,
+    through the Linear workspace the command runs in (`cmd/gadak/migrate.go:68`,
     `internal/migrate/linear.go`; GDK-1265): issues, comments, parents and
     relations land; a re-run finds its issues by a `gadak-migrate: KEY` footer
     and sends only what is missing under them (GDK-2154);
@@ -513,7 +513,7 @@ Markers:
 
 [^149]: `--to jira --project KEY` sends a mirror's issues into a Jira Cloud
     project through the Jira credential of the workspace the command runs in
-    (`cmd/gadak/migrate.go:67`, `internal/migrate/jira.go`; GDK-378) — the
+    (`cmd/gadak/migrate.go:69`, `internal/migrate/jira.go`; GDK-378) — the
     exit `init --replace-local` never had, since that verb deletes locally
     originated issues instead of carrying them out. Issues, descriptions
     (the origin's ADF), issue types, priorities, labels, parents, links,
@@ -531,7 +531,7 @@ Markers:
     as plain text; that is why that column does not claim it.
 
 [^95]: The migrate command creates a fresh Built-in workspace as its target,
-    which must not exist yet (`cmd/gadak/migrate.go:93`). The fixture's
+    which must not exist yet (`cmd/gadak/migrate.go:95`). The fixture's
     `descriptionAdf` / `bodyAdf` slots are stored verbatim when they parse
     as a document; a body without one is wrapped as a single paragraph
     (`issuetap/internal/store/store.go`, `fixtureBody`; GDK-1382). Sprints
@@ -564,32 +564,32 @@ Markers:
 [^101]: The origin is a remote host — `https://<site>.atlassian.net` for Jira,
     `https://api.linear.app` for Linear (`internal/linear/client.go`).
 
-[^102]: Embedded in the same process (`internal/origin/transport.go:78`), or
+[^102]: Embedded in the same process (`internal/origin/transport.go:93`), or
     one hop to a paired serve (`:238`).
 
 [^117]: Server keeps REST v2 only (a v3 route answers 401, not 404) and the
     classic `POST /search` paged by `startAt`/`total`
-    (`internal/jira/client.go:252`, GDK-1636); `expand` is a list there, a
+    (`internal/jira/client.go:263`, GDK-1636); `expand` is a list there, a
     string on Cloud (`internal/jira/client.go:278`). Users key by `name`,
     not `accountId` (GDK-1638); the credential is a PAT Bearer, because
     basic auth is off by default on 11.x (GDK-1640). Measured: 409 issues in
     one 3 s full sync, then quiet incremental ticks. Data Center states its
     rate-limit budget on every response (`X-RateLimit-*`); the Server client
     spaces requests from it before a 429 (`internal/httppolicy/ratebudget.go`,
-    `internal/jira/client.go:149`, GDK-1646) — Cloud publishes no such headers
+    `internal/jira/client.go:152`, GDK-1646) — Cloud publishes no such headers
     and its path is untouched.
 
 [^118]: v2 comment bodies are wiki-markup strings and land in `body_text`
     as-is; the visibility block is read into `comments.visibility_type` /
-    `visibility_value` (`internal/sync/sync.go:1453`). Measured: a comment
+    `visibility_value` (`internal/sync/sync.go:1534`). Measured: a comment
     restricted to the Administrators role mirrors as `role` /
     `Administrators`.
 
 [^119]: Attachment bytes live under `/secure/attachment/{id}/{filename}` on
-    Server, not `/rest/api/3/attachment/content` (`internal/jira/types.go:110`);
+    Server, not `/rest/api/3/attachment/content` (`internal/jira/types.go:112`);
     `gadak attach get` streamed a 50-byte seed file back byte for byte.
     Uploads carry `X-Atlassian-Token: no-check` or Server answers 403
-    (`internal/jira/write.go:568`).
+    (`internal/jira/write.go:646`).
 
 [^120]: The changelog arrives through the v2 `expand` list and feeds the same
     derivations. Measured: an issue moved To Do → In Progress → Done → To Do
@@ -624,8 +624,8 @@ Markers:
     through.
 
 [^125]: Server publishes no `hierarchyLevel` on issue types; sub-tasks come
-    from the `subtask` flag (`internal/sync/sync.go:1417`) and epics are
-    derived from who has a standard child (`internal/store/write.go:171`,
+    from the `subtask` flag (`internal/sync/sync.go:1490`) and epics are
+    derived from who has a standard child (`internal/store/write.go:170`,
     GDK-1658). A standard issue's epic is the Epic Link custom field, read
     into `parent_key` / `epic_key` (GDK-1651). Measured: epic → story →
     sub-task reads levels 1 / 0 / −1 with both keys filled.
@@ -637,8 +637,8 @@ Markers:
     GDK-1663).
 
 [^127]: `gadak create` through the per-project createmeta route
-    (`internal/jira/write.go:444`, GDK-1636); the description goes out as
-    wiki markup and comes back byte for byte (`internal/origin/body.go:29`,
+    (`internal/jira/write.go:522`, GDK-1636); the description goes out as
+    wiki markup and comes back byte for byte (`internal/origin/body.go:52`,
     GDK-1637). An Epic needs Epic Name (`gh-epic-label`) or Server answers
     400 — the lab seed sets it. Measured: a Bug with priority, label and a
     formatted body created and re-read.
@@ -655,7 +655,7 @@ Markers:
     passed through unchanged — the same as Cloud; a screen carrying one was
     not configured on the lab.
 
-[^130]: Server's assignee body is `{"name": …}` (`internal/jira/write.go:303`,
+[^130]: Server's assignee body is `{"name": …}` (`internal/jira/write.go:306`,
     GDK-1638); `gadak assign KEY dana` and `assign KEY -` measured, the row
     reading the username as `assignee_id`.
 
@@ -666,7 +666,7 @@ Markers:
 
 [^132]: Same routes as Cloud; Server answers the link POST with 201 and an
     empty `text/html` body, which the page guard refused until GDK-1662
-    (`internal/atlhttp/transport.go:314`). Measured after the fix: link,
+    (`internal/atlhttp/transport.go:309`). Measured after the fix: link,
     `links` rows on both issues, unlink.
 
 [^133]: Same two-call fallback as Cloud (footnote 85) and the same warning
@@ -692,20 +692,20 @@ Markers:
     shows it — which is what the two refusal cells mean today.
 [^141]: One `boards` row per in-scope team (`type = 'cycles'`, `project_key`
     = the team key) and every one of that team's cycles as a `sprints` row,
-    walked each tick (`internal/sync/linear.go:278`, `importLinearCycles`). A
+    walked each tick (`internal/sync/linear.go:279`, `importLinearCycles`). A
     cycle the listing does not carry — another team's cycle on an in-scope
     issue — keeps its issue-side projection and gets no `sprints` row.
 
 [^142]: `sprint add` / `remove` go through `issueUpdate`
-    (`internal/origin/linearwriter.go:606` onward); `remove` sends
+    (`internal/origin/linearwriter.go:609` onward); `remove` sends
     `cycleId: null` because an omitted field means unchanged. Measured on a
     live Linear team with cycles switched on: an add fills the issue's three
     sprint columns and the `sprints` row's count, a remove empties them
     again, and `sprint in futureSprints()` finds the issue in between.
     **Three verbs refuse by name.** `start` and `close`
-    (`internal/origin/writer.go:397`): a cycle begins and ends by its dates,
+    (`internal/origin/writer.go:413`): a cycle begins and ends by its dates,
     so the place to move one is the cycle's dates. `create`
-    (`internal/origin/writer.go:405`, GDK-1678): Linear answers `cycleCreate`
+    (`internal/origin/writer.go:421`, GDK-1678): Linear answers `cycleCreate`
     with "Cycle creation is not supported." — cycles come from the team's
     cadence setting. The writer's `UpdateSprint` maps name/goal and the
     window onto `cycleUpdate`; no CLI verb reaches it yet.
@@ -747,19 +747,19 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     (`web/src/lib/view-link.ts:53`).
 
 [^106]: `Issue.relations` / `inverseRelations` in the issue query
-    (`internal/linear/queries.go:235`) land as outward / inward `links` rows
+    (`internal/linear/queries.go:234`) land as outward / inward `links` rows
     named like the Jira ones — Blocks, Duplicate, Relates
-    (`internal/sync/linear.go:455`); GDK-1299.
+    (`internal/sync/linear.go:473`); GDK-1299.
 
 [^107]: The link-type catalog is fetched once per sync run
-    (`internal/sync/sync.go:219`) and cached into `link_types`; `open_blockers`
+    (`internal/sync/sync.go:222`) and cached into `link_types`; `open_blockers`
     resolves which types block from that catalog, never a hardcoded name
     (`internal/store/flow.go:125`, `:158`), and `gadak ready` reads the column
-    (`cmd/gadak/list.go:119`). "Ready" means no *recorded* open blocker —
+    (`cmd/gadak/list.go:139`). "Ready" means no *recorded* open blocker —
     block links are typed far less consistently than epic links.
 
 [^108]: Linear has one blocking relation and no site catalog to fetch; a fixed
-    one-row catalog rides every Linear batch (`internal/sync/linear.go:172`),
+    one-row catalog rides every Linear batch (`internal/sync/linear.go:182`),
     so the same column and verb work over the relations GDK-1299 mirrored as
     `links` ([^106]).
 
@@ -795,16 +795,16 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     reported as success.
 
 [^114]: `PUT` / `DELETE /rest/api/3/issue/{key}/comment/{id}`
-    (`internal/jira/write.go:282`, `:291`); an edit sends what a post sends,
+    (`internal/jira/write.go:285`, `:291`); an edit sends what a post sends,
     so a Jira Server origin's edit carries the wiki-markup string the post
-    path already sends (`internal/origin/body.go:28`). The CLI verb is
-    `gadak comment edit|rm` (`cmd/gadak/agent_write.go:423`), and an edited body
+    path already sends (`internal/origin/body.go:51`). The CLI verb is
+    `gadak comment edit|rm` (`cmd/gadak/agent_write.go:433`), and an edited body
     carries the actor trailer with the same idempotence a post has
-    (`internal/origin/trailer.go:276`).
+    (`internal/origin/trailer.go:297`).
 
 [^115]: `commentUpdate` / `commentDelete` over GraphQL
     (`internal/linear/write.go:268`, `:289`,
-    `internal/origin/linearwriter.go:121`); the body is markdown, the same
+    `internal/origin/linearwriter.go:124`); the body is markdown, the same
     dialect `comment` posts in.
 
 [^116]: The built-in tracker answers the same two routes since issuetap
@@ -817,7 +817,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 [^143]: The sprint field's id is per-site, so its changelog rows arrived under
     that site's own custom field id and nothing could ask for them; sync
     normalises the field to `sprint` using the id it already discovers for the
-    issue field (`internal/sync/sync.go:1653`, `internal/sync/sprint.go`).
+    issue field (`internal/sync/sync.go:1734`, `internal/sync/sprint.go`).
     `Derive` then counts the distinct sprints an issue has entered
     (`internal/store/derive.go`), reading both origin shapes — Jira's growing
     membership list and the built-in tracker's single-id move — with one rule.
@@ -846,24 +846,24 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     `GET /wiki/api/v2/pages/{pageId}/attachments`, 250 rows at a time along
     `_links.next` (GDK-2129) — and mirrored into the same
     attachments table an issue's ride, keyed apart by `item_id`
-    (`internal/confluence/v2.go:331`, `internal/sync/confluence.go:1640`,
-    `internal/store/write.go:893`). The page detail carries them in the same
-    wire shape the issue detail does (`internal/server/read.go:927`), and the
+    (`internal/confluence/v2.go:331`, `internal/sync/confluence.go:1727`,
+    `internal/store/write.go:909`). The page detail carries them in the same
+    wire shape the issue detail does (`internal/server/read.go:934`), and the
     bytes stream from `content/{pageId}/child/attachment/{attId}/download`,
     one of the v1 routes Cloud keeps, through `origin.Wiki` on the
     `pages/` byte route, which reuses the issue byte handler rather than
-    growing a second copy (`internal/server/server.go:356`,
-    `internal/server/attachment.go:567`). The listing was measured
+    growing a second copy (`internal/server/server.go:366`,
+    `internal/server/attachment.go:593`). The listing was measured
     against a live Cloud site on 2026-12-23. Adding or
     deleting an attachment bumps no page version, so the hourly reconcile
     compares each search hit's `children.attachment` ids and versions (the
     ids are a shape measured live) with the cached set and re-fetches the page when they differ; a
     listing truncated at the expansion's limit is left uncompared
-    (`internal/sync/confluence.go:866`).
+    (`internal/sync/confluence.go:904`).
 
 [^159]: `POST /wiki/rest/api/content/{pageId}/child/attachment`, one file per
     request (`cmd/gadak/page_attach.go:27`,
-    `internal/confluence/client.go:822`), then the page is
+    `internal/confluence/client.go:843`), then the page is
     re-read. A filename the page already carries is the site's 400, passed
     through rather than turned into a new version. Covered against a stand-in
     server, not yet a live site.
@@ -874,12 +874,12 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     (`issuetap/internal/api/confluence.go:164`). The sync pass measures the
     refusal once, skips the listing for the rest of the pass, and reports the
     degrade in one summary line while the pages themselves mirror normally
-    (`internal/sync/confluence.go:1810`); the byte proxy needs no change when
+    (`internal/sync/confluence.go:1897`); the byte proxy needs no change when
     the origin grows the routes — that is an issuetap round.
 
 [^150]: The seed YAML is the built-in tracker's own format — a Jira, Server,
     or Linear workspace has nothing to hand over in it, and the verb says so
-    instead of exporting an empty document (`internal/origin/origin.go:453`).
+    instead of exporting an empty document (`internal/origin/origin.go:452`).
 
 [^151]: `gadak workspace export [--out FILE]` writes the persist file's
     contents as the seed YAML `origin/issuetap.yaml` always was — the export
@@ -887,7 +887,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
     is `GET /api/v1/issues/origin/export/`, and the gate (built-in origin,
     not paired — a paired client must not mint a fresh origin on the wrong
     machine) is one owner for both halves
-    (`cmd/gadak/workspace_cmd.go:105`, `internal/server/origin_rest.go:110`).
+    (`cmd/gadak/workspace_cmd.go:105`, `internal/server/origin_rest.go:114`).
 
 [^152]: One owner states the whole block — `origin.CapabilitiesOf`
     (`internal/origin/capabilities.go`) — and config.json carries it beside
@@ -927,14 +927,14 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 [^156]: Refused: on a Jira or Linear workspace the account is the identity, so
     `gadak me set` exits with that sentence (`cmd/gadak/me.go:128`), the
     settings PUT answers `actor_not_gadak_origin`
-    (`internal/server/settings.go:598`), and the web hides the field
+    (`internal/server/settings.go:623`), and the web hides the field
     (`web/src/components/settings/WorkspacesTab.svelte:56`). Agents still
     stamp an identity through `gadak config set actor`.
 
 [^157]: `gadak me set "Your Name"` writes the person block
     (`cmd/gadak/me.go:128`); the web and phone Settings name field writes
     the same block through the two person verbs
-    (`internal/server/settings.go:598`); the transports send
+    (`internal/server/settings.go:623`); the transports send
     `X-Issuetap-Actor-Type: person` so the origin provisions a human
     account (`internal/origin/transport.go:114`); a phone reaching the
     serve declares the name per request as `X-Gadak-Actor-Name`,
@@ -942,7 +942,7 @@ this table from the code instead of maintaining it by hand is GDK-1301.
 
 [^158]: Opt-in, reading only: with `remoteLinks` set, a pass reads
     `/remotelink` for each issue it fetches, and `gadak sync --full` fills the
-    rest (`internal/sync/sync.go:1966`, `internal/origin/writer.go:246`). Off
+    rest (`internal/sync/sync.go:2052`, `internal/origin/writer.go:246`). Off
     by default because Jira answers one issue at a time. Response shape measured
     on a public Jira 10.3 Server; the pass itself ran in tests only. `ref` and
     `link KEY <url>` still refuse here ([^20]).
