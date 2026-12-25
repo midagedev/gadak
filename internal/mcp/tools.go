@@ -64,6 +64,12 @@ Schema essentials:
   an issue anywhere public (a commit message, a summary, a chat): NULL means
   unrestricted, or a row the next sync has not rewritten. Key on the id, never
   on security_level — the names localize.
+- my_open / handed_off: views with every issues_full column. my_open is assigned
+  to me and not done; handed_off is reported by me and held by somebody else or
+  by nobody. Use them for "my work"; both are empty when the workspace knows no
+  identity.
+- remote_links: web links on an issue (item_id, url, title, relationship). A
+  pull request that a bot recorded as a link is here, not in dev_links.
 - sprints / boards: rows of their own — sprints has id, board_id, name, goal,
   state (lowercase active|future|closed), start_at, end_at, complete_at,
   activated_at, external_id (the origin's own id). A sprint with no issues is
@@ -86,6 +92,8 @@ Schema essentials:
   is the numeric origin page id — the identifier page reads and writes key on
   (pages.item_id is an internal join id, not that).
 - comments, attachments, changelog, links, dev_links: hang off items.id
+  A comment with visibility_type != '' or jsd_public = 0 is restricted at the
+  origin: do not quote it where people outside that group read.
 - versions: project catalog (id, project_key, name, released, archived, release_date);
   join issues on fix_version_ids, never on the name array.
 - item_refs: text-derived cross-refs — item_id (source), target_kind

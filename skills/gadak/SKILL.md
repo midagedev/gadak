@@ -67,7 +67,8 @@ returns immediately when every source is fresh, and runs one incremental
 pass when a source is older than 15m or its last sync failed. A running
 `gadak serve` keeps the mirror fresh on its own: issues every minute, boards
 and sprints every ten minutes, a Confluence space that has been still for a
-week every hour. `gadak sync` reads all of them now. `gadak sync --source
+week every hour (`gadak config set sprintIntervalSec` and `quietSpaceIntervalSec`
+change the last two). `gadak sync` reads all of them now. `gadak sync --source
 jira|linear|confluence` narrows a pass to one source on a workspace that
 carries several (default `all`). `--watch` is a foreground loop that never
 returns — do not run it.
@@ -88,7 +89,10 @@ stderr line (`first sync in progress: … — results are partial`) and
 `gadak status --json` carries a `first_sync` object (`phase`, `fetched`,
 `total`, `wiki_pending`). That is normal, not an error: work with what has
 landed so far, say in your answer that results are partial, and do not start
-a second sync — the running one owns the mirror until it finishes.
+a second sync — the running one owns the mirror until it finishes. A first
+sync that was cut off goes on where it stopped: run `gadak sync` again. When a
+slow site times out, `gadak config set requestTimeoutSec 600` gives each
+request longer (default 60, at least 10).
 
 `last_error` means the last sync failed. An old `watermark` on a quiet project
 is normal — treat it as "possibly behind", not broken. `watermark` /
@@ -482,13 +486,14 @@ gadak recipes rm next
 ### When asked what to do next
 
 Run `gadak ready` (`gadak next` when a recipe is saved); the rows carry
-`age_days`, days in the current status. Answer with facts about the issues,
+`age_days`, days in the current status — empty for an issue whose status never
+changed; its `created_at` is the start then. Answer with facts about the issues,
 in the order the list gives: key, summary, `age_days` as "in progress for N
-days" — "waiting N days" when `status_category` is `new`. For the top pick,
+days" — "waiting N days" when `status_category` (a column of `issues_full`) is `new`. For the top pick,
 say whether anything blocks it (`gadak ready` already excludes blocked
 issues; when it degraded — the stderr notice — say so) and who is waiting
-on it: the "What does this issue block?" query in docs/RECIPES.md, keyed on
-link direction. Do not prescribe — the subject of every sentence is an
+on it: the "What blocks one issue" query above with `l.direction = 'outward'`
+(gadak's docs/RECIPES.md has it whole). Do not prescribe — the subject of every sentence is an
 issue, never a person; no ranking of people, no praise. The answer carries
 age, blockers, and who waits, and nothing else (docs/project/THEORY.md,
 G1/G10).
@@ -781,8 +786,9 @@ gadak attach NMB-140 /tmp/bench.html           # an .html attachment renders inl
 gadak attach get NMB-140 trace.log             # the read half: bytes to ./trace.log. `gadak issue KEY` lists the names; --out takes a directory, a path, or - for stdout. Works on every origin — do not parse issues.raw for an id and hand-build a REST path for `gadak api`.
 gadak edit NMB-140 --summary "…" --label +regression --label -needs-triage --priority High --parent none
 gadak edit NMB-140 --type Task                # name, localized name, or id — same resolver as create --type
-gadak edit NMB-140 -m "## Repro\n\n- step one"  # markdown replaces the body; a text with no placeholders over a body that has panels/media/mentions refuses without --force-plain
+printf '## Repro\n\n- step one\n' | gadak edit NMB-140 -m -  # markdown replaces the body (the shell does not turn \n inside "…" into a line break); a text with no placeholders over a body that has panels/media/mentions refuses without --force-plain
 gadak issue NMB-140                            # a formatted body prints with placeholders: <!-- adf:1:… panel info --> … <!-- /adf:1 -->, <!-- adf:3:… mention @Dana -->; text between `read-only` markers (a table with merged cells) is there to read, and a change to it is refused
+gadak issue NMB-140 --json | jq -r .description_md > edited.md   # the body alone, to change a line in it
 gadak edit NMB-140 -m -  < edited.md           # keep the markers: each node goes back where its marker stands; delete a marker to remove that node (stderr says which); a stale marker is refused — Cloud only: on jira-server the body is wiki markup carried verbatim and markers are literal text
 gadak issue NMB-140 --json | jq .description_adf > body.json && gadak edit NMB-140 --adf-file body.json   # the raw path: the ADF back as it is, no formatting guard (comment --adf-file too)
 # edit re-reads the description on the origin and refuses the whole command (exit 75, nothing written) when somebody changed it after your copy was read: read `gadak issue KEY` again and edit from that text
@@ -1159,7 +1165,7 @@ A comment holds text; this holds the chart.
 
 `dev_links` is the projected development panel (pull-request URL, title,
 status). `gadak issue KEY --json` includes it; SQL joins `dev_links` on
-`item_id`.
+`item_id`. `linked_prs` is a field of that JSON, not a table.
 
 - **built-in tracker:** `gadak dev link KEY --pr <url>` records a PR through the
   built-in origin; `gadak dev scan` execs `gh pr list` and links matches
