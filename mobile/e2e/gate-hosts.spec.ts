@@ -8,6 +8,9 @@ import { expect, test } from './helpers'
 import { waitPaired } from './nav'
 import { SERVE_ORIGIN } from './serve'
 
+/** The first request of a sync: everything, or what changed. */
+const ISSUES = /\/issues\/(bootstrap|delta)\//
+
 test('the gate offers the other paired hosts, and one tap opens one', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
   await waitPaired(page)
@@ -37,7 +40,7 @@ test('the gate offers the other paired hosts, and one tap opens one', async ({ p
       contentType: 'application/json',
       body: '{"error":"pairing_rejected"}',
     })
-  await page.route('**/issues/bootstrap/', refuse)
+  await page.route(ISSUES, refuse)
   await page.reload()
   await expect(page.locator('#offer')).toBeVisible()
 
@@ -46,7 +49,7 @@ test('the gate offers the other paired hosts, and one tap opens one', async ({ p
   await expect(other).toContainText('studio')
   expect((await other.boundingBox())!.height).toBeGreaterThanOrEqual(44)
 
-  await page.unroute('**/issues/bootstrap/', refuse)
+  await page.unroute(ISSUES, refuse)
   await other.click()
   await waitPaired(page)
   await expect(page.locator('#offer')).toHaveCount(0)

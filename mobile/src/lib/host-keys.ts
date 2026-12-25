@@ -53,6 +53,9 @@ export const HOST_SCOPED_KEYS = [
   ACTOR_NAME_KEY,
 ] as const
 
+/** Those of the above that list-store.ts keeps. */
+export const LIST_KEYS = [CACHE_KEY, PAGES_KEY] as const
+
 /** Namespaced form of a base key: the bare key for a null host (legacy). */
 export function hostKey(base: string, hostId: string | null): string {
   return hostId === null ? base : `${base}@${hostId}`

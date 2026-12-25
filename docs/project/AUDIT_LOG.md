@@ -91,6 +91,12 @@ The phone app on the same copy, with the CPU slowed four times, took 11.5 s to i
 first row and froze for 3.2 s at a stretch; 3.2 s and 0.25 s now (GDK-2263). Rows
 were only a third of it: the profile named a proxy read per field and an effect
 per translated word. Profile before the fix, not after it did not help.
+Then the network: the lists never fitted into the phone's localStorage, so every
+start read 7.2 MB, and the page list, 3.1 MB, came again every minute because its
+tag was not sent back. 14 KB a minute and a list without a connection now
+(GDK-2264, GDK-2265; also in WebKit). Reading the delta endpoint for that found
+that the web could miss a change for good: the cursor was stamped after the rows
+were read (GDK-2266, three failing tests first).
 
 **`audit-rejected` ledger**: no additions; GDK-2021, GDK-2022 and GDK-2023 stand.
 

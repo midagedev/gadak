@@ -34,6 +34,7 @@ import type {
   FlowSummary,
   HistoryEntry,
   BootstrapResponse as WebBootstrapResponse,
+  DeltaResponse as WebDeltaResponse,
   DetailComment as WebDetailComment,
   DetailResponse as WebDetailResponse,
   IssueLite as WebIssueLite,
@@ -151,9 +152,17 @@ export interface Me {
  */
 export type BootstrapResponse = Pick<
   WebBootstrapResponse,
-  'server_time' | 'sync_version' | 'flow' | 'field_specs'
+  'server_time' | 'sync_version' | 'flow' | 'field_specs' | 'members_version'
 > & {
   issues: IssueLite[]
+}
+
+/** What changed since a `server_time`, for a phone that holds the rest. */
+export type DeltaResponse = Pick<
+  WebDeltaResponse,
+  'server_time' | 'deleted_keys' | 'total' | 'flow' | 'field_specs' | 'members_version'
+> & {
+  upserted: IssueLite[]
 }
 
 /** One comment under an issue — `raw_body` is the ADF (GDK-1497), always

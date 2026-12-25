@@ -34,6 +34,7 @@ import {
   CACHE_KEY,
   FIELD_SPECS_KEY,
   HOST_SCOPED_KEYS,
+  LIST_KEYS,
   META_KEY,
   PAGES_KEY,
   SCOPE_KEY,
@@ -43,6 +44,8 @@ import {
   hostKey,
   migrateHostKeys,
 } from './host-keys'
+import { countKeys, mergeDelta } from './delta'
+import { dropList, readList, writeList } from './list-store'
 import { loadSprints } from './sprint'
 import { applyTerminalFontSize, readTerminalFontSize, writeTerminalFontSize } from './termprefs'
 import { probeShellPairing } from './terminal/api'
@@ -52,6 +55,7 @@ import type { ListOrder } from '../../../web/src/lib/issue-sort'
 import type {
   BootstrapResponse,
   CredentialDoc,
+  DeltaResponse,
   FieldSpec,
   FlowSummary,
   IssueLite,
@@ -88,13 +92,27 @@ export type Layer = 'settings'
 export type Phase = 'boot' | 'unpaired' | 'paired'
 export type DetailRef = { kind: 'issue'; key: string } | { kind: 'page'; key: string }
 
-interface Snapshot {
-  etag: string | null
-  /** The roster host the rows and the tag came from. Absent in a snapshot an
-   *  older build wrote, which may hold another host's rows (GDK-2204). */
-  host?: string | null
-  issues: IssueLite[]
+/**
+ * Where the rows held came from, which is what lets a sync ask for the changes
+ * only (GDK-2265).
+ */
+interface Base {
+  /** The roster host. Another host's times mean nothing to it (GDK-2204). */
+  host: string | null
+  /** The serve's clock when it last answered. */
   serverTime: string
+  membersVersion: string
+  /** When the whole list was last read, by this phone's clock. */
+  fullAt: number
+}
+
+/** An older build's has no `fullAt`, and may hold another host's rows. */
+type Snapshot = Partial<Base> & { issues: IssueLite[] }
+
+interface PagesCache {
+  pages: PageLite[]
+  host?: string | null
+  etag?: string | null
 }
 
 /** What bootstrap carries beside the rows; a 304 brings neither (GDK-2212). */
@@ -450,9 +468,19 @@ export function searchPaint(s: {
   return 'empty'
 }
 
-/** The held snapshot's tag, with the host it came from: the tag is only a
- *  version number, and two serves can be at the same one (GDK-2204). */
-let etag: { host: string | null; tag: string } | null = null
+let base: Base | null = null
+/** Rows on screen that the stored list does not have yet. */
+let unsaved = false
+/** With its host: the tag is only a version number, and two serves can be at
+ *  the same one (GDK-2204). */
+let pagesTag: { host: string | null; tag: string } | null = null
+
+/**
+ * The whole list is still read once a day. A delta brings only the rows that
+ * changed, so a field that a newer serve or a newer app adds would otherwise
+ * stay empty on all the others.
+ */
+const FULL_EVERY_MS = 24 * 3600_000
 let syncTimer: ReturnType<typeof setInterval> | null = null
 /** Terminal Bearer. Lives next to the serve session token, not on `app`. */
 let terminalToken: string | null = null
@@ -699,12 +727,25 @@ async function enterPaired(meta: PairMeta, token: string, fresh = false): Promis
   const storedName = readJSON<string>(scopedKey(ACTOR_NAME_KEY))
   app.actorName = typeof storedName === 'string' ? storedName : ''
   setApiActorName(app.actorName)
-  const cached = readJSON<Snapshot>(scopedKey(CACHE_KEY))
+  const host = getActiveHostId()
+  const [cached, cachedPages] = await Promise.all([
+    readList<Snapshot>(hostKey(CACHE_KEY, host)),
+    readList<PagesCache>(hostKey(PAGES_KEY, host)),
+  ])
+  if (session !== sessionNo) return
   if (cached) {
     app.issues = cached.issues
-    const host = getActiveHostId()
-    etag = !fresh && cached.etag && cached.host === host ? { host, tag: cached.etag } : null
+    const { serverTime, membersVersion = '', fullAt } = cached
+    if (!fresh && cached.host === host && serverTime && fullAt) {
+      base = { host, serverTime, membersVersion, fullAt }
+    }
     app.loaded = true
+  }
+  if (cachedPages) {
+    app.pages = cachedPages.pages ?? []
+    if (!fresh && cachedPages.host === host && cachedPages.etag) {
+      pagesTag = { host, tag: cachedPages.etag }
+    }
   }
   // Views are cached too, so a restored scope paints its own name on the
   // first frame instead of flashing the default until sync answers.
@@ -712,10 +753,6 @@ async function enterPaired(meta: PairMeta, token: string, fresh = false): Promis
   if (cachedViews) {
     app.views = cachedViews.views ?? []
     app.sources = cachedViews.sources ?? []
-  }
-  const cachedPages = readJSON<{ pages: PageLite[] }>(scopedKey(PAGES_KEY))
-  if (cachedPages) {
-    app.pages = cachedPages.pages ?? []
   }
   // Cached for the same reason views are: a phone whose stored scope is the
   // active sprint would otherwise paint the fallback's name for one frame
@@ -849,6 +886,7 @@ function withLandedWrites(rows: IssueLite[], no: number): IssueLite[] {
 export function landIssue(row: IssueLite, session = sessionNo): void {
   if (session !== sessionNo) return
   landedWrites.set(row.issue_key, { row, run: runNo })
+  unsaved = true
   const known = app.issues.some((i) => i.issue_key === row.issue_key)
   app.issues = known
     ? app.issues.map((i) => (i.issue_key === row.issue_key ? row : i))
@@ -901,14 +939,11 @@ export async function sync(): Promise<void> {
 
   try {
     const host = getActiveHostId()
-    const res = await read<BootstrapResponse>('issues/bootstrap/', {
-      etag: etag?.host === host ? etag.tag : null,
-    })
+    await readIssues(read, host, run.no)
     landedRun = run.no
     snapshotIn = true
     app.offline = false
-    adoptSnapshot(res, run.no, host)
-    await syncRest(read)
+    await syncRest(read, host)
     app.loaded = true
     app.lastSyncAt = new Date()
   } catch (err) {
@@ -931,43 +966,69 @@ export async function sync(): Promise<void> {
   }
 }
 
-function adoptSnapshot(
-  res: Envelope<BootstrapResponse>,
-  run: number,
-  host: string | null,
-): void {
-  // Outside the 304 guard on purpose (GDK-1537): the boundary rides a
-  // response header precisely so a cold start against an unchanged mirror
-  // — 304, no body — still learns where the previous session ended. The
-  // claim is once-only for the same reason the body's was: a re-latch is a
-  // newer session than any the serve can know about.
-  claimSessionBoundary(res.sessionBoundary ?? null)
-  if (res.status === 304 || !res.body) return
-  const issues = withLandedWrites(res.body.issues, run)
-  app.issues = issues
+/** The issue list: what changed since the last answer, or all of it. */
+async function readIssues(read: typeof ask, host: string | null, run: number): Promise<void> {
+  if (base?.host === host && Date.now() - base.fullAt < FULL_EVERY_MS) {
+    const since = new URLSearchParams({ since: base.serverTime, mv: base.membersVersion })
+    const { body, sessionBoundary } = await read<DeltaResponse>(`issues/delta/?${since}`)
+    const held = body && mergeDelta(app.issues, body)
+    // More rows than the serve has: some were deleted and it no longer says so.
+    if (held && !(countKeys(held) > (body.total ?? Infinity))) {
+      claimSessionBoundary(sessionBoundary ?? null)
+      if (held !== app.issues) {
+        app.issues = withLandedWrites(held, run)
+        unsaved = true
+      }
+      adoptShared(body)
+      base = {
+        ...base,
+        serverTime: body.server_time,
+        membersVersion: body.members_version ?? base.membersVersion,
+      }
+      return
+    }
+  }
+  const { body, sessionBoundary } = await read<BootstrapResponse>('issues/bootstrap/')
+  // A response header (GDK-1537), and once-only: a re-latch is a newer session
+  // than any the serve can know about.
+  claimSessionBoundary(sessionBoundary ?? null)
+  if (!body) return
+  app.issues = withLandedWrites(body.issues, run)
+  adoptShared(body)
+  base = {
+    host,
+    serverTime: body.server_time,
+    membersVersion: body.members_version ?? '',
+    fullAt: Date.now(),
+  }
+  saveIssues()
+}
+
+/** What every answer about the issues carries beside them. */
+function adoptShared(body: Pick<DeltaResponse, 'flow' | 'field_specs'>): void {
   // The learned threshold the age bands read (GDK-1495 ②). Absent means
   // "nothing to learn from" — the desktop's own default takes over.
-  app.flow = res.body.flow ?? null
+  const next: SpecsCache = { specs: body.field_specs ?? app.fieldSpecs, flow: body.flow ?? null }
+  if (JSON.stringify(next) === JSON.stringify({ specs: app.fieldSpecs, flow: app.flow })) return
+  app.flow = next.flow ?? null
   setFlow(app.flow)
-  // The Fields section's labels (GDK-1870). Its own document, not part of
-  // the snapshot: the snapshot is etagged and a 304 must keep the specs
-  // that were already restored, which it does because nothing here runs.
-  app.fieldSpecs = res.body.field_specs ?? []
-  writeJSON(scopedKey(FIELD_SPECS_KEY), {
-    specs: app.fieldSpecs,
-    flow: app.flow,
-  } satisfies SpecsCache)
-  etag = res.etag ? { host, tag: res.etag } : null
-  writeJSON(scopedKey(CACHE_KEY), {
-    etag: res.etag,
-    host,
-    issues,
-    serverTime: res.body.server_time,
-  } satisfies Snapshot)
+  app.fieldSpecs = next.specs
+  writeJSON(scopedKey(FIELD_SPECS_KEY), next)
+}
+
+/**
+ * After the whole list was read, and when the app leaves the screen: a delta a
+ * minute is not worth megabytes written each time. Killed before that, the
+ * phone asks from the older time again.
+ */
+function saveIssues(): void {
+  if (!base) return
+  unsaved = false
+  void writeList(hostKey(CACHE_KEY, base.host), { ...base, issues: app.issues } satisfies Snapshot)
 }
 
 /** The cycle after the snapshot. Every step keeps what is painted when it fails. */
-async function syncRest(read: typeof ask): Promise<void> {
+async function syncRest(read: typeof ask, host: string | null): Promise<void> {
   // Identity is optional (builtIn serves have none); the list falls back.
   await optional(async () => {
     app.me = (await read<Me>('auth/me/')).body
@@ -985,14 +1046,17 @@ async function syncRest(read: typeof ask): Promise<void> {
     app.sources = body.source ?? []
     writeJSON(scopedKey(VIEWS_KEY), { views: app.views, sources: app.sources } satisfies ViewsCache)
   })
-  // Same cache shape as views, no If-None-Match: the desktop's getPages()
-  // does not send one either (web/src/lib/api.ts). An empty list or a
-  // refusal hides the Documents section — no error chrome.
+  // With its tag: the list is megabytes on a large wiki, asked for once a
+  // minute (GDK-2265). An empty list or a refusal hides the Documents section —
+  // no error chrome.
   await optional(async () => {
-    const { body } = await read<PagesResponse>('issues/pages/')
+    const { body, etag } = await read<PagesResponse>('issues/pages/', {
+      etag: pagesTag?.host === host ? pagesTag.tag : null,
+    })
     if (!body) return
     app.pages = body.pages ?? []
-    writeJSON(scopedKey(PAGES_KEY), { pages: app.pages })
+    pagesTag = etag ? { host, tag: etag } : null
+    void writeList(hostKey(PAGES_KEY, host), { pages: app.pages, host, etag } satisfies PagesCache)
   })
   // The sprint line's rows (GDK-1867). Same cache shape and same stance
   // as pages: an answer is adopted, a refusal keeps what is painted.
@@ -1152,9 +1216,9 @@ export async function unpair(): Promise<void> {
   // B2: forget the session documents at every address this host's data
   // lived at — the namespaced six, plus their bare-key residue from before
   // the rename (the same dual-address stance as the token deletes above).
-  for (const base of HOST_SCOPED_KEYS) {
-    drop(hostKey(base, active))
-    if (active !== null) drop(base)
+  for (const key of HOST_SCOPED_KEYS) {
+    drop(hostKey(key, active))
+    if (active !== null) drop(key)
   }
   // Packaged: unpairing must stick across launches. Dev: the proxy is the
   // trust boundary, so the next launch may re-adopt it — the gate still
@@ -1168,6 +1232,13 @@ export async function unpair(): Promise<void> {
   }
   resetSessionState()
   app.phase = 'unpaired'
+  // After the reset, so that no sync still under way writes them again.
+  await forgetLists(active)
+  if (active !== null) await forgetLists(null)
+}
+
+async function forgetLists(host: string | null): Promise<void> {
+  await Promise.all(LIST_KEYS.map((key) => dropList(hostKey(key, host))))
 }
 
 /* ── host switching (GDK-1097 B2) ── */
@@ -1219,7 +1290,8 @@ export async function removeRosterHost(id: string): Promise<void> {
     /* same stance */
   }
   removeHost(id)
-  for (const base of HOST_SCOPED_KEYS) drop(hostKey(base, id))
+  for (const key of HOST_SCOPED_KEYS) drop(hostKey(key, id))
+  await forgetLists(id)
 }
 
 /* ── bundled demo workspace (GDK-1051) ── */
@@ -1286,7 +1358,9 @@ function resetSessionState(): void {
   app.flow = null
   setFlow(null)
   app.session = { boundary: null, delta: null, computed: false, dismissed: false }
-  etag = null
+  base = null
+  unsaved = false
+  pagesTag = null
 }
 
 /**
@@ -1787,6 +1861,7 @@ export function startClock(): () => void {
   const onVisible = () => {
     if (document.visibilityState === 'hidden') {
       hiddenAt = Date.now()
+      if (unsaved) saveIssues()
       return
     }
     if (document.visibilityState === 'visible') {

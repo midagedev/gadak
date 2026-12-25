@@ -131,13 +131,13 @@ test('a status move announces itself and paints the header before sync', async (
   await expect(now).toHaveAttribute('aria-current', 'true')
   await expect(now).toContainText('In Progress')
 
-  // Hold every bootstrap answer until the assertions below are made: the
+  // Hold every answer about the list until the assertions below are made: the
   // chip must move because the write's own answer latched (`written`), not
   // because a sync brought a row. fallback hands the request to the serve
-  // once released, so the real snapshot still lands afterwards.
+  // once released, so its answer still lands afterwards.
   let release: (() => void) | null = null
   const held = new Promise<void>((resolve) => (release = resolve))
-  await page.route('**/api/v1/issues/bootstrap/', async (route) => {
+  await page.route(/\/issues\/(bootstrap|delta)\//, async (route) => {
     await held
     await route.fallback()
   })

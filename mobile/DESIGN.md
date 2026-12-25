@@ -337,17 +337,19 @@ the transition *action* lives with compose and send.
 
 ## 5. Data & protocol decisions
 
-- **Snapshot model.** `GET issues/bootstrap/` with `If-None-Match` is the
-  read path; the full lite snapshot is the phone's mirror. Cached in
-  `localStorage` (guarded try/catch — over-quota mirrors simply skip the
-  cache and refetch). The tag is a version number, not a workspace, so it is
-  stored with its host and sent to that host only. Sync on boot, on
+- **Snapshot model.** The full lite snapshot is the phone's mirror: read whole
+  once a day from `GET issues/bootstrap/`, and otherwise kept up with
+  `GET issues/delta/`, which brings what changed since the serve's last answer
+  (GDK-2265). When the phone holds more issues than the delta's `total`, it
+  reads everything again. The issue and page lists are kept in IndexedDB
+  (`lib/list-store.ts`): `localStorage` holds about 5 MB, 17,000 issues are 29
+  (GDK-2264). Times and tags are stored with their host and sent to that host
+  only. Sync on boot, on
   foreground (`visibilitychange`), and on freshness-chip tap. A sync with no
   answer after 10 s is shown as offline and no longer holds up the next one;
-  its answer still counts if it comes. The view list is cached the same way and under the
-  same guard, so a restored scope paints its own name on the first frame
-  instead of flashing the default. `issues/delta/` is a v2 optimization once a mirror
-  large enough to hurt is measured.
+  its answer still counts if it comes. The view list is cached in
+  `localStorage`, so a restored scope paints its own name on the first frame
+  instead of flashing the default.
 - **Issues** is one list under one scope, sorted the way that scope's view
   asked (GDK-1992; the catalog default is `priority` asc, unset ranks last,
   ties by newest update), grouped by priority with the display name as the

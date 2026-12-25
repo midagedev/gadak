@@ -26,14 +26,17 @@ async function openIssue(page: Page): Promise<Desk> {
   let minute = 0
   const desk: Desk = { text: 'As it was.', bump: () => void minute++ }
   await page.route('**/api/v1/credential/', (r) => json(r, { configured: true }))
+  let row: Record<string, unknown>
   await page.route('**/issues/bootstrap/', async (r) => {
-    if (minute === 0) return r.fallback()
-    const headers = { ...r.request().headers() }
-    delete headers['if-none-match']
-    const doc = await (await r.fetch({ headers })).json()
-    const row = doc.issues.find((i: { issue_key: string }) => i.issue_key === ISSUE)
-    row.updated_at = new Date(Date.UTC(2027, 0, 1, 0, minute)).toISOString()
+    const doc = await (await r.fetch()).json()
+    row = doc.issues.find((i: { issue_key: string }) => i.issue_key === ISSUE)
     await json(r, doc)
+  })
+  await page.route('**/issues/delta/**', async (r) => {
+    if (minute === 0) return r.fallback()
+    const doc = await (await r.fetch()).json()
+    const updated_at = new Date(Date.UTC(2027, 0, 1, 0, minute)).toISOString()
+    await json(r, { ...doc, upserted: [{ ...row, updated_at }] })
   })
   await page.route(`**/issues/${ISSUE}/detail/`, async (r) => {
     const doc = await (await r.fetch()).json()

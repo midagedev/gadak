@@ -6,6 +6,7 @@
  * same mirror version — the tag is only a version number, so two serves can
  * hand out the same one.
  */
+import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from './api'
 import type { IssueLite } from './types'
@@ -26,6 +27,8 @@ vi.mock('./secure', async (importOriginal) => {
 })
 import { configureApi, request } from './api'
 import { rowAgeBand } from './domain'
+import { readList } from './list-store'
+import { forgetAllLists } from './list-store.testing'
 import { getActiveHostId, hostIdForEndpoint, setActiveHostId, upsertHostFromPairing } from './hosts'
 import {
   app,
@@ -39,13 +42,17 @@ import {
   sessionNumber,
   switchHost,
   sync,
+  startClock,
   SYNC_QUIET_MS,
   unpair,
 } from './store.svelte'
 
 const A = 'https://a.example.ts.net'
 const B = 'https://b.example.ts.net'
+/** The issue list. A delta is logged, held and refused under this name too,
+ *  with the time it was asked from. */
 const BOOTSTRAP = 'issues/bootstrap/'
+const DELTA = 'issues/delta/?'
 
 interface Serve {
   version: number
@@ -54,6 +61,10 @@ interface Serve {
   /** Paths that wait for the promise before they answer. */
   hold: Map<string, Promise<void>>
   fail: Map<string, ApiError>
+  /** What it answered with at each version. */
+  was: Map<string, IssueLite[]>
+  /** It says how many issues it has. */
+  counts: boolean
 }
 
 const mem = new Map<string, string>()
@@ -78,6 +89,8 @@ const serve = (key: string): Serve => ({
   issues: [row(key)],
   hold: new Map(),
   fail: new Map(),
+  was: new Map(),
+  counts: true,
 })
 
 const settle = async (): Promise<void> => {
@@ -103,7 +116,8 @@ async function paired(ep: string, label: string): Promise<string> {
   return id
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await forgetAllLists()
   mem.clear()
   log = []
   signals = []
@@ -118,22 +132,29 @@ beforeEach(() => {
   } as Storage
   serves = { [A]: serve('A-1'), [B]: serve('B-1') }
   vi.mocked(configureApi).mockImplementation((s) => void (endpoint = s.endpoint))
-  vi.mocked(request).mockImplementation((async (path: string, opts: any = {}) => {
+  vi.mocked(request).mockImplementation((async (url: string, opts: any = {}) => {
+    const since = url.startsWith(DELTA) ? new URLSearchParams(url.slice(DELTA.length)).get('since')! : null
+    const path = since === null ? url : BOOTSTRAP
     const ep: string = opts.session?.endpoint ?? endpoint
     const s = serves[ep]
-    log.push(`${ep.slice(8, 9)} ${path} ${opts.etag ?? ''}`.trim())
+    log.push(`${ep.slice(8, 9)} ${path} ${since ?? opts.etag ?? ''}`.trim())
     if (path === BOOTSTRAP) signals.push(opts.signal)
     // The answer is what the serve held when it was asked, not when it arrived.
     const issues = s?.issues.map((i) => ({ ...i })) ?? []
-    const tag = `"sv-${s?.version}"`
+    const server_time = `t${s?.version}`
+    if (path === BOOTSTRAP) s?.was.set(server_time, issues)
     await s?.hold.get(path)
     if (opts.signal?.aborted) throw new Error('aborted')
     const refusal = s?.fail.get(path)
     if (refusal) throw refusal
     if (path === BOOTSTRAP) {
-      if (opts.etag === tag) return { status: 304, etag: tag, body: null }
-      const body = { issues, server_time: 'x', field_specs: [], flow: s?.flow }
-      return { status: 200, etag: tag, body }
+      const shared = { server_time, field_specs: [], flow: s?.flow }
+      if (since === null) return { status: 200, etag: null, body: { ...shared, issues } }
+      const before = new Map((s.was.get(since) ?? []).map((i) => [i.issue_key, JSON.stringify(i)]))
+      const upserted = issues.filter((i) => before.get(i.issue_key) !== JSON.stringify(i))
+      for (const i of issues) before.delete(i.issue_key)
+      const total = s.counts ? issues.length : undefined
+      return { status: 200, etag: null, body: { ...shared, upserted, deleted_keys: [...before.keys()], total } }
     }
     if (path === 'auth/me/') return { status: 200, etag: null, body: { name: ep } }
     if (path === 'credential/') return { status: 200, etag: null, body: { configured: ep === A } }
@@ -162,7 +183,8 @@ describe('an answer belongs to the session that asked', () => {
     release()
     await settle()
     expect(keys()).toEqual(['B-1'])
-    expect(JSON.parse(mem.get(`gadak.snapshot@${b}`)!).issues[0].issue_key).toBe('B-1')
+    const kept = await readList<{ issues: IssueLite[] }>(`gadak.snapshot@${b}`)
+    expect(kept?.issues[0].issue_key).toBe('B-1')
   })
 
   it('a step after the snapshot is checked too, not only the snapshot', async () => {
@@ -313,10 +335,10 @@ describe('between two hosts', () => {
   })
 })
 
-describe('the tag names a serve, not only a version', () => {
+describe('a time to ask from belongs to one serve', () => {
   it('a snapshot stored without its host is asked for again in full', async () => {
-    // What an affected phone holds: A's rows at B's address, with the tag B
-    // answers 304 to. Nothing but a full answer repairs it.
+    // What an affected phone holds: A's rows at B's address. Nothing but a full
+    // answer repairs it.
     const b = await paired(B, 'desk B')
     mem.set(
       `gadak.snapshot@${b}`,
@@ -328,7 +350,7 @@ describe('the tag names a serve, not only a version', () => {
     expect(keys()).toEqual(['B-1'])
   })
 
-  it('a new pairing with a known address does not trust the tag it had', async () => {
+  it('a new pairing with a known address reads everything', async () => {
     setActiveHostId(await paired(A, 'desk A'))
     await boot()
     await settle()
@@ -338,16 +360,20 @@ describe('the tag names a serve, not only a version', () => {
     expect(keys()).toEqual(['NEW-1'])
   })
 
-  it('the same serve is still asked with its tag after a relaunch', async () => {
+  it('the same serve is asked for the changes only after a relaunch', async () => {
     const a = await paired(A, 'desk A')
     setActiveHostId(a)
     await boot()
     await settle()
     log = []
+    serves[A].version = 8
+    serves[A].issues = [row('A-3'), row('A-1', { summary: 'renamed' })]
     await boot()
     await settle()
-    expect(asked(BOOTSTRAP)).toEqual([`a ${BOOTSTRAP} "sv-7"`])
-    expect(keys()).toEqual(['A-1'])
+    expect(asked(BOOTSTRAP)).toEqual([`a ${BOOTSTRAP} t7`])
+    expect(app.issues.map((i) => i.summary)).toEqual(['A-3', 'renamed'])
+    await sync()
+    expect(asked(BOOTSTRAP)[1]).toBe(`a ${BOOTSTRAP} t8`)
   })
 })
 
@@ -483,7 +509,7 @@ describe('a write while a sync is under way', () => {
     release()
     await settle()
     expect(app.issues[0].summary).toBe('renamed here')
-    expect(asked(BOOTSTRAP)).toEqual([`a ${BOOTSTRAP} "sv-8"`])
+    expect(asked(BOOTSTRAP)).toEqual([`a ${BOOTSTRAP} t8`])
   })
 
   it('gives way to a newer row, and to the origin once a later sync has read it', async () => {
@@ -524,4 +550,86 @@ it('the learned age threshold survives a relaunch on an unchanged mirror', async
   await boot()
   await settle()
   expect(app.flow).toEqual({ cycle_p85_hours: 400 })
+})
+
+describe('what a sync does not ask for again', () => {
+  it('an issue deleted without a word is noticed by the count', async () => {
+    setActiveHostId(await paired(A, 'desk A'))
+    serves[A].issues = [row('A-1'), row('A-2')]
+    await boot()
+    await settle()
+    // The serve's cache was deleted and filled again: it no longer knows A-2.
+    serves[A].issues = [row('A-1')]
+    serves[A].was.set('t7', [row('A-1')])
+    log = []
+    await sync()
+    expect(asked(BOOTSTRAP)).toEqual([`a ${BOOTSTRAP} t7`, `a ${BOOTSTRAP}`])
+    expect(keys()).toEqual(['A-1'])
+  })
+
+  it('a serve that does not count is believed', async () => {
+    setActiveHostId(await paired(A, 'desk A'))
+    await boot()
+    await settle()
+    serves[A].counts = false
+    log = []
+    await sync()
+    expect(asked(BOOTSTRAP)).toEqual([`a ${BOOTSTRAP} t7`])
+  })
+
+  it('everything is read again once a day', async () => {
+    setActiveHostId(await paired(A, 'desk A'))
+    await boot()
+    await settle()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + 24 * 3600_000)
+    log = []
+    await sync()
+    await sync()
+    expect(asked(BOOTSTRAP)).toEqual([`a ${BOOTSTRAP}`, `a ${BOOTSTRAP} t7`])
+  })
+
+  it('the page list goes with its tag, also after a relaunch, and stays on a 304', async () => {
+    const a = await paired(A, 'desk A')
+    setActiveHostId(a)
+    const serveIssues = vi.mocked(request).getMockImplementation()!
+    const tags: unknown[] = []
+    vi.mocked(request).mockImplementation((async (path: string, opts: any = {}) => {
+      if (path !== 'issues/pages/') return serveIssues(path, opts)
+      tags.push(opts.etag)
+      if (opts.etag === '"sv-3"') return { status: 304, etag: '"sv-3"', body: null }
+      return { status: 200, etag: '"sv-3"', body: { pages: [{ key: 'p1' }] } }
+    }) as never)
+    await boot()
+    await settle()
+    await sync()
+    await boot()
+    await settle()
+    expect(tags).toEqual([null, '"sv-3"', '"sv-3"'])
+    expect(app.pages.map((p) => p.key)).toEqual(['p1'])
+  })
+})
+
+it('changes are stored when the app leaves the screen', async () => {
+  const a = await paired(A, 'desk A')
+  setActiveHostId(a)
+  await boot()
+  await settle()
+  serves[A].version = 8
+  serves[A].issues = [row('A-1', { summary: 'renamed' })]
+  await sync()
+  const kept = async () => (await readList<{ issues: IssueLite[]; serverTime: string }>(`gadak.snapshot@${a}`))!
+  expect((await kept()).serverTime).toBe('t7')
+  const listeners: (() => void)[] = []
+  vi.stubGlobal('document', {
+    visibilityState: 'hidden',
+    addEventListener: (_: string, fn: () => void) => listeners.push(fn),
+    removeEventListener: () => {},
+  })
+  const stop = startClock()
+  for (const fn of listeners) fn()
+  stop()
+  vi.unstubAllGlobals()
+  await settle()
+  expect([(await kept()).serverTime, (await kept()).issues[0].summary]).toEqual(['t8', 'renamed'])
 })

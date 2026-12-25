@@ -35,7 +35,9 @@ backup ([GDK-2149]), a replaced wiki file, a moved page and a changed label
 ([GDK-2150]), a page that left a wiki folder ([GDK-2244]), the files of a page with
 more than 25 of them ([GDK-2258]), and the epic of an issue on Jira Server ([GDK-2143]). The
 hourly check that finds such changes in a wiki reads several spaces at once: two
-minutes for 18,500 pages ([GDK-2098]). A closed or
+minutes for 18,500 pages ([GDK-2098]). An issue that was saved to the
+cache in the same second an open window read the list could keep its old text there;
+it no longer does ([GDK-2266]). A closed or
 renamed sprint shows in an open window without a restart ([GDK-2144]), and a
 workspace that uses only Linear says when it was last synced and when that failed
 ([GDK-2235]). `text ~` in JQL finds what search finds ([GDK-2172]), JQL that names
@@ -45,9 +47,14 @@ somebody gadak does not know is refused where it used to list every issue
 `gadak retro` counts the issues of a Linear workspace, and an issue created inside
 a sprint counts in that sprint ([GDK-2180], [GDK-2184]). A board of 17,000 issues
 opens at once, where it used to freeze the window for two seconds ([GDK-2261]), and the keys of the list,
-`j`, `k`, `x` and Enter, work there too ([GDK-2262]). With as many issues the phone app
-shows its list about four times sooner ([GDK-2263]). Once this version
+`j`, `k`, `x` and Enter, work there too ([GDK-2262]). Once this version
 has opened a cache, an older gadak cannot.
+
+The phone app keeps up with a workspace of that size too. It shows its list about
+four times sooner ([GDK-2263]) and asks for what changed instead of everything:
+open for an hour, it used to download about 190 MB for 18,500 wiki pages alone, and
+now it is about 1 MB in all ([GDK-2265]). The lists are kept on the phone at any size, so they are
+there without a connection ([GDK-2264]).
 
 **A save keeps what others wrote, and what you were writing.**
 Adding or removing a label, component or fix version no longer removes one that
@@ -2205,3 +2212,6 @@ priority sorting keyed on `priority_rank`.
 [GDK-2261]: https://gadak.dev/backlog/#/?ks=GDK-2261
 [GDK-2262]: https://gadak.dev/backlog/#/?ks=GDK-2262
 [GDK-2263]: https://gadak.dev/backlog/#/?ks=GDK-2263
+[GDK-2264]: https://gadak.dev/backlog/#/?ks=GDK-2264
+[GDK-2265]: https://gadak.dev/backlog/#/?ks=GDK-2265
+[GDK-2266]: https://gadak.dev/backlog/#/?ks=GDK-2266

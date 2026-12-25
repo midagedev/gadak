@@ -26,6 +26,9 @@ import { expect, test } from './helpers'
 import { openSettings, waitPaired } from './nav'
 import { en } from '../../web/src/lib/i18n/catalog'
 
+/** The first request of a sync: everything, or what changed. */
+const ISSUES = /\/api\/v1\/issues\/(bootstrap|delta)\//
+
 test('the declared name rides the next request and survives a reload', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
   await waitPaired(page)
@@ -41,11 +44,11 @@ test('the declared name rides the next request and survives a reload', async ({ 
   await expect(page.locator('[data-testid="toast"][data-kind="success"]')).toContainText('Dana Kim')
 
   // The next dial carries it. Sync now is the app's own request() — the
-  // only road that threads the pushed name — and bootstrap is the first
+  // only road that threads the pushed name — and the issue list is the first
   // call of every cycle, so the caught request is unambiguously post-save.
   // Scoped to the layer: the list header wears its own Sync-now control,
   // and the unscoped role query is a strict-mode violation between them.
-  const riding = page.waitForRequest((r) => r.url().includes('/api/v1/issues/bootstrap/'))
+  const riding = page.waitForRequest((r) => ISSUES.test(r.url()))
   await page.locator('.settings-layer').getByRole('button', { name: en['sync.now'] }).click()
   const req = await riding
   expect(decodeURIComponent(req.headers()['x-gadak-actor-name'] ?? '')).toBe('Dana Kim')
@@ -61,7 +64,7 @@ test('the declared name rides the next request and survives a reload', async ({ 
   // workspace-default attribution (no header) stands again.
   await page.getByTestId('identity-name').fill('')
   await page.getByTestId('identity-save').click()
-  const bare = page.waitForRequest((r) => r.url().includes('/api/v1/issues/bootstrap/'))
+  const bare = page.waitForRequest((r) => ISSUES.test(r.url()))
   await page.locator('.settings-layer').getByRole('button', { name: en['sync.now'] }).click()
   expect((await bare).headers()['x-gadak-actor-name']).toBeUndefined()
 })

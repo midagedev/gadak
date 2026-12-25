@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from './api'
 import type { IssueLite } from './types'
@@ -15,6 +16,8 @@ vi.mock('./api', async (importOriginal) => {
 
 import { request } from './api'
 import { getActiveHostId, hostIdForEndpoint, listHosts, setActiveHostId, upsertHostFromPairing } from './hosts'
+import { readList } from './list-store'
+import { forgetAllLists } from './list-store.testing'
 import { tokenGet, tokenSet } from './secure'
 import { decodeOffer } from './offer'
 import { SCOPE_MY_WORK } from './domain'
@@ -99,7 +102,8 @@ function resetApp(): void {
   app.session = { boundary: null, delta: null, computed: false, dismissed: false }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await forgetAllLists()
   mem.clear()
   globalThis.localStorage = {
     getItem: (k: string) => mem.get(k) ?? null,
@@ -456,7 +460,7 @@ describe('sync() — failed bootstrap settles, and does not write the snapshot',
   it('does not write gadak.snapshot when bootstrap fails', async () => {
     vi.mocked(request).mockRejectedValue(new ApiError('internal_error', 502))
     await sync()
-    expect(mem.get('gadak.snapshot')).toBeUndefined()
+    expect(await readList('gadak.snapshot')).toBeNull()
     expect(app.issues).toEqual([])
   })
 
@@ -470,7 +474,7 @@ describe('sync() — failed bootstrap settles, and does not write the snapshot',
     expect(app.issues[0].issue_key).toBe('STD-1')
     expect(app.loaded).toBe(true)
     expect(app.offline).toBe(true)
-    expect(mem.get('gadak.snapshot')).toBeUndefined()
+    expect(await readList('gadak.snapshot')).toBeNull()
   })
 
   it('does not settle as a painted snapshot when the pairing itself is dead', async () => {
@@ -479,7 +483,7 @@ describe('sync() — failed bootstrap settles, and does not write the snapshot',
     expect(app.phase).toBe('unpaired')
     expect(app.rejected).toBe(true)
     expect(app.loaded).toBe(false)
-    expect(mem.get('gadak.snapshot')).toBeUndefined()
+    expect(await readList('gadak.snapshot')).toBeNull()
   })
 
   it('writes the snapshot only after a successful bootstrap', async () => {
@@ -501,9 +505,8 @@ describe('sync() — failed bootstrap settles, and does not write the snapshot',
     expect(app.loaded).toBe(true)
     expect(app.offline).toBe(false)
     expect(app.issues.map((i) => i.issue_key)).toEqual(['STD-2'])
-    const raw = mem.get('gadak.snapshot')
-    expect(raw).toBeTruthy()
-    expect(JSON.parse(raw as string).issues[0].issue_key).toBe('STD-2')
+    const kept = await readList<{ issues: { issue_key: string }[] }>('gadak.snapshot')
+    expect(kept?.issues[0].issue_key).toBe('STD-2')
   })
 })
 
@@ -764,7 +767,7 @@ describe('switchHost() — per-host caches never cross (GDK-1097 B2)', () => {
     expect(getActiveHostId()).toBe(a)
     expect(mem.get(`gadak.dev.token@${b}`)).toBeUndefined()
     expect(mem.get(`gadak.pairing.meta@${b}`)).toBeUndefined()
-    expect(mem.get(`gadak.snapshot@${b}`)).toBeUndefined()
+    expect(await readList(`gadak.snapshot@${b}`)).toBeNull()
     expect(mem.get(`gadak.drafts.v1@${b}`)).toBeUndefined()
     expect(mem.get(`gadak.dev.token@${a}`)).toBeDefined()
     expect(app.phase).toBe('paired')

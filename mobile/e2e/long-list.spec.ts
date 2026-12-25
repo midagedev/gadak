@@ -49,6 +49,31 @@ test('Cancel in the palette comes back to a place far down the list', async ({ p
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBeGreaterThan(at - 50)
 })
 
+test('the lists are there after a relaunch without a serve (GDK-2264)', async ({ page }) => {
+  await open(page, 'builtin:all-open')
+  const total = await page.locator('.pane:not(.off) h1 .count').innerText()
+  const kept = () =>
+    page.evaluate(
+      () =>
+        new Promise<number>((resolve, reject) => {
+          const req = indexedDB.open('gadak-phone')
+          req.onerror = () => reject(req.error)
+          req.onsuccess = () => {
+            const all = req.result.transaction('lists').objectStore('lists').getAllKeys()
+            all.onsuccess = () => {
+              req.result.close()
+              resolve(all.result.length)
+            }
+          }
+        }),
+    )
+  await expect.poll(kept, 'issues and pages').toBe(2)
+  await page.route('**/api/v1/issues/**', (route) => route.abort())
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.locator(ROWS).first().waitFor()
+  await expect(page.locator('.pane:not(.off) h1 .count')).toHaveText(total)
+})
+
 test('search results grow the same way, and pages come after the last issue', async ({ page }) => {
   await open(page, 'builtin:all-open')
   await page.locator('button.search').click()
