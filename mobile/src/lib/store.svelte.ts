@@ -108,6 +108,13 @@ interface ViewsCache {
   sources: SourceViewDoc[]
 }
 
+/* The lists a sync brings are replaced, never changed in place, so they are held
+ * raw: as deep state every field of 17,000 issues was read through a proxy, and
+ * one count over them took half a second on a phone (GDK-2263). */
+let heldIssues = $state.raw<IssueLite[]>([])
+let heldPages = $state.raw<PageLite[]>([])
+let heldSprints = $state.raw<SprintRow[]>([])
+
 export const app = $state({
   phase: 'boot' as Phase,
   meta: null as PairMeta | null,
@@ -140,14 +147,24 @@ export const app = $state({
    */
   writes: 'unknown' as 'unknown' | 'on' | 'off',
 
-  issues: [] as IssueLite[],
+  get issues(): IssueLite[] {
+    return heldIssues
+  },
+  set issues(next: IssueLite[]) {
+    heldIssues = next
+  },
   me: null as Me | null,
   /** Views the developer saved at the desk (GET issues/views/ → `views`). */
   views: [] as SavedViewDoc[],
   /** Jira filters imported at the desk (same response → `source`). */
   sources: [] as SourceViewDoc[],
   /** Mirrored wiki pages (GET issues/pages/). Empty → no Documents section. */
-  pages: [] as PageLite[],
+  get pages(): PageLite[] {
+    return heldPages
+  },
+  set pages(next: PageLite[]) {
+    heldPages = next
+  },
   /**
    * The mirror's sprint rows (GET issues/sprints/, GDK-1867). Empty on a
    * kanban workspace, on a serve older than the route, and offline before
@@ -156,7 +173,12 @@ export const app = $state({
    * a sprint the snapshot has no issues for still exists, and `state` lives
    * only here.
    */
-  sprints: [] as SprintRow[],
+  get sprints(): SprintRow[] {
+    return heldSprints
+  },
+  set sprints(next: SprintRow[]) {
+    heldSprints = next
+  },
   /**
    * The site's discovered custom fields (bootstrap `field_specs`, GDK-1870)
    * — the Fields section's extra rows, in the order the site's own catalog
@@ -827,9 +849,10 @@ function withLandedWrites(rows: IssueLite[], no: number): IssueLite[] {
 export function landIssue(row: IssueLite, session = sessionNo): void {
   if (session !== sessionNo) return
   landedWrites.set(row.issue_key, { row, run: runNo })
-  const at = app.issues.findIndex((i) => i.issue_key === row.issue_key)
-  if (at >= 0) app.issues[at] = row
-  else app.issues = [row, ...app.issues]
+  const known = app.issues.some((i) => i.issue_key === row.issue_key)
+  app.issues = known
+    ? app.issues.map((i) => (i.issue_key === row.issue_key ? row : i))
+    : [row, ...app.issues]
 }
 
 export async function sync(): Promise<void> {

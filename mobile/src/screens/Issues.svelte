@@ -2,6 +2,7 @@
   import Screen from '../ui/Screen.svelte'
   import Row from '../ui/Row.svelte'
   import DocRow from '../ui/DocRow.svelte'
+  import EndMark from '../ui/EndMark.svelte'
   import EmptyState from '../ui/EmptyState.svelte'
   import GlanceStrip from '../ui/GlanceStrip.svelte'
   import Skeleton from '../ui/Skeleton.svelte'
@@ -53,6 +54,7 @@
   } from '../lib/domain'
   import { pickActiveSprint } from '../lib/sprint'
   import { fitHeading } from '../lib/fit-heading'
+  import { growingRows } from '../lib/growing-rows.svelte'
   import { isLiteGroupBy, type LiteGroupBy } from '../../../web/src/lib/issue-group'
   import type { ListOrder } from '../../../web/src/lib/issue-sort'
   import { DEFAULT_DIR, DEFAULT_GROUP_BY, DEFAULT_SORT } from '../../../web/src/lib/view-config'
@@ -136,6 +138,7 @@
   const view = $derived(isDocs
     ? { sections: [], total: docRows.length, scopeId: scope.id, fellBack: false }
     : buildList(app.issues, app.me, scope, over))
+  const rows = growingRows(() => scope.id)
   // The heading must never wear a name the list is not showing: when the
   // fallback fires it says All open, and the note below says why.
   const heading = $derived(view.fellBack ? t('view.allOpen.name') : scope.name)
@@ -408,9 +411,10 @@
     {#if docRows.length === 0}
       <EmptyState title={t('docs.recentEmpty')} />
     {:else}
-      {#each docRows as page (page.key)}
+      {#each docRows.slice(0, rows.shown) as page (page.key)}
         <DocRow {page} showSpace={!scope.spaceKey} />
       {/each}
+      <EndMark {rows} total={view.total} />
       <div class="foot" aria-hidden="true"></div>
     {/if}
   {:else if view.total === 0}
@@ -429,7 +433,7 @@
       {/if}
     </EmptyState>
   {:else}
-    {#each view.sections as section (section.key)}
+    {#each rows.cut(view.sections) as section (section.key)}
       <!-- The ungrouped cut is one nameless bucket holding everything
            (GDK-1993), which is how an ungrouped list stays the same code
            path as a grouped one — it just has no header to draw. Every
@@ -438,13 +442,14 @@
       {#if section.label}
         <div class="section">
           <span class="label">{section.label}</span>
-          <span class="n">{section.issues.length}</span>
+          <span class="n">{section.total}</span>
         </div>
       {/if}
       {#each section.issues as issue (issue.issue_key)}
         <Row {issue} showAssignee={view.scopeId !== SCOPE_MY_WORK} />
       {/each}
     {/each}
+    <EndMark {rows} total={view.total} />
     <div class="foot" aria-hidden="true"></div>
   {/if}
   {/if}

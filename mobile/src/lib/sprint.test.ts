@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loadSprints, pickActiveSprint, sortSprints, sprintCounts, sprintDaysLeft } from './sprint'
+import { loadSprints, pickActiveSprint, sortSprints, countsBySprint, sprintCounts, sprintDaysLeft } from './sprint'
 import { utcZone } from '../../../web/src/lib/calendar'
 import { ApiError } from './api'
 import {
@@ -121,6 +121,12 @@ describe('sprintCounts — done / total over the held snapshot', () => {
     issue({ issue_key: 'STD-5', sprint_id: 43, status_category: 'done' }),
     issue({ issue_key: 'STD-6', sprint_id: null, status_category: 'done' }),
   ]
+
+  it('counts every sprint in one pass to the same numbers', () => {
+    const all = countsBySprint(issues)
+    expect([...all.keys()].sort()).toEqual([42, 43])
+    for (const [id, counts] of all) expect(counts).toEqual(sprintCounts(issues, id))
+  })
 
   it('counts only the rows carrying that sprint id', () => {
     expect(sprintCounts(issues, 42)).toEqual({ total: 4, done: 2, pct: 50 })

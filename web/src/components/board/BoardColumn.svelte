@@ -15,6 +15,7 @@
    */
   import { tick, untrack } from 'svelte'
   import { t } from '../../lib/i18n'
+  import { nearEnd } from '../../lib/draw-more'
   import { boardDrag } from '../../lib/board-drag.svelte'
   import { externalMoves } from '../../lib/board-moves.svelte'
   import type { IssueGroup } from '../../stores/filters.svelte'
@@ -70,19 +71,6 @@
       })
     })
   })
-
-  /** At the end of the drawn cards. Made anew after every step, so that one that
-   *  is still in view asks again. */
-  function more(el: HTMLElement) {
-    const seen = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) shown += STEP
-      },
-      { root: scroller, rootMargin: '1200px 0px' },
-    )
-    seen.observe(el)
-    return { destroy: () => seen.disconnect() }
-  }
 </script>
 
 <section
@@ -101,7 +89,7 @@
       <p class="px-1 pt-2 text-micro text-text-muted">{t('board.columnEmpty')}</p>
     {/each}
     {#if shown < group.items.length}
-      {#key shown}<div use:more aria-hidden="true" class="h-px flex-none"></div>{/key}
+      {#key shown}<div use:nearEnd={() => (shown += STEP)} aria-hidden="true" class="h-px flex-none"></div>{/key}
     {/if}
   </div>
 </section>

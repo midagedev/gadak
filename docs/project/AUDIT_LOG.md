@@ -87,6 +87,10 @@ same copy, 17 screens, with nothing in the console but one attached page asking
 for a script it may not load. The board drew all 17,000 cards and
 froze the window for 1.9 s (GDK-2261, fixed; 21 ms now); the demo has 534. Reading
 that code showed that no key of the list worked on the board (GDK-2262, fixed).
+The phone app on the same copy, with the CPU slowed four times, took 11.5 s to its
+first row and froze for 3.2 s at a stretch; 3.2 s and 0.25 s now (GDK-2263). Rows
+were only a third of it: the profile named a proxy read per field and an effect
+per translated word. Profile before the fix, not after it did not help.
 
 **`audit-rejected` ledger**: no additions; GDK-2021, GDK-2022 and GDK-2023 stand.
 

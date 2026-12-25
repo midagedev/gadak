@@ -115,14 +115,12 @@ function glanceFeed(rows: { key: string; actor: string; event: string; ageMs: nu
  *  copied from a real done row of the same snapshot — never authored (the
  *  display-name trap: localized serves say something other than "Done"). */
 function flipDone(key: string): void {
-  const row = app.issues.find((i) => i.issue_key === key)
-  if (!row) return
   const donePeer = app.issues.find((i) => i.status_category === 'done')
-  row.status_category = 'done'
-  if (donePeer) {
-    row.status = donePeer.status
-    row.status_id = donePeer.status_id
+  const done = {
+    status_category: 'done' as const,
+    ...(donePeer && { status: donePeer.status, status_id: donePeer.status_id }),
   }
+  app.issues = app.issues.map((i) => (i.issue_key === key ? { ...i, ...done } : i))
 }
 
 /** Boot's first sync cycle overwrites app.feed wholesale (store.sync); the

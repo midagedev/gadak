@@ -44,6 +44,20 @@ export function sprintCounts(issues: IssueLite[], sprintId: number): SprintCount
   return { total, done, pct: total > 0 ? Math.round((done / total) * 100) : 0 }
 }
 
+/** `sprintCounts` for every sprint at once: the sprint list shows hundreds. */
+export function countsBySprint(issues: IssueLite[]): Map<number, SprintCounts> {
+  const out = new Map<number, SprintCounts>()
+  for (const issue of issues) {
+    if (issue.sprint_id == null) continue
+    let c = out.get(issue.sprint_id)
+    if (!c) out.set(issue.sprint_id, (c = { total: 0, done: 0, pct: 0 }))
+    c.total += 1
+    if (effectiveCategory(issue) === 'done') c.done += 1
+  }
+  for (const c of out.values()) c.pct = Math.round((c.done / c.total) * 100)
+  return out
+}
+
 /**
  * The one sprint the line is about, or nothing.
  *

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Row from './Row.svelte'
   import DocRow from './DocRow.svelte'
+  import EndMark from './EndMark.svelte'
   import DeskRow from './DeskRow.svelte'
   import EmptyState from './EmptyState.svelte'
   import { t } from '../lib/i18n'
@@ -22,6 +23,7 @@
     STANCE,
   } from '../lib/palette'
   import { request } from '../lib/api'
+  import { growingRows } from '../lib/growing-rows.svelte'
   import type { IssueLite, PageLite, SearchMatch, SearchResponse } from '../lib/types'
 
   /*
@@ -89,6 +91,8 @@
   // Page hits arrive only with the server reply — not in the issue snapshot.
   const local = $derived(matchLocal(app.issues, query))
   const results = $derived<IssueLite[]>(mergeSearch(local, serverKeys, app.issues))
+  /** One letter matches thousands. */
+  const rows = growingRows(() => query)
   const scopeHits = $derived(matchScopes(scopes, query))
   const recentIssues = $derived(recentIssueRows(app.recentVisits, app.issues))
   const groups = $derived(scopeGroups(scopes, expanded))
@@ -337,10 +341,11 @@
         <span class="n">{results.length}</span>
       </div>
     {/if}
-    {#each results as issue (issue.issue_key)}
+    {#each results.slice(0, rows.shown) as issue (issue.issue_key)}
       <Row {issue} showAssignee={true} />
     {/each}
-    {#if serverPages.length > 0}
+    <EndMark {rows} total={results.length} />
+    {#if rows.shown >= results.length && serverPages.length > 0}
       <div class="section">
         <span class="label">{t('sidebar.docs')}</span>
         <span class="n">{serverPages.length}</span>

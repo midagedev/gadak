@@ -4,7 +4,7 @@
   import { t } from '../lib/i18n'
   import { app, setOwner, setScope } from '../lib/store.svelte'
   import { folioDate, SCOPE_ACTIVE_SPRINT } from '../lib/domain'
-  import { sprintCounts, sprintDaysLeft, sortSprints } from '../lib/sprint'
+  import { countsBySprint, sprintDaysLeft, sortSprints } from '../lib/sprint'
   import type { SprintRow } from '../lib/types'
 
   /*
@@ -26,11 +26,11 @@
    * deliberately does not make.
    *
    * No fetch of its own (DESIGN.md §5): the rows are the snapshot the store
-   * already holds, counted with the same `sprintCounts` the line uses, so the
-   * two surfaces are the same arithmetic over the same rows and cannot
-   * disagree.
+   * already holds, counted by the same rule as the line (`sprintCounts`), so
+   * the two surfaces cannot disagree.
    */
   const rows = $derived(sortSprints(app.sprints))
+  const counted = $derived(countsBySprint(app.issues))
   const scopedHere = $derived(app.scopeId === SCOPE_ACTIVE_SPRINT)
 
   // The badge vocabulary, in the catalog's own words (§3.6): three states,
@@ -127,7 +127,7 @@
     <EmptyState title={t('sprints.none')} />
   {:else}
     {#each rows as s (s.id)}
-      {@const counts = sprintCounts(app.issues, s.id)}
+      {@const counts = counted.get(s.id) ?? { total: 0, done: 0, pct: 0 }}
       {#if s.state === 'active'}
         <button
           class="sprintcard"

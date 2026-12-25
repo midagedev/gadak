@@ -45,7 +45,8 @@ somebody gadak does not know is refused where it used to list every issue
 `gadak retro` counts the issues of a Linear workspace, and an issue created inside
 a sprint counts in that sprint ([GDK-2180], [GDK-2184]). A board of 17,000 issues
 opens at once, where it used to freeze the window for two seconds ([GDK-2261]), and the keys of the list,
-`j`, `k`, `x` and Enter, work there too ([GDK-2262]). Once this version
+`j`, `k`, `x` and Enter, work there too ([GDK-2262]). With as many issues the phone app
+shows its list about four times sooner ([GDK-2263]). Once this version
 has opened a cache, an older gadak cannot.
 
 **A save keeps what others wrote, and what you were writing.**
@@ -2203,3 +2204,4 @@ priority sorting keyed on `priority_rank`.
 [GDK-2258]: https://gadak.dev/backlog/#/?ks=GDK-2258
 [GDK-2261]: https://gadak.dev/backlog/#/?ks=GDK-2261
 [GDK-2262]: https://gadak.dev/backlog/#/?ks=GDK-2262
+[GDK-2263]: https://gadak.dev/backlog/#/?ks=GDK-2263
