@@ -237,3 +237,6 @@ last reconcile's tally is published as `status --json` `reconcile`.
   source's facet shape instead of flattening it. Content, status and timestamps
   stay the source's (spread aside).
 - Refuses to write if any credential-shaped string is found in the output.
+- Keeps issues with a security level and restricted comments, because the file is
+  a copy of the mirror, and warns on stderr with the count of each.
+  `gadak export-static` leaves them out.

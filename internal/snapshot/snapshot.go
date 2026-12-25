@@ -16,6 +16,13 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// What only some people may read at the origin. A snapshot keeps it, and says
+// so (Result.Restricted*); `gadak export-static` leaves it out (GDK-2268).
+const (
+	RestrictedIssues   = `COALESCE(security_level_id, '') != '' OR COALESCE(security_level, '') != ''`
+	RestrictedComments = `COALESCE(visibility_type, '') != '' OR jsd_public = 0`
+)
+
 // Options controls snapshot generation. Now is injectable for deterministic tests.
 type Options struct {
 	From   string
@@ -37,9 +44,12 @@ type Result struct {
 	Issues    int
 	Comments  int
 	Changelog int
-	Spread    time.Duration
-	Scale     int
-	Bytes     int64
+	// How many of those are restricted at the origin and readable in the file.
+	RestrictedIssues, RestrictedComments int
+
+	Spread time.Duration
+	Scale  int
+	Bytes  int64
 	// Facet rotation (GDK-1558), zero when nothing was cloned: the size of the
 	// two value pools the clones rotate through and the length of the weighted
 	// sequence (one entry per source issue). Reported so "did the rotation
@@ -278,9 +288,13 @@ func Build(opts Options) (Result, error) {
 		Issues:    counts.issues,
 		Comments:  counts.comments,
 		Changelog: counts.changelog,
-		Spread:    opts.Spread,
-		Scale:     opts.Scale,
-		Bytes:     info.Size(),
+
+		RestrictedIssues:   counts.restrictedIssues,
+		RestrictedComments: counts.restrictedComments,
+
+		Spread: opts.Spread,
+		Scale:  opts.Scale,
+		Bytes:  info.Size(),
 
 		Assignees:   rot.assignees,
 		Priorities:  rot.priorities,
@@ -290,7 +304,8 @@ func Build(opts Options) (Result, error) {
 }
 
 type counts struct {
-	issues, comments, changelog int
+	issues, comments, changelog          int
+	restrictedIssues, restrictedComments int
 }
 
 func countMain(path string) (counts, error) {
@@ -309,6 +324,12 @@ func countMain(path string) (counts, error) {
 		return c, err
 	}
 	if err := db.QueryRow(`SELECT COUNT(*) FROM changelog`).Scan(&c.changelog); err != nil {
+		return c, err
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM issues_raw WHERE ` + RestrictedIssues).Scan(&c.restrictedIssues); err != nil {
+		return c, err
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM comments WHERE ` + RestrictedComments).Scan(&c.restrictedComments); err != nil {
 		return c, err
 	}
 	return c, nil

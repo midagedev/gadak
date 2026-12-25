@@ -19,6 +19,7 @@ import (
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/secretscan"
 	"github.com/midagedev/gadak/internal/server"
+	"github.com/midagedev/gadak/internal/snapshot"
 	"github.com/midagedev/gadak/internal/store"
 )
 
@@ -81,8 +82,8 @@ func dropRestricted(path string) (issues, comments int64, err error) {
 		query string
 	}{
 		{&issues, `DELETE FROM items WHERE id IN (SELECT item_id FROM issues_raw
-			WHERE COALESCE(security_level_id, '') != '' OR COALESCE(security_level, '') != '')`},
-		{&comments, `DELETE FROM comments WHERE COALESCE(visibility_type, '') != '' OR jsd_public = 0`},
+			WHERE ` + snapshot.RestrictedIssues + `)`},
+		{&comments, `DELETE FROM comments WHERE ` + snapshot.RestrictedComments},
 	} {
 		res, err := db.Exec(d.query)
 		if err != nil {

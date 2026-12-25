@@ -101,5 +101,9 @@ func cmdSnapshot(args []string) error {
 	// with two-month-old WIP beside a one-day cycle time, and nothing in the
 	// pipeline said so out loud.
 	fmt.Println(res.Flow.String())
+	if res.RestrictedIssues+res.RestrictedComments > 0 {
+		fmt.Fprintf(os.Stderr, "warning: %s holds restricted content (issues with a security level: %d, restricted comments: %d); anybody you give the file to can read it\n",
+			res.Path, res.RestrictedIssues, res.RestrictedComments)
+	}
 	return nil
 }

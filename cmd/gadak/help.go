@@ -992,7 +992,7 @@ var helps = map[string]cmdHelp{
 		seeAlso: []string{"gadak mcp install", "gadak doctor", "gadak sql", "gadak issue"},
 	},
 	"snapshot": {
-		summary: "write a shareable copy of the mirror (no personal tables, no credentials)",
+		summary: "write a shareable copy of the mirror (no personal tables, no credentials); issues with a security level and restricted comments are kept, with a warning",
 		usage:   "gadak [--workspace <name>] snapshot <out.db> [options]",
 		options: []helpOption{
 			{name: "from", desc: "source database path (default: this workspace's mirror)"},

@@ -153,7 +153,8 @@ grep -rn 'http.NewRequest\|http.Get\|http.Post' --include='*.go' internal/ cmd/ 
   - `gadak snapshot` scans every text column of the finished file (still a
     temp file) for credential-shaped strings (`internal/secretscan`) and
     refuses on a hit — the report names the table, row, and pattern, never
-    the value, and `--force` cannot skip the check.
+    the value, and `--force` cannot skip the check. Issues with a security level
+    and restricted comments stay in the file; the command warns when it holds any.
   - `gadak team export` is whitelist-only, and a reflection test forces every
     new config field to be classified shareable-or-private
     (`internal/teamconfig`).

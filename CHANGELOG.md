@@ -87,7 +87,8 @@ to do about it. `gadak migrate` keeps a comment that only a role, a group or the
 may read restricted, and holds back what the target cannot restrict: such comments
 on the way to Linear, and issues with a security level. Earlier versions moved them
 as open ones without saying so; if you migrated any, restrict them at the target.
-A gadak that starts before Tailscale answers under the machine's
+`gadak snapshot` still copies such comments and issues, and now warns when the file
+holds any ([GDK-2268]). A gadak that starts before Tailscale answers under the machine's
 name as soon as Tailscale is up, and every workspace can be reached by that name
 ([GDK-2194], [GDK-2195]).
 
@@ -2216,3 +2217,4 @@ priority sorting keyed on `priority_rank`.
 [GDK-2265]: https://gadak.dev/backlog/#/?ks=GDK-2265
 [GDK-2266]: https://gadak.dev/backlog/#/?ks=GDK-2266
 [GDK-2267]: https://gadak.dev/backlog/#/?ks=GDK-2267
+[GDK-2268]: https://gadak.dev/backlog/#/?ks=GDK-2268

@@ -310,8 +310,12 @@ func TestCommentThreadParentSurvivesTheScrub(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "snap.db")
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	if _, err := Build(Options{From: src, Out: out, Seed: 1, Now: now}); err != nil {
+	res, err := Build(Options{From: src, Out: out, Seed: 1, Now: now})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if res.RestrictedIssues != res.Issues || res.RestrictedComments != 1 {
+		t.Errorf("reported %d restricted issues and %d comments, want %d and 1", res.RestrictedIssues, res.RestrictedComments, res.Issues)
 	}
 	db := openRO(t, out)
 	defer db.Close()
