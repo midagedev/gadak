@@ -177,11 +177,6 @@ const ALLOWED_PHONE_ONLY = new Map<string, string>([
   ['settings.hostedDeclared', 'declared-name sentence that replaces the row above once a name is set (Settings, GDK-1973)'],
   ['settings.hostedUnreachable', 'page not served by gadak serve (PairGate, GDK-1966)'],
   ['settings.hostedAddHome', 'home-screen install hint (Settings, GDK-1970)'],
-  // ── the desk's half of the description conflict lands in its own round ──
-  ['write.descriptionChanged', 'description conflict (DescriptionSheet, GDK-2201)'],
-  ['write.descriptionShowCurrent', 'description conflict (DescriptionSheet, GDK-2201)'],
-  ['write.descriptionTakeCurrent', 'description conflict (DescriptionSheet, GDK-2201)'],
-  ['write.descriptionSaveMine', 'description conflict (DescriptionSheet, GDK-2201)'],
   // ── phone detail screen: the desk panel renders these facts under its own
   //    section keys (description/comments/…) or not at all (no Fields
   //    section, no share verb, tap-to-play media) ──

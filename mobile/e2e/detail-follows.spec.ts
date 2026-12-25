@@ -83,7 +83,7 @@ test('a text changed under the editor is said, shown and never replaced unasked'
   await page.locator('.desc-actions .save').click()
 
   await expect(page.locator('.desc-edit [role="alert"]')).toHaveText(
-    'Somebody changed this description while you were editing. Your text is still here.',
+    'Somebody changed this description in the meantime. Nothing was saved; your text is still here.',
   )
   await expect(box).toHaveValue('As it was. And mine.')
   await page.locator('.desc-actions button', { hasText: 'Show current text' }).click()

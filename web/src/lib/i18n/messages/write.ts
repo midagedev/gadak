@@ -296,26 +296,6 @@ export const write = {
     ko: '서식 버리고 저장',
     ja: '書式を捨てて保存',
   },
-  'write.descriptionChanged': {
-    en: 'Somebody changed this description while you were editing. Your text is still here.',
-    ko: '편집하는 동안 다른 사람이 설명을 바꿨습니다. 입력한 내용은 그대로 있습니다.',
-    ja: '編集中にほかの人が説明を変更しました。入力した内容は残っています。',
-  },
-  'write.descriptionShowCurrent': {
-    en: 'Show current text',
-    ko: '현재 내용 보기',
-    ja: '現在の内容を見る',
-  },
-  'write.descriptionTakeCurrent': {
-    en: 'Use current text',
-    ko: '현재 내용 가져오기',
-    ja: '現在の内容を使う',
-  },
-  'write.descriptionSaveMine': {
-    en: 'Save mine anyway',
-    ko: '내 내용으로 저장',
-    ja: '自分の内容で保存',
-  },
   'write.previewRefused': {
     en: 'No preview: {message}',
     ko: '미리보기 없음: {message}',
