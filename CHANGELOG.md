@@ -26,6 +26,50 @@ Confluence space all do ([GDK-2140]). With more than one project, an issue edite
 while a full sync was reading another project could keep its old text in the
 cache for good; it no longer does ([GDK-2141]).
 
+The cache also stopped falling behind without saying so. Changes were missed when
+the Jira profile was set to another time zone ([GDK-2145], [GDK-2146]), an issue
+could be skipped, or dropped from the cache, while Jira Server was read
+([GDK-2147]), and links that could not be read during an outage stayed missing
+([GDK-2148]); all of these now arrive by themselves. So do issues restored from a
+backup ([GDK-2149]), a replaced wiki file, a moved page and a changed label
+([GDK-2150]), and the epic of an issue on Jira Server ([GDK-2143]). A closed or
+renamed sprint shows in an open window without a restart ([GDK-2144]), and a
+workspace that uses only Linear says when it was last synced and when that failed
+([GDK-2235]). `text ~` in JQL finds what search finds ([GDK-2172]), JQL that names
+somebody gadak does not know is refused where it used to list every issue
+([GDK-2173]), `currentUser()` works on Jira Server and on the built-in tracker
+([GDK-2174]), and issues without a priority come last ([GDK-2181]).
+`gadak retro` counts the issues of a Linear workspace, and an issue created inside
+a sprint counts in that sprint ([GDK-2180], [GDK-2184]). Once this version
+has opened a cache, an older gadak cannot.
+
+**A save keeps what others wrote, and what you were writing.**
+Adding or removing a label, component or fix version no longer removes one that
+somebody else added in the meantime ([GDK-2158]). When a description changed while
+you were writing, gadak stops, shows you their text and keeps yours ([GDK-2159]).
+Changing one word in a description no longer flattens its tables, bold text or
+Linear checklists, and a line like `[API]: passed` no longer disappears
+([GDK-2155], [GDK-2156], [GDK-2157]). A title, a comment or a page comment you were
+writing stays with its own issue or page when you move to another one
+([GDK-2216], [GDK-2217], [GDK-2218]). `gadak migrate --to jira` or `--to linear`,
+run again, finishes a run that was cut off and lists what the target refused
+([GDK-2154]). A setting changed on the command line reaches a running gadak at
+once, and saving the settings page no longer undoes it ([GDK-2189], [GDK-2190]). On
+the phone, an open issue follows changes made elsewhere ([GDK-2201]), a comment
+that was saved no longer comes back as an error that asks you to post it twice
+([GDK-2203]), and one home server's issues no longer show under another's name
+([GDK-2204]).
+
+**gadak keeps to the files, pages and devices you gave it.**
+A dashboard, a recipe or `gadak sql` reads the cache of the workspace it runs in and
+opens no other file; given several statements, it says so instead of running some of
+them. An attached SVG or HTML file is downloaded or shown in isolation, a download
+stays in the folder you chose, and another web site cannot show gadak inside its
+own page. `gadak pairing revoke` says when a lost device can still get in, and what
+to do about it. A gadak that starts before Tailscale answers under the machine's
+name as soon as Tailscale is up, and every workspace can be reached by that name
+([GDK-2194], [GDK-2195]).
+
 ## v0.25.1 — 2026-12-23
 
 **Confluence Cloud syncs again.** Atlassian removed the older REST routes that
@@ -2107,3 +2151,34 @@ priority sorting keyed on `priority_rank`.
 [GDK-2139]: https://gadak.dev/backlog/#/?ks=GDK-2139
 [GDK-2140]: https://gadak.dev/backlog/#/?ks=GDK-2140
 [GDK-2141]: https://gadak.dev/backlog/#/?ks=GDK-2141
+[GDK-2143]: https://gadak.dev/backlog/#/?ks=GDK-2143
+[GDK-2144]: https://gadak.dev/backlog/#/?ks=GDK-2144
+[GDK-2145]: https://gadak.dev/backlog/#/?ks=GDK-2145
+[GDK-2146]: https://gadak.dev/backlog/#/?ks=GDK-2146
+[GDK-2147]: https://gadak.dev/backlog/#/?ks=GDK-2147
+[GDK-2148]: https://gadak.dev/backlog/#/?ks=GDK-2148
+[GDK-2149]: https://gadak.dev/backlog/#/?ks=GDK-2149
+[GDK-2150]: https://gadak.dev/backlog/#/?ks=GDK-2150
+[GDK-2154]: https://gadak.dev/backlog/#/?ks=GDK-2154
+[GDK-2155]: https://gadak.dev/backlog/#/?ks=GDK-2155
+[GDK-2156]: https://gadak.dev/backlog/#/?ks=GDK-2156
+[GDK-2157]: https://gadak.dev/backlog/#/?ks=GDK-2157
+[GDK-2158]: https://gadak.dev/backlog/#/?ks=GDK-2158
+[GDK-2159]: https://gadak.dev/backlog/#/?ks=GDK-2159
+[GDK-2172]: https://gadak.dev/backlog/#/?ks=GDK-2172
+[GDK-2173]: https://gadak.dev/backlog/#/?ks=GDK-2173
+[GDK-2174]: https://gadak.dev/backlog/#/?ks=GDK-2174
+[GDK-2180]: https://gadak.dev/backlog/#/?ks=GDK-2180
+[GDK-2181]: https://gadak.dev/backlog/#/?ks=GDK-2181
+[GDK-2184]: https://gadak.dev/backlog/#/?ks=GDK-2184
+[GDK-2189]: https://gadak.dev/backlog/#/?ks=GDK-2189
+[GDK-2190]: https://gadak.dev/backlog/#/?ks=GDK-2190
+[GDK-2194]: https://gadak.dev/backlog/#/?ks=GDK-2194
+[GDK-2195]: https://gadak.dev/backlog/#/?ks=GDK-2195
+[GDK-2201]: https://gadak.dev/backlog/#/?ks=GDK-2201
+[GDK-2203]: https://gadak.dev/backlog/#/?ks=GDK-2203
+[GDK-2204]: https://gadak.dev/backlog/#/?ks=GDK-2204
+[GDK-2216]: https://gadak.dev/backlog/#/?ks=GDK-2216
+[GDK-2217]: https://gadak.dev/backlog/#/?ks=GDK-2217
+[GDK-2218]: https://gadak.dev/backlog/#/?ks=GDK-2218
+[GDK-2235]: https://gadak.dev/backlog/#/?ks=GDK-2235

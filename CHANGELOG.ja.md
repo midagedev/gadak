@@ -17,6 +17,27 @@ Jira CloudとLinearの添付ファイルは、受信中に2分たっても途切
 初回同期がアプリの終了や通信の切断で止まっても、最初からではなく、止まったところから続けます。Jira、Linear、ページの多いConfluenceスペースのどれも同じです（[GDK-2140]）。
 プロジェクトが2つ以上あるとき、全体の同期が別のプロジェクトを読んでいる間に編集した課題が、キャッシュに古い内容のまま残り続けることがありました。これも直しました（[GDK-2141]）。
 
+キャッシュが何も知らせずに遅れることもなくなりました。Jiraプロフィールのタイムゾーンが違うと変更を取りこぼし（[GDK-2145]、[GDK-2146]）、Jira Serverの読み取り中に課題を飛ばしたりキャッシュから消したりすることがあり（[GDK-2147]）、障害中に読めなかったリンクは欠けたままでした（[GDK-2148]）。どれも自動で補われます。
+バックアップから戻した課題（[GDK-2149]）、差し替えたWikiのファイル、移動したページ、変わったラベル（[GDK-2150]）、Jira Serverの課題のエピック（[GDK-2143]）も同じです。
+終了したスプリントや名前の変わったスプリントは開いているウィンドウにそのまま現れ（[GDK-2144]）、Linearだけのワークスペースも最後の同期時刻と失敗を表示します（[GDK-2235]）。
+JQLの`text ~`は検索と同じ結果を返し（[GDK-2172]）、gadakが知らない人を指定したJQLは、すべての課題を並べる代わりに断ります（[GDK-2173]）。`currentUser()`はJira Serverと内蔵トラッカーでも動き（[GDK-2174]）、優先度のない課題は最後に並びます（[GDK-2181]）。
+`gadak retro`はLinearワークスペースの課題も数え、スプリントの中で作った課題をそのスプリントに含めます（[GDK-2180]、[GDK-2184]）。このバージョンで一度開いたキャッシュは、古いバージョンでは開けません。
+
+**保存しても、ほかの人が書いた内容も自分の書きかけも残ります。**
+ラベル、コンポーネント、修正バージョンを足したり外したりしても、その間にほかの人が付けたものは消えません（[GDK-2158]）。
+説明を書いている間に元の説明が変わったときは、保存を止めて変更後の文章を見せ、自分の文章はそのまま残します（[GDK-2159]）。
+説明の1語を直しても表や太字、Linearのチェックリストは崩れず、`[API]: passed`のような行も消えません（[GDK-2155]、[GDK-2156]、[GDK-2157]）。
+書きかけのタイトル、コメント、ページのコメントは、別の場所へ移っても元の課題やページに残ります（[GDK-2216]、[GDK-2217]、[GDK-2218]）。
+途中で切れた`gadak migrate --to jira`や`--to linear`は、もう一度実行すると残りを終え、移行先が断ったものを一覧にします（[GDK-2154]）。
+コマンドラインで変えた設定は実行中のgadakにすぐ反映され、設定画面で保存しても元に戻りません（[GDK-2189]、[GDK-2190]）。
+スマートフォンでは、開いている課題がほかの場所での変更に追従し（[GDK-2201]）、保存済みのコメントがエラーとして戻って二重投稿を招くこともなく（[GDK-2203]）、あるホームサーバーの課題が別のサーバー名の下に出ることもありません（[GDK-2204]）。
+
+**gadakは、任されたファイルと画面とデバイスの中だけで動きます。**
+ダッシュボード、レシピ、`gadak sql`は、実行したワークスペースのキャッシュだけを読み、ほかのファイルは開きません。文を複数渡すと、一部だけを実行せずにそう伝えます。
+添付されたSVGやHTMLファイルはダウンロードするか隔離して表示し、ダウンロードしたファイルは選んだフォルダーの外に出ません。ほかのWebサイトが自分のページの中にgadakを表示することもできません。
+`gadak pairing revoke`は、なくしたデバイスがまだ接続できる場合に、そのことと対処を伝えます。
+Tailscaleより先に起動したgadakも、Tailscaleがつながるとすぐにそのマシン名で応答し、すべてのワークスペースをその名前で開けます（[GDK-2194]、[GDK-2195]）。
+
 ## v0.25.1 — 2026-12-23
 
 **Confluence Cloudの同期が再び動きます。**
@@ -2045,3 +2066,34 @@ Jiraサイトでも同じ意味になる軸をキーにします。解決の判�
 [GDK-2139]: https://gadak.dev/backlog/#/?ks=GDK-2139
 [GDK-2140]: https://gadak.dev/backlog/#/?ks=GDK-2140
 [GDK-2141]: https://gadak.dev/backlog/#/?ks=GDK-2141
+[GDK-2143]: https://gadak.dev/backlog/#/?ks=GDK-2143
+[GDK-2144]: https://gadak.dev/backlog/#/?ks=GDK-2144
+[GDK-2145]: https://gadak.dev/backlog/#/?ks=GDK-2145
+[GDK-2146]: https://gadak.dev/backlog/#/?ks=GDK-2146
+[GDK-2147]: https://gadak.dev/backlog/#/?ks=GDK-2147
+[GDK-2148]: https://gadak.dev/backlog/#/?ks=GDK-2148
+[GDK-2149]: https://gadak.dev/backlog/#/?ks=GDK-2149
+[GDK-2150]: https://gadak.dev/backlog/#/?ks=GDK-2150
+[GDK-2154]: https://gadak.dev/backlog/#/?ks=GDK-2154
+[GDK-2155]: https://gadak.dev/backlog/#/?ks=GDK-2155
+[GDK-2156]: https://gadak.dev/backlog/#/?ks=GDK-2156
+[GDK-2157]: https://gadak.dev/backlog/#/?ks=GDK-2157
+[GDK-2158]: https://gadak.dev/backlog/#/?ks=GDK-2158
+[GDK-2159]: https://gadak.dev/backlog/#/?ks=GDK-2159
+[GDK-2172]: https://gadak.dev/backlog/#/?ks=GDK-2172
+[GDK-2173]: https://gadak.dev/backlog/#/?ks=GDK-2173
+[GDK-2174]: https://gadak.dev/backlog/#/?ks=GDK-2174
+[GDK-2180]: https://gadak.dev/backlog/#/?ks=GDK-2180
+[GDK-2181]: https://gadak.dev/backlog/#/?ks=GDK-2181
+[GDK-2184]: https://gadak.dev/backlog/#/?ks=GDK-2184
+[GDK-2189]: https://gadak.dev/backlog/#/?ks=GDK-2189
+[GDK-2190]: https://gadak.dev/backlog/#/?ks=GDK-2190
+[GDK-2194]: https://gadak.dev/backlog/#/?ks=GDK-2194
+[GDK-2195]: https://gadak.dev/backlog/#/?ks=GDK-2195
+[GDK-2201]: https://gadak.dev/backlog/#/?ks=GDK-2201
+[GDK-2203]: https://gadak.dev/backlog/#/?ks=GDK-2203
+[GDK-2204]: https://gadak.dev/backlog/#/?ks=GDK-2204
+[GDK-2216]: https://gadak.dev/backlog/#/?ks=GDK-2216
+[GDK-2217]: https://gadak.dev/backlog/#/?ks=GDK-2217
+[GDK-2218]: https://gadak.dev/backlog/#/?ks=GDK-2218
+[GDK-2235]: https://gadak.dev/backlog/#/?ks=GDK-2235

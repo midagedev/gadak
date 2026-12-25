@@ -23,6 +23,41 @@
 전체 동기화가 다른 프로젝트를 읽는 사이에 고친 이슈가 캐시에 계속 옛 내용으로 남던 문제도
 고쳤습니다([GDK-2141]).
 
+캐시가 말없이 뒤처지던 경우도 고쳤습니다. Jira 프로필의 시간대가 다르면 변경을
+놓쳤고([GDK-2145], [GDK-2146]), Jira Server를 읽는 도중에 이슈를 건너뛰거나 캐시에서
+지울 수 있었으며([GDK-2147]), 장애 때 읽지 못한 링크는 계속 빠져 있었습니다([GDK-2148]).
+이제 모두 저절로 채워집니다. 백업에서 되살린 이슈([GDK-2149]), 새로 올린 위키 파일과
+옮긴 페이지, 바뀐 라벨([GDK-2150]), Jira Server 이슈의 에픽([GDK-2143])도 마찬가지입니다.
+끝났거나 이름이 바뀐 스프린트는 열어 둔 창에 바로 나타나고([GDK-2144]), Linear만 쓰는
+워크스페이스도 마지막 동기화 시각과 실패를 보여 줍니다([GDK-2235]). JQL의 `text ~`는 검색과
+같은 결과를 찾고([GDK-2172]), gadak이 모르는 사람을 넣은 JQL은 모든 이슈를 보여 주는 대신
+거절합니다([GDK-2173]). `currentUser()`는 Jira Server와 내장 트래커에서도 동작하고
+([GDK-2174]), 우선순위가 없는 이슈는 맨 뒤에 옵니다([GDK-2181]). `gadak retro`는 Linear
+워크스페이스의 이슈도 세고, 스프린트 안에서 만든 이슈를 그 스프린트에 넣습니다([GDK-2180],
+[GDK-2184]). 이 버전으로 한 번 연 캐시는 이전 버전으로 열 수 없습니다.
+
+**저장해도 다른 사람이 쓴 것과 내가 쓰던 것이 남습니다.**
+라벨, 컴포넌트, 수정 버전을 더하거나 뺄 때 그사이 다른 사람이 붙인 것이 지워지지
+않습니다([GDK-2158]). 설명을 쓰는 동안 원본이 바뀌었으면 저장을 멈추고 바뀐 글을 보여
+주며, 내 글은 그대로 둡니다([GDK-2159]). 설명에서 단어 하나를 고쳐도 표와 굵은 글씨,
+Linear 체크리스트가 풀리지 않고, `[API]: passed` 같은 줄이 사라지지 않습니다([GDK-2155],
+[GDK-2156], [GDK-2157]). 쓰던 제목과 댓글, 페이지 댓글은 다른 곳으로 옮겨 가도 원래 이슈와
+페이지에 남습니다([GDK-2216], [GDK-2217], [GDK-2218]). 끊긴 `gadak migrate --to jira`나
+`--to linear`는 다시 실행하면 나머지를 마치고, 받는 쪽이 거절한 것을 알려 줍니다([GDK-2154]).
+명령줄에서 바꾼 설정은 실행 중인 gadak에 바로 적용되고, 설정 화면에서 저장해도 되돌아가지
+않습니다([GDK-2189], [GDK-2190]). 폰에서는 열어 둔 이슈가 다른 곳의 변경을 따라가고
+([GDK-2201]), 이미 저장된 댓글이 오류로 나와 두 번 쓰게 하지 않으며([GDK-2203]), 한 홈
+서버의 이슈가 다른 서버 이름 아래 보이지 않습니다([GDK-2204]).
+
+**gadak은 맡긴 파일과 화면, 기기 안에서만 움직입니다.**
+대시보드와 레시피, `gadak sql`은 실행한 워크스페이스의 캐시만 읽고 다른 파일을 열지
+않습니다. 문장을 여러 개 주면 일부만 실행하지 않고 그렇다고 알려 줍니다. 첨부된 SVG와
+HTML 파일은 내려받거나 격리해서 보여 주고, 내려받는 파일은 고른 폴더를 벗어나지 않으며,
+다른 웹사이트가 자기 페이지 안에 gadak을 띄울 수 없습니다. `gadak pairing revoke`는 잃어버린
+기기가 아직 접속할 수 있으면 그 사실과 할 일을 알려 줍니다. Tailscale보다 먼저 켜진
+gadak도 Tailscale이 연결되면 바로 그 컴퓨터 이름으로 응답하고, 모든 워크스페이스를 그
+이름으로 열 수 있습니다([GDK-2194], [GDK-2195]).
+
 ## v0.25.1 — 2026-12-23
 
 **Confluence Cloud 동기화가 다시 됩니다.** gadak이 페이지·스페이스·댓글·첨부·버전
@@ -1989,3 +2024,34 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-2139]: https://gadak.dev/backlog/#/?ks=GDK-2139
 [GDK-2140]: https://gadak.dev/backlog/#/?ks=GDK-2140
 [GDK-2141]: https://gadak.dev/backlog/#/?ks=GDK-2141
+[GDK-2143]: https://gadak.dev/backlog/#/?ks=GDK-2143
+[GDK-2144]: https://gadak.dev/backlog/#/?ks=GDK-2144
+[GDK-2145]: https://gadak.dev/backlog/#/?ks=GDK-2145
+[GDK-2146]: https://gadak.dev/backlog/#/?ks=GDK-2146
+[GDK-2147]: https://gadak.dev/backlog/#/?ks=GDK-2147
+[GDK-2148]: https://gadak.dev/backlog/#/?ks=GDK-2148
+[GDK-2149]: https://gadak.dev/backlog/#/?ks=GDK-2149
+[GDK-2150]: https://gadak.dev/backlog/#/?ks=GDK-2150
+[GDK-2154]: https://gadak.dev/backlog/#/?ks=GDK-2154
+[GDK-2155]: https://gadak.dev/backlog/#/?ks=GDK-2155
+[GDK-2156]: https://gadak.dev/backlog/#/?ks=GDK-2156
+[GDK-2157]: https://gadak.dev/backlog/#/?ks=GDK-2157
+[GDK-2158]: https://gadak.dev/backlog/#/?ks=GDK-2158
+[GDK-2159]: https://gadak.dev/backlog/#/?ks=GDK-2159
+[GDK-2172]: https://gadak.dev/backlog/#/?ks=GDK-2172
+[GDK-2173]: https://gadak.dev/backlog/#/?ks=GDK-2173
+[GDK-2174]: https://gadak.dev/backlog/#/?ks=GDK-2174
+[GDK-2180]: https://gadak.dev/backlog/#/?ks=GDK-2180
+[GDK-2181]: https://gadak.dev/backlog/#/?ks=GDK-2181
+[GDK-2184]: https://gadak.dev/backlog/#/?ks=GDK-2184
+[GDK-2189]: https://gadak.dev/backlog/#/?ks=GDK-2189
+[GDK-2190]: https://gadak.dev/backlog/#/?ks=GDK-2190
+[GDK-2194]: https://gadak.dev/backlog/#/?ks=GDK-2194
+[GDK-2195]: https://gadak.dev/backlog/#/?ks=GDK-2195
+[GDK-2201]: https://gadak.dev/backlog/#/?ks=GDK-2201
+[GDK-2203]: https://gadak.dev/backlog/#/?ks=GDK-2203
+[GDK-2204]: https://gadak.dev/backlog/#/?ks=GDK-2204
+[GDK-2216]: https://gadak.dev/backlog/#/?ks=GDK-2216
+[GDK-2217]: https://gadak.dev/backlog/#/?ks=GDK-2217
+[GDK-2218]: https://gadak.dev/backlog/#/?ks=GDK-2218
+[GDK-2235]: https://gadak.dev/backlog/#/?ks=GDK-2235
