@@ -25,9 +25,13 @@
 # the matrix. A run that does not compile never contributes findings, because
 # its package set is incomplete and would demote real findings by accident.
 #
+# The two pairs that can never build are not even tried: desktop/ for darwin
+# needs a Mac, and for linux a Linux host with the GTK headers. On the CI runner
+# both spent 43 s each to end as SKIPPED (GDK-2238).
+#
 # Usage:
 #   tools/staticcheck.sh                 # exit 1 on cross-platform findings
-#   tools/staticcheck.sh --warn-only     # always exit 0 (what CI runs today)
+#   tools/staticcheck.sh --warn-only     # always exit 0
 #   tools/staticcheck.sh --goos darwin   # one GOOS, for reproducing a finding
 #   tools/staticcheck.sh --self-test     # check the classifier against fixtures
 #
@@ -48,7 +52,7 @@ while [[ $# -gt 0 ]]; do
     --warn-only) WARN_ONLY=1; shift ;;
     --self-test) SELF_TEST=1; shift ;;
     --goos) IFS=',' read -r -a GOOSES <<< "$2"; shift 2 ;;
-    -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
     *) echo "staticcheck.sh: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -330,6 +334,15 @@ trap 'rm -rf "$WORK"' EXIT
 MANIFEST="$WORK/manifest"
 : > "$MANIFEST"
 
+desktop_builds_here() {  # $1 = GOOS; wails' darwin and linux backends are cgo
+  case "$1" in
+    darwin) [[ "$(go env GOHOSTOS)" == darwin ]] ;;
+    linux)  [[ "$(go env GOHOSTOS)" == linux ]] \
+              && pkg-config --exists gtk4 webkitgtk-6.0 2>/dev/null ;;
+    *) return 0 ;;
+  esac
+}
+
 # module name, module directory (relative to ROOT), package patterns.
 # desktop/ is a separate go.mod (replace github.com/midagedev/gadak => ../), so
 # it needs its own invocation from its own directory.
@@ -337,6 +350,10 @@ run_module() {
   local name="$1" dir="$2"; shift 2
   local goos out
   for goos in "${GOOSES[@]}"; do
+    if [[ "$name" == desktop ]] && ! desktop_builds_here "$goos"; then
+      echo "  $name  GOOS=$goos  not tried: its cgo backend does not build on this host" >&2
+      continue
+    fi
     out="$WORK/$name.$goos"
     echo "  $name  GOOS=$goos" >&2
     # CGO_ENABLED is left at its default on purpose: the native GOOS analyses
