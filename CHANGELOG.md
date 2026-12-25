@@ -51,10 +51,12 @@ Changing one word in a description no longer flattens its tables, bold text or
 Linear checklists, and a line like `[API]: passed` no longer disappears
 ([GDK-2155], [GDK-2156], [GDK-2157]). A title, a comment or a page comment you were
 writing stays with its own issue or page when you move to another one
-([GDK-2216], [GDK-2217], [GDK-2218]). `gadak migrate --to jira` or `--to linear`,
+([GDK-2216], [GDK-2217], [GDK-2218]), and the text of a new issue is still there
+after you close its window or reload the page ([GDK-2248]). The status menu for
+several selected issues, which was always empty, works ([GDK-2214]). `gadak migrate --to jira` or `--to linear`,
 run again, finishes a run that was cut off and lists what the target refused
 ([GDK-2154]). A setting changed on the command line reaches a running gadak at
-once, and saving the settings page no longer undoes it ([GDK-2189], [GDK-2190]). On
+once, and saving the settings page no longer undoes it ([GDK-2189], [GDK-2190], [GDK-2242]). On
 the phone, an open issue follows changes made elsewhere ([GDK-2201]), a comment
 that was saved no longer comes back as an error that asks you to post it twice
 ([GDK-2203]), and one home server's issues no longer show under another's name
@@ -2178,7 +2180,10 @@ priority sorting keyed on `priority_rank`.
 [GDK-2201]: https://gadak.dev/backlog/#/?ks=GDK-2201
 [GDK-2203]: https://gadak.dev/backlog/#/?ks=GDK-2203
 [GDK-2204]: https://gadak.dev/backlog/#/?ks=GDK-2204
+[GDK-2214]: https://gadak.dev/backlog/#/?ks=GDK-2214
 [GDK-2216]: https://gadak.dev/backlog/#/?ks=GDK-2216
 [GDK-2217]: https://gadak.dev/backlog/#/?ks=GDK-2217
 [GDK-2218]: https://gadak.dev/backlog/#/?ks=GDK-2218
 [GDK-2235]: https://gadak.dev/backlog/#/?ks=GDK-2235
+[GDK-2242]: https://gadak.dev/backlog/#/?ks=GDK-2242
+[GDK-2248]: https://gadak.dev/backlog/#/?ks=GDK-2248

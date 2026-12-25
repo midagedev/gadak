@@ -42,10 +42,12 @@
 주며, 내 글은 그대로 둡니다([GDK-2159]). 설명에서 단어 하나를 고쳐도 표와 굵은 글씨,
 Linear 체크리스트가 풀리지 않고, `[API]: passed` 같은 줄이 사라지지 않습니다([GDK-2155],
 [GDK-2156], [GDK-2157]). 쓰던 제목과 댓글, 페이지 댓글은 다른 곳으로 옮겨 가도 원래 이슈와
-페이지에 남습니다([GDK-2216], [GDK-2217], [GDK-2218]). 끊긴 `gadak migrate --to jira`나
+페이지에 남습니다([GDK-2216], [GDK-2217], [GDK-2218]). 새 이슈에 쓰던 내용은 창을 닫거나
+페이지를 새로 고쳐도 남아 있습니다([GDK-2248]). 이슈를 여러 개 골랐을 때 늘 비어 있던 상태
+메뉴도 이제 동작합니다([GDK-2214]). 끊긴 `gadak migrate --to jira`나
 `--to linear`는 다시 실행하면 나머지를 마치고, 받는 쪽이 거절한 것을 알려 줍니다([GDK-2154]).
 명령줄에서 바꾼 설정은 실행 중인 gadak에 바로 적용되고, 설정 화면에서 저장해도 되돌아가지
-않습니다([GDK-2189], [GDK-2190]). 폰에서는 열어 둔 이슈가 다른 곳의 변경을 따라가고
+않습니다([GDK-2189], [GDK-2190], [GDK-2242]). 폰에서는 열어 둔 이슈가 다른 곳의 변경을 따라가고
 ([GDK-2201]), 이미 저장된 댓글이 오류로 나와 두 번 쓰게 하지 않으며([GDK-2203]), 한 홈
 서버의 이슈가 다른 서버 이름 아래 보이지 않습니다([GDK-2204]).
 
@@ -2051,7 +2053,10 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-2201]: https://gadak.dev/backlog/#/?ks=GDK-2201
 [GDK-2203]: https://gadak.dev/backlog/#/?ks=GDK-2203
 [GDK-2204]: https://gadak.dev/backlog/#/?ks=GDK-2204
+[GDK-2214]: https://gadak.dev/backlog/#/?ks=GDK-2214
 [GDK-2216]: https://gadak.dev/backlog/#/?ks=GDK-2216
 [GDK-2217]: https://gadak.dev/backlog/#/?ks=GDK-2217
 [GDK-2218]: https://gadak.dev/backlog/#/?ks=GDK-2218
 [GDK-2235]: https://gadak.dev/backlog/#/?ks=GDK-2235
+[GDK-2242]: https://gadak.dev/backlog/#/?ks=GDK-2242
+[GDK-2248]: https://gadak.dev/backlog/#/?ks=GDK-2248
