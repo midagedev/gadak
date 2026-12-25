@@ -668,7 +668,7 @@ func copyItemRefs(src *sql.DB, tx *sql.Tx, keptIDs map[string]bool) error {
 // copyDevLinks carries the development-panel rows (dev_links, GDK-497) the
 // way copyOriginalLinks carries issue links: originals only, verbatim. Until
 // GDK-1755 the snapshot dropped the table entirely, so a source that carried
-// PRs still produced a fixture where server.ListLinkedPRs had nothing to map
+// PRs still produced a fixture where store.ListLinkedPRs had nothing to map
 // — the committed demo.db measured 0 rows while the e2e copy got its single
 // 'open' row injected by serve.sh at serve time (GDK-590), leaving the
 // merged/declined chip classes unexercised everywhere.

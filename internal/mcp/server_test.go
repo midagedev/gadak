@@ -602,6 +602,40 @@ func TestIssueCarriesDescriptionText(t *testing.T) {
 	}
 }
 
+// A pull request recorded as a link is in no other field a shell-less agent
+// can read (GDK-2178).
+func TestIssueCarriesLinkedPullRequests(t *testing.T) {
+	path := demoDB(t)
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`INSERT INTO remote_links (id, item_id, url, title)
+		SELECT 'r-1', item_id, 'https://github.com/org/app/pull/7', 'Fix login' FROM issues WHERE key = 'NMA-1'`)
+	_ = raw.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cr := callToolRaw(t, path, toolIssue, map[string]any{"key": "NMA-1"})
+	var body struct {
+		LinkedPRs []store.LinkedPR   `json:"linked_prs"`
+		Refs      []store.RemoteLink `json:"refs"`
+	}
+	if err := json.Unmarshal([]byte(cr.Content[0].Text), &body); err != nil {
+		t.Fatalf("issue JSON: %v\n%s", err, cr.Content[0].Text)
+	}
+	if len(body.Refs) != 1 || body.Refs[0].Title != "Fix login" {
+		t.Errorf("refs = %+v, want the link", body.Refs)
+	}
+	found := false
+	for _, pr := range body.LinkedPRs {
+		found = found || pr.Number == 7
+	}
+	if !found {
+		t.Errorf("linked_prs = %+v, want pull request 7", body.LinkedPRs)
+	}
+}
+
 // GDK-552: gadak_issue accepts {keys: [...]} and wraps several documents.
 func TestIssueBulkKeys(t *testing.T) {
 	db := demoDB(t)

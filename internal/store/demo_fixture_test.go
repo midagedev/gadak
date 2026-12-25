@@ -273,7 +273,7 @@ func TestCommittedDemoDBPageStampsAreCoherent(t *testing.T) {
 // dropping.
 //
 // Measured on the committed file at e3eafe3d (2026-09-10), all zero:
-// dev_links had 0 rows — server.ListLinkedPRs maps jira.DevPRStatus onto
+// dev_links had 0 rows — store.ListLinkedPRs maps jira.DevPRStatus onto
 // open|merged|declined and no surface ever rendered a second state;
 // issues_raw.cloned_from was empty on every row (the Cloners outward link
 // never existed in the source); item_refs held only target_kind='issue'
@@ -311,7 +311,7 @@ func TestCommittedDemoDBCarriesDevPanelCloneAndPageRefs(t *testing.T) {
 			t.Fatalf("dev_links: %v", err)
 		}
 		if n == 0 {
-			t.Errorf("dev_links has no %q pullrequest row — server.ListLinkedPRs maps exactly open|merged|declined and the fixture leaves that chip class unexercised (GDK-1755)", status)
+			t.Errorf("dev_links has no %q pullrequest row — store.ListLinkedPRs maps exactly open|merged|declined and the fixture leaves that chip class unexercised (GDK-1755)", status)
 		}
 	}
 

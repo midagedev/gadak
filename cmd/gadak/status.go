@@ -60,20 +60,10 @@ func cmdStatus(args []string) error {
 		// machine to the same origin to learn that number; it is the one
 		// fact that says whether this mirror holds what its origin holds.
 		if ss.Reconcile.Ran() {
-			st["reconcile"] = reconcileJSON(ss.Reconcile)
+			st["reconcile"] = ss.Reconcile.Document()
 		}
 	}
-	if jiraErr == nil && linearErr == nil {
-		sources := map[string]any{
-			"jira":   syncStateJSON(jiraSS),
-			"linear": syncStateJSON(linearSS),
-		}
-		// GDK-810: confluence is the source warnIfStale most often names
-		// when watermark is fresh; keep it on the same JSON map so
-		// `status --json` `.sources.<id>.synced_at` matches the sql warning.
-		if confErr == nil {
-			sources["confluence"] = syncStateJSON(confSS)
-		}
+	if sources, err := db.SyncSources(ctx); err == nil {
 		st["sources"] = sources
 	}
 	if n, err := db.TableCount(ctx, "issues"); err == nil {
@@ -321,33 +311,6 @@ func printProjectScopeWarnings(cfg *config.Config, db *store.DB) {
 	}
 }
 
-func syncStateJSON(ss store.SyncState) map[string]any {
-	m := map[string]any{
-		"watermark":  ss.Watermark,
-		"version":    ss.Version,
-		"sync_count": ss.SyncCount,
-	}
-	if ss.ScopeHash != "" {
-		m["scope_hash"] = ss.ScopeHash
-	}
-	if ss.Reconcile.Ran() {
-		m["reconcile"] = reconcileJSON(ss.Reconcile)
-	}
-	if ss.SyncedAt != nil && *ss.SyncedAt != "" {
-		m["synced_at"] = *ss.SyncedAt
-	}
-	if ss.LastFullSyncAt != nil && *ss.LastFullSyncAt != "" {
-		m["last_full_sync_at"] = *ss.LastFullSyncAt
-	}
-	if ss.LastError != nil && *ss.LastError != "" {
-		m["last_error"] = *ss.LastError
-	}
-	if ss.FirstSyncAt != nil && *ss.FirstSyncAt != "" {
-		m["first_sync_at"] = *ss.FirstSyncAt
-	}
-	return m
-}
-
 // formatFirstSyncLine is the text-mode row for the in-progress first sync
 // (GDK-1677): `issues 1,200 / 3,514 · wiki next`. The denominator and the
 // wiki fragment appear only when the facts exist.
@@ -360,21 +323,6 @@ func formatFirstSyncLine(d *syncer.FirstSyncDoc) string {
 		line += " · wiki next"
 	}
 	return line
-}
-
-// reconcileJSON publishes the last two-way reconcile's tally (GDK-1400).
-// upstream_keys is the origin's own count for the configured scope, so
-// comparing it with `issues` answers "is this mirror level with its origin?"
-// — the question that previously took a second machine paired to the same
-// origin to answer.
-func reconcileJSON(r store.ReconcileStats) map[string]any {
-	return map[string]any{
-		"at":              r.At,
-		"upstream_keys":   r.UpstreamKeys,
-		"missing_fetched": r.MissingFetched,
-		"changed_fetched": r.ChangedFetched,
-		"gone_deleted":    r.GoneDeleted,
-	}
 }
 
 // formatReconcileLine is the human row for the same tally. Empty when no

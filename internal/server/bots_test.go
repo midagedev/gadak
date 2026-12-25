@@ -155,7 +155,7 @@ func TestBotWebPayloads(t *testing.T) {
 	// Dev link: who attached the PR rides on the row, separate from the PR's
 	// own author (a bot linking a human's PR keeps both axes).
 	raw := decode[struct {
-		LinkedPRs []LinkedPR `json:"linked_prs"`
+		LinkedPRs []store.LinkedPR `json:"linked_prs"`
 	}](t, get(t, h, apiBase+"NMB-8/detail/", nil))
 	if len(raw.LinkedPRs) != 1 {
 		t.Fatalf("linked_prs %+v", raw.LinkedPRs)

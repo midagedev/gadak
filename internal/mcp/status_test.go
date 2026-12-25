@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,6 +75,9 @@ func TestStatusCountsSplitCommentsByMeaning(t *testing.T) {
 	if err := db.RecordSync(ctx, "jira", store.SyncResult{Watermark: "2026-01-03T00:00:00.000Z"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.RecordSync(ctx, "confluence", store.SyncResult{Err: errors.New("confluence: 401 Unauthorized")}); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -83,13 +87,23 @@ func TestStatusCountsSplitCommentsByMeaning(t *testing.T) {
 		t.Fatalf("gadak_status errored: %s", cr.Content[0].Text)
 	}
 	var st struct {
-		Issues        *int `json:"issues"`
-		IssueComments *int `json:"issue_comments"`
-		PageComments  *int `json:"page_comments"`
-		Comments      *int `json:"comments"`
+		Issues        *int   `json:"issues"`
+		IssueComments *int   `json:"issue_comments"`
+		PageComments  *int   `json:"page_comments"`
+		Comments      *int   `json:"comments"`
+		LastError     string `json:"last_error"`
+		Sources       map[string]struct {
+			LastError string `json:"last_error"`
+			SyncedAt  string `json:"synced_at"`
+		} `json:"sources"`
 	}
 	if err := json.Unmarshal([]byte(cr.Content[0].Text), &st); err != nil {
 		t.Fatalf("unmarshal status payload: %v\n%s", err, cr.Content[0].Text)
+	}
+	// The freshness notice of a query says that the wiki pass failed and sends
+	// the reader here for the reason (GDK-2178).
+	if st.LastError != "" || st.Sources["confluence"].LastError != "confluence: 401 Unauthorized" || st.Sources["jira"].SyncedAt == "" {
+		t.Errorf("last_error %q, sources %+v, want the wiki's failure under sources.confluence only", st.LastError, st.Sources)
 	}
 	if st.IssueComments == nil || *st.IssueComments != 2 {
 		t.Errorf("issue_comments = %v, want 2 — the issue share of the shared table:\n%s", st.IssueComments, cr.Content[0].Text)

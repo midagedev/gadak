@@ -214,7 +214,7 @@ Markers:
     workspace the rows update when `ref`/`link` writes, not on sync
     (`internal/origin/writer.go#SyncFetchesRemoteLinks`). A remote link
     whose URL is a GitHub pull request also feeds the issue's `linked_prs`,
-    on the CLI and in the app (`internal/server/read.go#ListLinkedPRs`).
+    on the CLI and in the app (`internal/store/linked_prs.go#ListLinkedPRs`).
 
 [^22]: Opt-in: `devStatus` in config gates the fetch and the panel
     (`internal/sync/sync.go#shouldFetchDevLinks`).

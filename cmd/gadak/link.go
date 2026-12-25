@@ -125,7 +125,7 @@ func cmdLink(args []string) error {
 // through the same core `gadak ref` writes with (addRemoteLink). One write
 // path, two front doors, and this one is a spelling of the other: every
 // option goes to the owner, none is interpreted here. A PR-shaped URL then
-// rides the linked_prs derivation (internal/server ListLinkedPRs) like a
+// rides the linked_prs derivation (store.ListLinkedPRs) like a
 // Linear URL attachment does. `gadak unlink KEY <url>` is the inverse.
 func linkRemoteURL(keyRaw, target, title, relationship string, asJSON, dryRun bool) error {
 	key := fields.CanonicalKey(keyRaw)

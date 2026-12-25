@@ -163,8 +163,9 @@ gadak_query (SELECT it.title, it.body_text FROM items WHERE kind = 'page' AND ke
 
 const toolIssueDescription = `Fetch one or more issues by key with full detail: list fields plus
 description_text (plain text), description ADF, comments, attachments,
-changelog history, linked issues, and when present ref_pages, backlink_pages,
-and dev_links.
+changelog history, linked issues, linked_prs (every pull request the issue
+points at, whichever way it was recorded), refs (web links and pointers to
+other workspaces), ref_pages, backlink_pages, and dev_links.
 Pass {key: "NMB-140"} for one issue, or {keys: ["NMB-140", "NMB-141"]} for
 several (same document shape, wrapped as {"issues":[…], "missing"?:[…]}).
 Use when you need the whole conversation around a key.`
@@ -180,8 +181,9 @@ actor is the identity writes from this session record (actor.slug, with the
 source that resolved it); absent means no identity resolved and a write would
 land as the origin's default user.
 
-Freshness: watermark, version, last_error, last_full_sync_at,
-schema_version, row counts (issues, issue_comments, page_comments), origin_type (jira|jira-server|linear|gadak)
+Freshness: watermark, version, last_error, last_full_sync_at (all of the issue
+source; sources.jira, sources.linear and sources.confluence have the same for
+each, so a failed wiki sync is sources.confluence.last_error), schema_version, row counts (issues, issue_comments, page_comments), origin_type (jira|jira-server|linear|gadak)
 and transport (local|remote), the older workspace kind (connected|standalone)
 with its origin, and frozen (sync is paused when true). A paired workspace is
 origin_type gadak over transport remote — kind still calls it connected — plus
@@ -564,6 +566,10 @@ func (s *Server) issuePayload(key string) (map[string]any, error) {
 	if len(lites) > 0 {
 		lite = &lites[0]
 	}
+	prs := store.ListLinkedPRs(d.DevLinks, d.Attachments, d.Refs)
+	if prs == nil {
+		prs = []store.LinkedPR{}
+	}
 	body := map[string]any{
 		"issue_key":        d.IssueKey,
 		"description_adf":  d.DescriptionADF,
@@ -573,6 +579,8 @@ func (s *Server) issuePayload(key string) (map[string]any, error) {
 		"history":          d.History,
 		"linked_issues":    d.LinkedIssues,
 		"dev_links":        d.DevLinks,
+		"refs":             d.Refs,
+		"linked_prs":       prs,
 		"ref_pages":        d.RefPages,
 		"backlink_pages":   d.BacklinkPages,
 	}
@@ -663,6 +671,9 @@ func (s *Server) toolStatus(args map[string]any) ([]contentItem, error) {
 	}
 	if ss.SyncedAt != nil {
 		st["synced_at"] = *ss.SyncedAt
+	}
+	if sources, err := s.db.SyncSources(ctx); err == nil {
+		st["sources"] = sources
 	}
 	// GDK-1700: the mirror-owned first-sync fact (GDK-1677) — the same
 	// sync.FirstSync doc `gadak status --json` prints, read from the live
