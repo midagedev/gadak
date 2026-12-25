@@ -53,7 +53,7 @@ const DETAIL_ROUTE = '**/api/v1/issues/NMB-110/detail/'
 
 type DetailJSON = {
   history?: Array<{ at: string | null; field: string }>
-  comments?: Array<{ created_at: string | null }>
+  comments?: Array<{ created_at: string | null; author_account_id?: string | null }>
 } & Record<string, unknown>
 
 /** Intercept the detail GET and rewrite only the visit fields. The rewritten
@@ -109,9 +109,13 @@ test.describe('resume card', () => {
     const statusN = (detail.history ?? []).filter(
       (h) => h.at !== null && Date.parse(h.at as string) > sinceMs && h.field === 'status',
     ).length
-    const commentN = (detail.comments ?? []).filter(
+    // The reader's own comment is not news to them (GDK-2249), and this issue
+    // has one after the boundary: serve.sh signs in as Dana.
+    const commentsSince = (detail.comments ?? []).filter(
       (c) => c.created_at !== null && Date.parse(c.created_at as string) > sinceMs,
-    ).length
+    )
+    const commentN = commentsSince.filter((c) => c.author_account_id !== 'demo-dana').length
+    expect(commentN, 'one of the comments is the reader’s own').toBeLessThan(commentsSince.length)
     expect(statusN, 'the mocked boundary must cross status changes').toBeGreaterThan(0)
     expect(commentN, 'the mocked boundary must cross comments').toBeGreaterThan(0)
 
