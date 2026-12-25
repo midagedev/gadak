@@ -27,7 +27,48 @@ type wikiMemo struct {
 	mu       sync.Mutex
 	lastAsk  time.Time
 	lastScan time.Time
+	// answered is the child listing each page was last read for, and when:
+	// see pageFetchGate.answered.
+	answered map[string]answeredListing
 	now      func() time.Time // the clock, swapped in tests
+}
+
+type answeredListing struct {
+	listing string
+	at      time.Time
+}
+
+// answers returns the listings answered within quietScanEvery and forgets the
+// older ones, so that a page is still read once a day.
+func (m *wikiMemo) answers() map[string]string {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]string{}
+	for id, a := range m.answered {
+		if m.clock().Sub(a.at) >= quietScanEvery {
+			delete(m.answered, id)
+			continue
+		}
+		out[id] = a.listing
+	}
+	return out
+}
+
+func (m *wikiMemo) remember(asked map[string]string) {
+	if m == nil || len(asked) == 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.answered == nil {
+		m.answered = map[string]answeredListing{}
+	}
+	for id, listing := range asked {
+		m.answered[id] = answeredListing{listing, m.clock()}
+	}
 }
 
 func (m *wikiMemo) clock() time.Time {
@@ -66,6 +107,7 @@ func (m *wikiMemo) reset() {
 	}
 	m.mu.Lock()
 	m.lastAsk, m.lastScan = time.Time{}, time.Time{}
+	m.answered = nil
 	m.mu.Unlock()
 }
 

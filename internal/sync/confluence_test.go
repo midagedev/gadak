@@ -102,6 +102,8 @@ type confPage struct {
 	Labels []string
 	// comments: each has id, text, when; replies nested one level
 	Comments []confComment
+	// Ghosts are comment ids that only the search answer still lists (GDK-2259).
+	Ghosts []string
 	// Attachments are served under child/attachment (GDK-1541), 100 per page
 	// like the real endpoint.
 	Attachments []confAttachment
@@ -115,6 +117,7 @@ type confAttachment struct {
 	MimeType string
 	FileSize string
 	When     string
+	Number   int // version number, 1 when zero
 }
 
 type confComment struct {
@@ -578,7 +581,7 @@ func (f *confFixture) searchChildrenAttachment(r *http.Request, p *confPage) map
 	}
 	results := make([]map[string]any, 0, len(atts))
 	for _, a := range atts {
-		results = append(results, map[string]any{"id": a.ID, "version": map[string]any{"number": 1, "when": a.When}})
+		results = append(results, map[string]any{"id": a.ID, "version": map[string]any{"number": max(a.Number, 1), "when": a.When}})
 	}
 	return map[string]any{"results": results, "start": 0, "limit": limit, "size": len(results)}
 }
@@ -605,6 +608,9 @@ func (f *confFixture) searchChildrenComment(r *http.Request, p *confPage) map[st
 	results := make([]map[string]any, 0, len(tops))
 	for _, c := range tops {
 		results = append(results, map[string]any{"id": c.ID})
+	}
+	for _, id := range p.Ghosts {
+		results = append(results, map[string]any{"id": id})
 	}
 	return map[string]any{"results": results, "start": 0, "limit": limit, "size": len(results)}
 }
@@ -2528,6 +2534,27 @@ func TestConfluenceReconcileAttachmentChangesReachCache(t *testing.T) {
 		}
 		if containsString(logs, "reconcile scan refetch reasons") {
 			t.Errorf("unexpected refetch reasons on an unchanged corpus:\n%s", strings.Join(logs, "\n"))
+		}
+	})
+
+	// GDK-2260: the caches of v0.25 hold no stamp for a wiki file.
+	t.Run("a file without a stamp is read only when it was replaced", func(t *testing.T) {
+		f, client, db, cfg := prepare(t, "a1", "a2")
+		if _, err := db.raw(t).Exec(`UPDATE attachments SET created_at = NULL`); err != nil {
+			t.Fatal(err)
+		}
+		if _, bodies := reconcile(t, f, client, db, cfg); containsString(bodies, "1001") {
+			t.Errorf("read 1001 for files that were never replaced: %v", bodies)
+		}
+		f.mu.Lock()
+		f.pages["1001"].Attachments[1].Number = 2
+		f.mu.Unlock()
+		if _, bodies := reconcile(t, f, client, db, cfg); !containsString(bodies, "1001") {
+			t.Errorf("a2 is at version 2 and 1001 was not read: %v", bodies)
+		}
+		f.resetCounters()
+		if _, bodies := reconcile(t, f, client, db, cfg); containsString(bodies, "1001") {
+			t.Errorf("1001 was read again: %v", bodies)
 		}
 	})
 

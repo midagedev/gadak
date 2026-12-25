@@ -28,7 +28,8 @@
 지울 수 있었으며([GDK-2147]), 장애 때 읽지 못한 링크는 계속 빠져 있었습니다([GDK-2148]).
 이제 모두 저절로 채워집니다. 백업에서 되살린 이슈([GDK-2149]), 새로 올린 위키 파일과
 옮긴 페이지, 바뀐 라벨([GDK-2150]), 위키 폴더에서 나온 페이지([GDK-2244]), 첨부가 25개를
-넘는 페이지의 첨부([GDK-2258]), Jira Server 이슈의 에픽([GDK-2143])도 마찬가지입니다.
+넘는 페이지의 첨부([GDK-2258]), Jira Server 이슈의 에픽([GDK-2143])도 마찬가지입니다. 위키에서 이런 변경을 찾는 시간별 확인은
+여러 스페이스를 동시에 읽어, 18,500쪽을 2분에 마칩니다([GDK-2098]).
 끝났거나 이름이 바뀐 스프린트는 열어 둔 창에 바로 나타나고([GDK-2144]), Linear만 쓰는
 워크스페이스도 마지막 동기화 시각과 실패를 보여 줍니다([GDK-2235]). JQL의 `text ~`는 검색과
 같은 결과를 찾고([GDK-2172]), gadak이 모르는 사람을 넣은 JQL은 모든 이슈를 보여 주는 대신
@@ -2013,6 +2014,7 @@ FlagSet에서 생성되어 어긋날 수 없습니다. 즐겨찾기가 미러에
 [GDK-2089]: https://gadak.dev/backlog/#/?ks=GDK-2089
 [GDK-2090]: https://gadak.dev/backlog/#/?ks=GDK-2090
 [GDK-2091]: https://gadak.dev/backlog/#/?ks=GDK-2091
+[GDK-2098]: https://gadak.dev/backlog/#/?ks=GDK-2098
 [GDK-2110]: https://gadak.dev/backlog/#/?ks=GDK-2110
 [GDK-2121]: https://gadak.dev/backlog/#/?ks=GDK-2121
 [GDK-2122]: https://gadak.dev/backlog/#/?ks=GDK-2122

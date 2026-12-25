@@ -2,10 +2,16 @@ package sync
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/midagedev/gadak/internal/cloudtest"
 	"github.com/midagedev/gadak/internal/confluence"
 	"github.com/midagedev/gadak/internal/store"
 )
@@ -268,5 +274,113 @@ func TestWatchRecoversWhenOnlyTheReconcileFails(t *testing.T) {
 	}
 	if failed != 1 || ok < 18 {
 		t.Fatalf("after the outage: %d failed, %d ok over 20 ticks, want the one reconcile to fail and the rest to sync", failed, ok)
+	}
+}
+
+// GDK-2259: a real site's search went on listing comments that its API answers
+// 404 for. The mirror cannot hold them, so the page differed on every scan.
+func TestConfluenceUnreadableCommentIsReadOnceADay(t *testing.T) {
+	f, client, db, memo, clock := quietFixture(t)
+	cfg := confCfg([]string{"AAA", "BBB"})
+	f.pages["1001"].Ghosts = []string{"c-gone"}
+	reconcile := func(m *wikiMemo) int {
+		t.Helper()
+		f.resetCounters()
+		if _, err := RunConfluence(context.Background(), cfg, db.DB, Options{ConfluenceClient: client, wikiMemo: m, Reconcile: true}); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, id := range f.bodyFetches() {
+			if id == "1001" {
+				n++
+			}
+		}
+		return n
+	}
+	reconcile(memo) // the first pass may read it for its own reasons
+	*clock = clock.Add(time.Hour)
+	reconcile(memo)
+	*clock = clock.Add(time.Hour)
+	if n := reconcile(memo); n != 0 {
+		t.Errorf("the page was read %d times more for the same listing", n)
+	}
+	// Any other change in the listing is still seen.
+	f.pages["1001"].Comments = append(f.pages["1001"].Comments, confComment{ID: "c-new", Text: "new", When: "2026-08-01T12:00:00.000Z"})
+	*clock = clock.Add(time.Hour)
+	if n := reconcile(memo); n != 1 {
+		t.Errorf("a new comment beside the unreadable one: %d reads, want 1", n)
+	}
+	*clock = clock.Add(24 * time.Hour)
+	if n := reconcile(memo); n != 1 {
+		t.Errorf("a day later: %d reads, want 1", n)
+	}
+	// A page that could not be read is not settled.
+	f.pages["1001"].Ghosts = []string{"c-gone", "c-gone-2"}
+	f.bodyStatus = map[string]int{"1001": 403}
+	*clock = clock.Add(time.Hour)
+	reconcile(memo)
+	f.bodyStatus = nil
+	*clock = clock.Add(time.Hour)
+	if n := reconcile(memo); n != 1 {
+		t.Errorf("after a refused read: %d reads, want 1", n)
+	}
+	// A one-shot pass has no memory.
+	if n := reconcile(nil); n != 1 {
+		t.Errorf("one-shot reconcile: %d reads, want 1", n)
+	}
+}
+
+// GDK-2098: the scan's listings run side by side. Each waits here until another
+// one is under way too.
+func TestConfluenceScanListsSpacesSideBySide(t *testing.T) {
+	old := confluenceChunkSize
+	confluenceChunkSize = 1
+	t.Cleanup(func() { confluenceChunkSize = old })
+	f, _, db, _, _ := quietFixture(t)
+	both := make(chan struct{})
+	var listing atomic.Int32
+	var alone atomic.Bool
+	fake := cloudtest.Wrap(f)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Query().Get("expand"), "children.comment") {
+			if listing.Add(1) == 2 {
+				close(both)
+			}
+			select {
+			case <-both:
+			case <-time.After(5 * time.Second):
+				alone.Store(true)
+			}
+		}
+		fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	client := confluence.New(srv.URL, "user@example.invalid", "secret-token")
+	client.Retries, client.PauseBetween = 1, 0
+	if _, err := RunConfluence(context.Background(), confCfg([]string{"AAA", "BBB"}), db.DB, Options{ConfluenceClient: client, Reconcile: true}); err != nil {
+		t.Fatal(err)
+	}
+	if alone.Load() || listing.Load() != 2 {
+		t.Fatalf("%d listings, one waited alone: %v; want 2 at the same time", listing.Load(), alone.Load())
+	}
+}
+
+func TestScanChunks(t *testing.T) {
+	held := map[string]map[string]store.PageStamp{}
+	size := func(key string, n int) string {
+		held[key] = map[string]store.PageStamp{}
+		for i := range n {
+			held[key][strconv.Itoa(i)] = store.PageStamp{}
+		}
+		return key
+	}
+	keys := []string{size("S1", 10), size("BIG", scanChunkPages+500), size("MID", scanChunkPages-20), size("S2", 10), size("S3", 10), size("NONE", 0)}
+	got := scanChunks(keys, held)
+	want := [][]string{{"BIG"}, {"MID", "S1", "S2"}, {"S3", "NONE"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("chunks = %v, want %v", got, want)
+	}
+	if got := scanChunks(nil, held); len(got) != 0 {
+		t.Errorf("no spaces: %v", got)
 	}
 }

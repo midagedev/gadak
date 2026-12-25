@@ -33,7 +33,9 @@ could be skipped, or dropped from the cache, while Jira Server was read
 ([GDK-2148]); all of these now arrive by themselves. So do issues restored from a
 backup ([GDK-2149]), a replaced wiki file, a moved page and a changed label
 ([GDK-2150]), a page that left a wiki folder ([GDK-2244]), the files of a page with
-more than 25 of them ([GDK-2258]), and the epic of an issue on Jira Server ([GDK-2143]). A closed or
+more than 25 of them ([GDK-2258]), and the epic of an issue on Jira Server ([GDK-2143]). The
+hourly check that finds such changes in a wiki reads several spaces at once: two
+minutes for 18,500 pages ([GDK-2098]). A closed or
 renamed sprint shows in an open window without a restart ([GDK-2144]), and a
 workspace that uses only Linear says when it was last synced and when that failed
 ([GDK-2235]). `text ~` in JQL finds what search finds ([GDK-2172]), JQL that names
@@ -2141,6 +2143,7 @@ priority sorting keyed on `priority_rank`.
 [GDK-2089]: https://gadak.dev/backlog/#/?ks=GDK-2089
 [GDK-2090]: https://gadak.dev/backlog/#/?ks=GDK-2090
 [GDK-2091]: https://gadak.dev/backlog/#/?ks=GDK-2091
+[GDK-2098]: https://gadak.dev/backlog/#/?ks=GDK-2098
 [GDK-2110]: https://gadak.dev/backlog/#/?ks=GDK-2110
 [GDK-2121]: https://gadak.dev/backlog/#/?ks=GDK-2121
 [GDK-2122]: https://gadak.dev/backlog/#/?ks=GDK-2122

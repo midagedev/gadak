@@ -65,6 +65,21 @@ Windows paths lost backslashes on screen and in an edit (GDK-2256), the files of
 pages with more than 25 of them were never filled in (GDK-2258), and GDK-2244,
 which had been left open, had moved three pages; both wiki defects are fixed.
 
+Writes were then tried on one issue made for it, through the CLI and through the
+requests the app sends: create, edit, labels, comments, a file, assignee and
+status. A description changed on the site in between was refused both ways and
+the site's text stood; a label added there was kept. With the time limit cut to
+60 ms, a comment that Jira had saved was reported as "may already be saved". No
+finding. Wiki writes were not tried on a real site.
+
+The hourly wiki check was then measured on a copy of the whole cache, 102 spaces
+and 18,551 pages, with four listings at a time: 124 s (GDK-2098). The same count
+showed that the first check after the upgrade would have read 5,314 pages again
+in the active spaces alone, because older caches hold no stamp for a wiki file
+(GDK-2260, new in this cycle, fixed). The comparison on three spaces had shown
+the same 521 pages and they were taken for repairs: ask why a row was read again,
+not only whether the end state agrees.
+
 **`audit-rejected` ledger**: no additions; GDK-2021, GDK-2022 and GDK-2023 stand.
 
 ### Measures
