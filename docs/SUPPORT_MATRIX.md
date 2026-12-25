@@ -9,7 +9,7 @@ re-read after it lands.
 Every cell carries a footnote pointing at the code that makes it true — a
 `path#Symbol` in this repository, or a symbol or table row of the Built-in
 origin's module
-(`github.com/midagedev/issuetap@v0.0.0-20261221104429-90412840c3aa`, cited
+(`github.com/midagedev/issuetap@v0.0.0-20261225034640-36a13146a5c4`, cited
 below as `issuetap/…`; its source is not in this tree, so nothing checks
 those). A Built-in cell is never "same
 as Jira": it means the Jira REST verb exists and the Built-in origin
