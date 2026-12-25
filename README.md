@@ -197,16 +197,23 @@ writes as them.
 **An agent that reads the mirror sends what it reads to whatever model it talks
 to.** gadak itself sends nothing. Scope the mirror to what the agent should see.
 
-## The phone app (beta)
+## On your phone
 
-The iOS app pairs with a `gadak serve` you already run, over your own network.
+There is no app to install. `gadak serve` has a page made for a phone, and any
+device on your [Tailscale](https://tailscale.com) network opens it in its browser:
+
+```bash
+gadak serve                 # one terminal, or gadak install-service to keep it running
+tailscale serve --bg 7777   # then, on the phone: https://<machine>.<tailnet>.ts.net/m/
+```
+
 No gadak account, and nothing hosted in between. Whatever the cache holds, the
 phone shows: fields, attachments, linked issues, wiki pages, the active sprint
 and every sprint behind it. What is one line to say, the phone writes through
 the origin first, the way the desk does: a comment, a label, a due date, a
 photo, an issue filed under its epic. Editing a page or a custom field,
 authoring a view, laying out a dashboard and moving cards stay on the desktop,
-and the app says so where the control would be.
+and the page says so where the control would be.
 
 <p align="center">
   <img src="docs/media/phone.gif" alt="The phone writing: an issue open on its Fields block and attachments, the status moved to In Progress, a comment typed, a photo attached, and both landing in the thread" width="260">
@@ -214,9 +221,8 @@ and the app says so where the control would be.
 
 <p align="center"><sub>The writing half of one take — <a href="https://gadak.dev/#phone">the whole clip plays on the site</a>, because GitHub's markdown drops a <code>&lt;video&gt;</code>. Nothing here is staged: the demo snapshot is served as a tracker of its own, so every write lands.</sub></p>
 
-**Beta, and that is the whole status.** Builds go to TestFlight for internal
-testers, and there is no public download. An App Store listing waits on a way
-for a reviewer to see the app without joining your network.
+"Add to Home Screen" gives it an icon and the whole screen. Setting up a machine
+that stays on: [`docs/runbooks/tailnet-serve.md`](docs/runbooks/tailnet-serve.md).
 
 ## Origins and limits
 

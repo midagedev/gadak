@@ -10,7 +10,7 @@ const ROWS = '.pane:not(.off) button.row'
 async function open(page: Page, scope: string): Promise<void> {
   await page.addInitScript((id) => {
     localStorage.setItem('gadak_locale', 'en')
-    localStorage.setItem('gadak.issues.scope@local', JSON.stringify(id))
+    localStorage.setItem('gadak.issues.scope', JSON.stringify(id))
   }, scope)
   await page.goto('/', { waitUntil: 'domcontentloaded' })
   await page.locator(ROWS).first().waitFor()

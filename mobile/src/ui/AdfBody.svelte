@@ -54,9 +54,8 @@
 
   /*
    * Attachment bytes (GDK-1497, completed GDK-1503). The renderer emits
-   * src/href="/api/v1/issues/…", a path that is a real URL only through the
-   * dev proxy; the packaged app reaches the paired endpoint through
-   * requestBlob (bearer included), so *nothing the renderer emitted may be
+   * src/href="/api/v1/issues/…"; requestBlob asks for it, so a refusal is said
+   * and a declared name rides along, and *nothing the renderer emitted may be
    * left for the browser to fetch on its own*. That is one rule with three
    * shapes, and the prime pass below is its single owner:
    *

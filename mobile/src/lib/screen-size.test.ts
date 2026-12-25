@@ -40,7 +40,8 @@ const CEILINGS: Record<string, { lines: number; state: number }> = {
   // Lowered for GDK-2201: the description editor is the sixth sheet in
   // ui/detail/, and the draft debounce moved to lib/draft-saver.ts.
   // 1,817 → 1,707; $state 38 → 33.
-  'Detail.svelte': { lines: 1707, state: 33 },
+  // Lowered for GDK-2267 with the pairing and the demo: 1,707 → 1,702.
+  'Detail.svelte': { lines: 1702, state: 33 },
   // Raised 2026-09-17 for GDK-1972 (the owner's shell): the hosted refusal
   // dead end — a pairing/scope refusal on a hosted page renders the
   // tailscale-serve sentence instead of the pairing road it cannot take.
@@ -54,20 +55,11 @@ const CEILINGS: Record<string, { lines: number; state: number }> = {
   // $state unchanged (the strip is the field, so its content is the state).
   // Raised for GDK-2209: one import and one line of wiring, so the driver can
   // ask whether a shell is over. 1674 → 1676.
-  'Shell.svelte': { lines: 1676, state: 18 },
-  // Raised 2026-09-16 for GDK-1966 (hosted mode): the hosted connection
-  // section (page host + the viewer sentence from GET viewer/) plus hosted
-  // guards on the roster read, the scan entries, the terminal endpoint line
-  // and both unpair controls. 765 → 827; $state 14 → 15 (the viewer doc).
-  // Raised 2026-09-17 (GDK-1970 install hint, 2026-09-17): the home-screen
-  // install sentence + its standalone guard. 827 → 837; $state unchanged
-  // (display-mode is read once, not state).
-  // Raised 2026-09-17 (GDK-1973 declared name): the identity snippet
-  // (title, field, hint, Save) rendered in both the paired and hosted
-  // branches, the hostedDeclared arm beside the no-viewer sentence, the
-  // local save verb, and the field's control CSS. 837 → 924; $state
-  // 15 → 16 (the field's draft).
-  'Settings.svelte': { lines: 924, state: 16 },
+  // Lowered for GDK-2267: a shell no longer has a pairing of its own. 1676 → 1650.
+  'Shell.svelte': { lines: 1650, state: 18 },
+  // GDK-2267: the pairing roster, the scan and the two unpair controls left
+  // with the iOS app. 924 → 356; $state 16 → 3.
+  'Settings.svelte': { lines: 356, state: 3 },
   // Lowered with it: the same debounce, the same owner. 522 → 497.
   'PageDetail.svelte': { lines: 497, state: 8 },
   // 2026-09-16, GDK-1936: raised to 497 when the header learned to wrap,
@@ -137,12 +129,9 @@ const CEILINGS: Record<string, { lines: number; state: number }> = {
   // (doc/loading/failed) and nothing else: every row is derived from the
   // doc the screen asked for, through the desk's own lib/retro modules.
   'Retro.svelte': { lines: 488, state: 3 },
-  // Raised 2026-09-16 for GDK-1966 (hosted mode): the gate's hosted branch —
-  // the unreachable sentence replaces the pairing form a hosted page cannot
-  // complete, and the scan entry is unreachable at its guard. 247 → 260.
-  // Raised for GDK-2210: the other hosts' rows (ui/HostDoors.svelte), one
-  // import and one tag. 260 → 262.
-  'PairGate.svelte': { lines: 262, state: 4 },
+  // GDK-2267: what is left of the pairing gate — the sentence for a serve
+  // that does not answer, and its retry.
+  'Unreachable.svelte': { lines: 53, state: 1 },
 }
 
 /** `let x = $state(...)`, including the typed form `$state<T>(...)` — the

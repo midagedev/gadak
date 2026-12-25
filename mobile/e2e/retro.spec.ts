@@ -20,7 +20,7 @@
 // settings.spec rule): a spec that hardcoded "Weekly retro" would stay
 // green through a rename of the key.
 import { expect, test } from './helpers'
-import { openPalette, waitPaired } from './nav'
+import { openPalette, waitList } from './nav'
 import { en } from '../../web/src/lib/i18n/catalog'
 import { METRIC_SPECS, SUMMARY_KEYS, deltaOf, formatValue } from '../../web/src/lib/retro/metrics'
 import { SERVE_ORIGIN } from '../playwright.config'
@@ -75,7 +75,7 @@ test('the palette offers the retro with no precondition, and the screen renders 
   page,
 }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   // Unlike the sprint row (absent until the snapshot holds sprint rows),
   // this row has no data condition: every workspace has a retro — an empty
@@ -107,7 +107,7 @@ test('the palette offers the retro with no precondition, and the screen renders 
 
 test('the four summary numbers are the last bucket the route answered', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await openRetro(page)
 
   const doc = await retroDoc()
@@ -146,7 +146,7 @@ test('the four summary numbers are the last bucket the route answered', async ({
 
 test('a stalled tail row opens its issue through the phone’s own path', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await openRetro(page)
 
   // The tail reads oldest first — agingChart's own sort, which is also its
@@ -167,7 +167,7 @@ test('a stalled tail row opens its issue through the phone’s own path', async 
 
 test('an empty report says its reason, and a bare one says the empty sentence', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   const zeroBucket: Bucket = {
     partial: true,

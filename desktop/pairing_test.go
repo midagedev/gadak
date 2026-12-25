@@ -5,17 +5,13 @@ package main
 // /desktop/pairing/mint must leave a usable _home routing token in
 // remote-origin.json — the exact assertion the FAIL-first run showed red
 // against a naive pairing.MintScoped mint (round report has it verbatim).
-// Beyond that: the QR data URI is the same matrix the terminal draws, the
-// offer appears in exactly one response and nowhere else, scope origin|serve
-// only (terminal is refused by design), `_home` is refused, revoke works
+// Beyond that: the offer appears in exactly one response and nowhere else,
+// scope origin only (serve and terminal are the terminal's to mint), `_home` is refused, revoke works
 // by hash prefix, and the paired-away workspace is answered with a code,
 // never a stack-flavored 500.
 
 import (
-	"bytes"
-	"encoding/base64"
 	"encoding/json"
-	"image/png"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -26,7 +22,6 @@ import (
 
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/origin"
-	"github.com/midagedev/gadak/internal/pairflow"
 	"github.com/midagedev/gadak/internal/pairing"
 	"github.com/midagedev/gadak/internal/serveaddr"
 )
@@ -83,16 +78,15 @@ func pairingErrCode(t *testing.T, rec *httptest.ResponseRecorder) string {
 	return doc.Error
 }
 
-// TestPairingMintGuardAndQR is the round's namesake gate: mint through the
+// TestPairingMintGuard is the round's namesake gate: mint through the
 // route, and the built-in home still holds a usable _home routing token;
-// the QR in the response is the same module matrix the terminal renders;
 // the offer round-trips and appears only where it belongs.
-func TestPairingMintGuardAndQR(t *testing.T) {
+func TestPairingMintGuard(t *testing.T) {
 	dir := builtInDesktopHome(t)
 	h := pairingMuxForTest()
 
 	rec := postPairing(t, h, "/desktop/pairing/mint",
-		`{"label":"phone","scope":"serve","ttl":"1h","endpoint":"http://192.0.2.10:7877"}`)
+		`{"label":"phone","scope":"origin","ttl":"1h","endpoint":"http://192.0.2.10:7877"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("mint: %d %s", rec.Code, rec.Body.String())
 	}
@@ -107,12 +101,11 @@ func TestPairingMintGuardAndQR(t *testing.T) {
 		ExpiresAt       string `json:"expires_at"`
 		HashPrefix      string `json:"hash_prefix"`
 		LoopbackWarning bool   `json:"loopback_warning"`
-		QRPNG           string `json:"qr_png"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
 		t.Fatalf("mint body: %v\n%s", err, rec.Body.String())
 	}
-	if doc.Offer == "" || doc.Label != "phone" || doc.Scope != "serve" || doc.Endpoint != "http://192.0.2.10:7877" {
+	if doc.Offer == "" || doc.Label != "phone" || doc.Scope != "origin" || doc.Endpoint != "http://192.0.2.10:7877" {
 		t.Fatalf("mint carries %+v", doc)
 	}
 	if len(doc.HashPrefix) != 8 {
@@ -139,30 +132,9 @@ func TestPairingMintGuardAndQR(t *testing.T) {
 		t.Fatalf("routing token verdict %v (%v), want accept", v, err)
 	}
 
-	// The QR is a PNG data URI of the same matrix the terminal draws.
-	if !strings.HasPrefix(doc.QRPNG, "data:image/png;base64,") {
-		t.Fatalf("qr_png prefix: %q", doc.QRPNG[:40])
-	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(doc.QRPNG, "data:image/png;base64,"))
-	if err != nil {
-		t.Fatalf("qr_png is not base64: %v", err)
-	}
-	img, err := png.Decode(bytes.NewReader(raw))
-	if err != nil {
-		t.Fatalf("qr_png does not decode as PNG: %v", err)
-	}
-	mods, err := pairflow.QRModules(doc.Offer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	side := len(mods) * 8
-	if img.Bounds().Dx() != side || img.Bounds().Dy() != side {
-		t.Fatalf("QR is %dx%d, want %d (modules %d × 8px)", img.Bounds().Dx(), img.Bounds().Dy(), side, len(mods))
-	}
-
 	// The loopback flag is data, both polarities: a loopback endpoint warns.
 	rec = postPairing(t, h, "/desktop/pairing/mint",
-		`{"label":"tablet","scope":"serve","ttl":"1h","endpoint":"http://127.0.0.1:7877"}`)
+		`{"label":"tablet","scope":"origin","ttl":"1h","endpoint":"http://127.0.0.1:7877"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("loopback mint: %d %s", rec.Code, rec.Body.String())
 	}
@@ -217,7 +189,7 @@ func TestPairingMintRefusesDiscoveredLoopbackServe(t *testing.T) {
 	// No endpoint in the form: the flow discovers the loopback serve and
 	// must refuse before a token exists, with the code whose prescription
 	// is "fill the endpoint in".
-	rec := postPairing(t, h, "/desktop/pairing/mint", `{"label":"phone","scope":"serve"}`)
+	rec := postPairing(t, h, "/desktop/pairing/mint", `{"label":"phone","scope":"origin"}`)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("discovered loopback serve: %d %s, want 409", rec.Code, rec.Body.String())
 	}
@@ -240,16 +212,16 @@ func TestPairingMintRefusals(t *testing.T) {
 		code       string
 	}{
 		{"terminal scope", `{"label":"sh","scope":"terminal","endpoint":"http://192.0.2.10:7877"}`, 400, "bad_scope"},
+		{"serve scope", `{"label":"x","scope":"serve","endpoint":"http://192.0.2.10:7877"}`, 400, "bad_scope"},
 		// GDK-1498 pin: the CLI's comma list must not smuggle terminal
-		// through this surface — the equality check refuses any string
-		// that is not exactly one of the two single scopes.
+		// through this surface.
 		{"terminal riding a scope list", `{"label":"x","scope":"serve,terminal","endpoint":"http://192.0.2.10:7877"}`, 400, "bad_scope"},
 		{"made-up scope", `{"label":"x","scope":"admin","endpoint":"http://192.0.2.10:7877"}`, 400, "bad_scope"},
-		{"reserved label", `{"label":"_home","scope":"serve","endpoint":"http://192.0.2.10:7877"}`, 400, "reserved_label"},
-		{"empty label", `{"label":"  ","scope":"serve"}`, 400, "label_required"},
-		{"bad endpoint scheme", `{"label":"p","scope":"serve","endpoint":"ftp://192.0.2.10:7877"}`, 400, "bad_endpoint"},
-		{"no serve no endpoint", `{"label":"p","scope":"serve"}`, 409, "no_serve"},
-		{"bad ttl unit", `{"label":"p","scope":"serve","ttl":"9x","endpoint":"http://192.0.2.10:7877"}`, 400, "bad_ttl"},
+		{"reserved label", `{"label":"_home","scope":"origin","endpoint":"http://192.0.2.10:7877"}`, 400, "reserved_label"},
+		{"empty label", `{"label":"  ","scope":"origin"}`, 400, "label_required"},
+		{"bad endpoint scheme", `{"label":"p","scope":"origin","endpoint":"ftp://192.0.2.10:7877"}`, 400, "bad_endpoint"},
+		{"no serve no endpoint", `{"label":"p","scope":"origin"}`, 409, "no_serve"},
+		{"bad ttl unit", `{"label":"p","scope":"origin","ttl":"9x","endpoint":"http://192.0.2.10:7877"}`, 400, "bad_ttl"},
 		{"bad body", `not json`, 400, "bad_request"},
 	}
 	for _, tc := range cases {
@@ -264,11 +236,11 @@ func TestPairingMintRefusals(t *testing.T) {
 
 	// Duplicate active label: the first mint owns it.
 	if rec := postPairing(t, h, "/desktop/pairing/mint",
-		`{"label":"phone","scope":"serve","ttl":"1h","endpoint":"http://192.0.2.10:7877"}`); rec.Code != http.StatusOK {
+		`{"label":"phone","scope":"origin","ttl":"1h","endpoint":"http://192.0.2.10:7877"}`); rec.Code != http.StatusOK {
 		t.Fatalf("first mint: %d %s", rec.Code, rec.Body.String())
 	}
 	rec := postPairing(t, h, "/desktop/pairing/mint",
-		`{"label":"phone","scope":"serve","ttl":"1h","endpoint":"http://192.0.2.10:7877"}`)
+		`{"label":"phone","scope":"origin","ttl":"1h","endpoint":"http://192.0.2.10:7877"}`)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("duplicate label: %d %s", rec.Code, rec.Body.String())
 	}
@@ -301,7 +273,7 @@ func TestPairingListAndRevoke(t *testing.T) {
 	}
 
 	if rec := postPairing(t, h, "/desktop/pairing/mint",
-		`{"label":"phone","scope":"serve","ttl":"1h","endpoint":"http://192.0.2.10:7877"}`); rec.Code != http.StatusOK {
+		`{"label":"phone","scope":"origin","ttl":"1h","endpoint":"http://192.0.2.10:7877"}`); rec.Code != http.StatusOK {
 		t.Fatalf("mint: %d %s", rec.Code, rec.Body.String())
 	}
 	devices := getDevices()
@@ -316,7 +288,7 @@ func TestPairingListAndRevoke(t *testing.T) {
 	if !ok {
 		t.Fatalf("phone row missing: %v", byLabel)
 	}
-	if phone["scope"] != "serve" || phone["state"] != "active" {
+	if phone["scope"] != "origin" || phone["state"] != "active" {
 		t.Fatalf("phone row is %v", phone)
 	}
 	home, ok := byLabel[pairing.HomeLabel]
@@ -360,6 +332,43 @@ func TestPairingListAndRevoke(t *testing.T) {
 	}
 }
 
+// TestPairingOnlyForTheBuiltInTracker: a Jira workspace has no passthrough an
+// origin token could open. The tab says so and mints nothing, and a token
+// minted there earlier stays listed and revocable.
+func TestPairingOnlyForTheBuiltInTracker(t *testing.T) {
+	dir := builtInDesktopHome(t)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Kind = ""
+	cfg.Site = "https://example.atlassian.net"
+	cfg.Email = "home@example.net"
+	cfg.Token = "secret-not-a-pairing-token"
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := pairing.MintScoped(dir, "old-phone", pairing.ScopeServe, time.Hour, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	h := pairingMuxForTest()
+
+	rec := getPairing(t, h)
+	for _, want := range []string{`"unavailable":"not_built_in"`, `"label":"old-phone"`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Fatalf("GET lacks %s: %d %s", want, rec.Code, rec.Body.String())
+		}
+	}
+	rec = postPairing(t, h, "/desktop/pairing/mint",
+		`{"label":"laptop","endpoint":"http://192.0.2.10:7877"}`)
+	if rec.Code != http.StatusConflict || pairingErrCode(t, rec) != "not_built_in" {
+		t.Fatalf("mint on a Jira workspace: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec = postPairing(t, h, "/desktop/pairing/revoke", `{"selector":"old-phone"}`); rec.Code != http.StatusOK {
+		t.Fatalf("revoke of an earlier token: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 // TestPairingPairedAway: a workspace that is itself paired to another
 // machine owns no devices — GET answers the state as data and mint/revoke
 // answer a 409 code, never a stack-flavored 500.
@@ -393,7 +402,7 @@ func TestPairingPairedAway(t *testing.T) {
 		t.Fatalf("GET body does not name the state: %s", rec.Body.String())
 	}
 	rec = postPairing(t, h, "/desktop/pairing/mint",
-		`{"label":"phone","scope":"serve","endpoint":"http://192.0.2.10:7877"}`)
+		`{"label":"phone","scope":"origin","endpoint":"http://192.0.2.10:7877"}`)
 	if rec.Code != http.StatusConflict || pairingErrCode(t, rec) != "paired_away" {
 		t.Fatalf("mint on a paired-away workspace: %d %s", rec.Code, rec.Body.String())
 	}
@@ -410,7 +419,7 @@ func TestPairingNeverLeaksTheOffer(t *testing.T) {
 	h := pairingMuxForTest()
 
 	rec := postPairing(t, h, "/desktop/pairing/mint",
-		`{"label":"phone","scope":"serve","ttl":"1h","endpoint":"http://192.0.2.10:7877"}`)
+		`{"label":"phone","scope":"origin","ttl":"1h","endpoint":"http://192.0.2.10:7877"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("mint: %d %s", rec.Code, rec.Body.String())
 	}
@@ -426,7 +435,7 @@ func TestPairingNeverLeaksTheOffer(t *testing.T) {
 	}
 	// Neither do refusal bodies (the duplicate-label one reuses the label).
 	for _, tc := range []struct{ path, body string }{
-		{"/desktop/pairing/mint", `{"label":"phone","scope":"serve","endpoint":"http://192.0.2.10:7877"}`},
+		{"/desktop/pairing/mint", `{"label":"phone","scope":"origin","endpoint":"http://192.0.2.10:7877"}`},
 		{"/desktop/pairing/mint", `{"label":"p2","scope":"terminal","endpoint":"http://192.0.2.10:7877"}`},
 		{"/desktop/pairing/revoke", `{"selector":"deadbeef"}`},
 		{"/desktop/pairing/revoke", `{"selector":"_home"}`},

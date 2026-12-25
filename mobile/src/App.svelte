@@ -4,10 +4,9 @@
   import { initLocale } from './lib/i18n'
   import { t } from './lib/i18n'
   import { browserHistory, systemBack } from './lib/back'
-  import { app, boot, closeTop, exitDemo, goToList, hasBackTarget, openIssue, openPage, startClock } from './lib/store.svelte'
-  import { bindOsDeepLinks, createDeepLinkRouter, exposeForTests } from './lib/deeplink-entry'
+  import { app, boot, closeTop, hasBackTarget, openIssue, openPage, startClock } from './lib/store.svelte'
   import { bindKeyboardBand } from '../../web/src/lib/keyboard'
-  import PairGate from './screens/PairGate.svelte'
+  import Unreachable from './screens/Unreachable.svelte'
   import Issues from './screens/Issues.svelte'
   import Settings from './screens/Settings.svelte'
   import Shell from './screens/Shell.svelte'
@@ -53,8 +52,8 @@
 
   // Navigation shell (DESIGN.md §2, GDK-902): one column, one owner. The
   // list is always mounted (its scroll survives every excursion); the Shell
-  // mounts on the latch that says it has been the owner at least once, so a
-  // phone with a stored terminal pairing does not boot a PTY it was never
+  // mounts on the latch that says it has been the owner at least once, so the
+  // phone does not boot a PTY it was never
   // asked for — and stays mounted afterwards, hidden, so the session
   // survives a switch back. Two push layers above them, never both: the
   // Settings screen and the Detail.
@@ -106,52 +105,6 @@
     systemBack.syncDetail(app.detail)
   })
 
-  // gadak:// deep links (GDK-873). The decision is entirely in lib/deeplink
-  // — this is the connection to the OS on one side and the store on the
-  // other. A link that lands on the list is the only navigation the scheme
-  // can ask for; the scheme carries no verb.
-  const deepLinks = createDeepLinkRouter({
-    openIssue: (key) => {
-      // The detail must land on the list with nothing over it: a link that
-      // arrived while the palette or Settings was open would otherwise put
-      // the issue on top of a surface the back gesture closes first.
-      goToList()
-      openIssue(key)
-    },
-    // A detail screen over a booting or unpaired app has nothing behind it,
-    // so a cold-launch link waits here rather than pushing onto nothing.
-    ready: () => app.phase === 'paired',
-    // onRefused is deliberately unwired: a refusal a user should read needs
-    // catalog keys in all three locales, which this round does not author
-    // (see the report's string list). The refusal classes already exist and
-    // are asserted in deeplink.test.ts, so wiring a toast later is one line.
-  })
-
-  $effect(() => {
-    exposeForTests(deepLinks)
-    let teardown: (() => void) | null = null
-    void bindOsDeepLinks(deepLinks).then((off) => {
-      teardown = off
-    })
-    return () => teardown?.()
-  })
-
-  // Release a link that arrived while the app was still booting, the moment
-  // it can actually be shown. Reads app.phase, so it re-runs on the change.
-  $effect(() => {
-    if (app.phase === 'paired') deepLinks.flush()
-  })
-
-  // Safe-area policy (measured 2026-08-25 on the dev shell): the shell's
-  // WKScrollView auto-inset anchors the 778pt layout viewport at y=0 on
-  // some launches and y≈59 on others, while env() steadily reports
-  // top 59 / bottom 34. The app always honors env() — in the shifted
-  // dev-shell mood that wastes the inset once (cosmetic, dev only), but a
-  // touch target can never land under the status bar or the home
-  // indicator in either mood or in a full-bleed packaged build. The
-  // structural fix is native (contentInsetAdjustmentBehavior = .never in
-  // the shell) and is reported, not worked around here.
-
   const reduceMotion =
     typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 </script>
@@ -159,23 +112,12 @@
 {#if app.phase === 'boot'}
   <!-- Sub-100ms blank in app colors; the first real screen paints from cache. -->
   <div class="boot"></div>
-{:else if app.phase === 'unpaired'}
-  <PairGate />
+{:else if app.phase === 'unreachable'}
+  <Unreachable />
 {:else}
-  <!-- Demo banner (GDK-1051): the strip pays the top inset once, so the
-       screens below it drop their own (rule below) — no double gap, no
-       touch target under the status bar. -->
-  {#if app.demo}
-    <div class="safe-top demo-strip">
-      <div class="demo-banner">
-        <span class="demo-label">{t('app.demoMode')}</span>
-        <button class="demo-exit" onclick={exitDemo}>{t('app.demoExit')}</button>
-      </div>
-    </div>
-  {/if}
   <div class="column">
     <div class="pane" class:off={app.owner !== 'list'}><Issues /></div>
-    {#if app.terminal && app.shellEntered}
+    {#if app.shellEntered}
       <div class="pane" class:off={app.owner !== 'shell'}><Shell /></div>
     {/if}
     <!-- The sprint list (GDK-1827), on the shell's own latch pattern: mounted
@@ -235,31 +177,6 @@
     flex: 1 1 auto;
     min-height: 0;
     display: flex;
-  }
-  .demo-strip {
-    flex: none;
-  }
-  .demo-strip + .column :global(.safe-top) {
-    /* The strip above already paid the top safe-area inset — composing
-       .safe-top again in the screen header would double the gap. */
-    padding-top: 0;
-  }
-  .demo-banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 0 8px 0 16px;
-    background: var(--color-bg-panel);
-    border-bottom: 1px solid var(--color-border-subtle);
-  }
-  .demo-label {
-    font-size: var(--text-micro);
-    color: var(--color-text-muted);
-  }
-  .demo-exit {
-    color: var(--color-accent-text);
-    font-weight: 600;
   }
   .pane {
     flex: 1 1 auto;

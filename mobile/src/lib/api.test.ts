@@ -8,7 +8,7 @@ import {
   setApiActorName,
   ApiError,
   errorMessage,
-  isPairingDead,
+  isShutOut,
   type FetchLike,
 } from './api'
 
@@ -24,96 +24,60 @@ function fakeFetch(status: number, body: unknown, headers: Record<string, string
   return { fn, calls }
 }
 
-describe('apiUrl', () => {
-  it('dev rides the same-origin proxy regardless of endpoint', () => {
-    expect(apiUrl('https://home.example.ts.net', 'issues/bootstrap/', true)).toBe('/api/v1/issues/bootstrap/')
-  })
-  it('packaged joins the endpoint, trimming trailing slashes', () => {
-    expect(apiUrl('https://home.example.ts.net/', 'auth/me/', false)).toBe(
-      'https://home.example.ts.net/api/v1/auth/me/',
-    )
-  })
-})
-
-describe('absoluteApiUrl', () => {
-  // GDK-1503: a file chip's tap copies this string. It must resolve where it
+it('asks the serve this page came from, and can name it for a link', () => {
+  // GDK-1503: a file chip's tap copies the second one. It must resolve where it
   // is pasted, which a bare path does not.
-  it('dev resolves the proxy path against the page origin', () => {
-    expect(
-      absoluteApiUrl('issues/STD-1/attachments/9/content/', {
-        endpoint: 'https://home.example.ts.net',
-        dev: true,
-        origin: 'http://127.0.0.1:5182',
-      }),
-    ).toBe('http://127.0.0.1:5182/api/v1/issues/STD-1/attachments/9/content/')
-  })
-  it('packaged keeps the paired endpoint apiUrl joined', () => {
-    expect(
-      absoluteApiUrl('issues/STD-1/attachments/9/content/', {
-        endpoint: 'https://home.example.ts.net/',
-        dev: false,
-        origin: 'http://127.0.0.1:5182',
-      }),
-    ).toBe('https://home.example.ts.net/api/v1/issues/STD-1/attachments/9/content/')
-  })
-  it('never emits a doubled slash when the origin carries one', () => {
-    expect(
-      absoluteApiUrl('auth/me/', { endpoint: '', dev: true, origin: 'http://127.0.0.1:5182/' }),
-    ).toBe('http://127.0.0.1:5182/api/v1/auth/me/')
-  })
+  vi.stubGlobal('location', { origin: 'https://home.example.ts.net' })
+  expect(apiUrl('auth/me/')).toBe('/api/v1/auth/me/')
+  expect(absoluteApiUrl('auth/me/')).toBe('https://home.example.ts.net/api/v1/auth/me/')
+  vi.unstubAllGlobals()
 })
 
 describe('apiHeaders', () => {
-  it('sends Bearer only when a token exists', () => {
-    expect(apiHeaders(null, false)).toEqual({})
-    expect(apiHeaders('tok', false)).toEqual({ Authorization: 'Bearer tok' })
-  })
   it('marks JSON only when a body rides along', () => {
-    expect(apiHeaders(null, true)['Content-Type']).toBe('application/json')
+    expect(apiHeaders(true)['Content-Type']).toBe('application/json')
   })
   // GDK-1973: the declared name rides every dial once set, percent-encoded
   // (header values are bytes, the name is text), and absent when unset —
   // the server's workspace-default attribution stands.
   it('carries the declared name, encoded, only when non-empty', () => {
-    expect(apiHeaders(null, false, 'Dana')['X-Gadak-Actor-Name']).toBe('Dana')
-    expect(apiHeaders(null, false, 'Kim Cheolsu')['X-Gadak-Actor-Name']).toBe('Kim%20Cheolsu')
-    expect(apiHeaders(null, false, '김철수')['X-Gadak-Actor-Name']).toBe(
+    expect(apiHeaders(false, 'Dana')['X-Gadak-Actor-Name']).toBe('Dana')
+    expect(apiHeaders(false, 'Kim Cheolsu')['X-Gadak-Actor-Name']).toBe('Kim%20Cheolsu')
+    expect(apiHeaders(false, '김철수')['X-Gadak-Actor-Name']).toBe(
       encodeURIComponent('김철수'),
     )
   })
   it('sends no declared-name header for null, empty, and whitespace', () => {
-    expect(apiHeaders(null, false, null)).toEqual({})
-    expect(apiHeaders(null, false, '')).toEqual({})
-    expect(apiHeaders(null, false, '   ')).toEqual({})
+    expect(apiHeaders(false, null)).toEqual({})
+    expect(apiHeaders(false, '')).toEqual({})
+    expect(apiHeaders(false, '   ')).toEqual({})
   })
 })
 
 describe('request', () => {
-  const session = { endpoint: '', token: 'STD-token' }
-
   it('threads the pushed declared name onto the dial, and drops it when cleared', async () => {
-    // GDK-1973: the store pushes the name through setApiActorName (it cannot
-    // ride the session — the store owns persistence), and dial is what
+    // GDK-1973: the store pushes the name through setApiActorName (the store
+    // owns persistence), and dial is what
     // carries it onto every request. Clearing with '' must remove it again.
     const { fn, calls } = fakeFetch(200, {})
     setApiActorName('Dana Kim')
     try {
-      await request('auth/me/', { session, fetchFn: fn })
+      await request('auth/me/', { fetchFn: fn })
       expect((calls[0]!.init.headers as Record<string, string>)['X-Gadak-Actor-Name']).toBe(
         'Dana%20Kim',
       )
-      await request('auth/me/', { session, fetchFn: fn })
+      await request('auth/me/', { fetchFn: fn })
       expect(calls).toHaveLength(2)
     } finally {
       setApiActorName('')
     }
-    await request('auth/me/', { session, fetchFn: fn })
+    await request('auth/me/', { fetchFn: fn })
     expect((calls[2]!.init.headers as Record<string, string>)['X-Gadak-Actor-Name']).toBeUndefined()
   })
 
   it('returns the envelope with the ETag on 200', async () => {
     const { fn } = fakeFetch(200, { issues: [] }, { ETag: '"sv-7"' })
-    const res = await request<{ issues: unknown[] }>('issues/bootstrap/', { session, fetchFn: fn })
+    const res = await request<{ issues: unknown[] }>('issues/bootstrap/', { fetchFn: fn })
     expect(res.status).toBe(200)
     expect(res.etag).toBe('"sv-7"')
     expect(res.body).toEqual({ issues: [] })
@@ -121,7 +85,7 @@ describe('request', () => {
 
   it('sends If-None-Match and passes 304 through with a null body', async () => {
     const { fn, calls } = fakeFetch(304, null)
-    const res = await request('issues/bootstrap/', { session, etag: '"sv-7"', fetchFn: fn })
+    const res = await request('issues/bootstrap/', { etag: '"sv-7"', fetchFn: fn })
     expect((calls[0].init.headers as Record<string, string>)['If-None-Match']).toBe('"sv-7"')
     expect(res.status).toBe(304)
     expect(res.body).toBeNull()
@@ -129,7 +93,7 @@ describe('request', () => {
 
   it('maps {"error": code} bodies to ApiError(code)', async () => {
     const { fn } = fakeFetch(401, { error: 'pairing_rejected' })
-    await expect(request('auth/me/', { session, fetchFn: fn })).rejects.toMatchObject({
+    await expect(request('auth/me/', { fetchFn: fn })).rejects.toMatchObject({
       code: 'pairing_rejected',
       status: 401,
     })
@@ -141,7 +105,7 @@ describe('request', () => {
       calls.push({ url, init })
       return new Response('<html>proxy said no</html>', { status: 502 })
     }
-    await expect(request('auth/me/', { session, fetchFn: fn })).rejects.toMatchObject({
+    await expect(request('auth/me/', { fetchFn: fn })).rejects.toMatchObject({
       code: 'internal_error',
     })
   })
@@ -150,11 +114,11 @@ describe('request', () => {
     const fn: FetchLike = async () => {
       throw new TypeError('Load failed')
     }
-    await expect(request('auth/me/', { session, fetchFn: fn })).rejects.toMatchObject({ code: 'network' })
+    await expect(request('auth/me/', { fetchFn: fn })).rejects.toMatchObject({ code: 'network' })
   })
 
   it('a write nobody answered may have been saved, a read may not (GDK-2202)', async () => {
-    const write = { session, method: 'POST', body: { text: 'x' } }
+    const write = { method: 'POST', body: { text: 'x' } }
     const dead: FetchLike = async () => {
       throw new TypeError('Load failed')
     }
@@ -172,34 +136,20 @@ describe('request', () => {
     vi.unstubAllGlobals()
   })
 
-  it('limits the connect, follows no redirect, and puts no limit on a write', async () => {
-    const { fn, calls } = fakeFetch(200, {})
-    await request('issues/STD-1/comment/', { session, method: 'POST', body: {}, fetchFn: fn })
-    expect(calls[0].init).toMatchObject({ connectTimeout: 10_000, maxRedirections: 0 })
-    expect(calls[0].init.signal).toBeUndefined()
-    // The token must not follow a redirect to another address.
-    const moved: FetchLike = async () =>
-      new Response(null, { status: 302, headers: { Location: 'https://other.example.com/' } })
-    const read = request('auth/me/', { session, fetchFn: moved })
-    await expect(read).rejects.toMatchObject({ code: 'bad_response', status: 302 })
-  })
-
   it('reads 204 as a success with no body', async () => {
     const { fn } = fakeFetch(204, null)
-    const res = await request('x/', { session, method: 'DELETE', fetchFn: fn })
+    const res = await request('x/', { method: 'DELETE', fetchFn: fn })
     expect(res).toMatchObject({ status: 204, body: null })
   })
 
-  it('serializes POST bodies and bearer together', async () => {
+  it('serializes a POST body', async () => {
     const { fn, calls } = fakeFetch(200, { changed: true })
     await request('issues/STD-1/transition/', {
-      session,
       method: 'POST',
       body: { transition_id: '31' },
       fetchFn: fn,
     })
     const h = calls[0].init.headers as Record<string, string>
-    expect(h['Authorization']).toBe('Bearer STD-token')
     expect(h['Content-Type']).toBe('application/json')
     expect(calls[0].init.body).toBe('{"transition_id":"31"}')
   })
@@ -210,12 +160,11 @@ describe('request', () => {
     const { fn, calls } = fakeFetch(200, { attachments: [], origin: 'built-in' })
     const form = new FormData()
     form.append('file', new File(['bytes'], 'field.jpg', { type: 'image/jpeg' }))
-    await request('issues/NMB-1/attachments/', { session, method: 'POST', form, fetchFn: fn })
+    await request('issues/NMB-1/attachments/', { method: 'POST', form, fetchFn: fn })
     const h = calls[0].init.headers as Record<string, string>
-    // The boundary is the runtime's to generate (plugin-http index.js:66-75
-    // copies the one its `new Request` stamped, but only if we declared none).
+    // The boundary is the runtime's to generate (it does so only if
+    // we declared none).
     expect(h['Content-Type']).toBeUndefined()
-    expect(h['Authorization']).toBe('Bearer STD-token')
     expect(calls[0].init.body).toBe(form)
   })
 
@@ -223,8 +172,7 @@ describe('request', () => {
     const { fn, calls } = fakeFetch(200, {})
     await expect(
       request('issues/NMB-1/attachments/', {
-        session,
-        method: 'POST',
+          method: 'POST',
         body: { text: 'x' },
         form: new FormData(),
         fetchFn: fn,
@@ -236,14 +184,14 @@ describe('request', () => {
   it('decodes an upload refusal by the code the server sent, not by status', async () => {
     const { fn } = fakeFetch(413, { error: 'file_too_large' })
     await expect(
-      request('issues/NMB-1/attachments/', { session, method: 'POST', form: new FormData(), fetchFn: fn }),
+      request('issues/NMB-1/attachments/', { method: 'POST', form: new FormData(), fetchFn: fn }),
     ).rejects.toMatchObject({ code: 'file_too_large', status: 413 })
   })
 
   it('surfaces write_applied_mirror_stale, the 502 that means the upload landed', async () => {
     const { fn } = fakeFetch(502, { error: 'write_applied_mirror_stale' })
     await expect(
-      request('issues/NMB-1/attachments/', { session, method: 'POST', form: new FormData(), fetchFn: fn }),
+      request('issues/NMB-1/attachments/', { method: 'POST', form: new FormData(), fetchFn: fn }),
     ).rejects.toMatchObject({ code: 'write_applied_mirror_stale', status: 502 })
   })
 
@@ -253,7 +201,6 @@ describe('request', () => {
     // rides ApiError.serverMessage, not the generic copy.
     const { fn } = fakeFetch(409, { error: 'placeholder', message: 'the table marker cannot return' })
     const err: unknown = await request('issues/STD-1/description/', {
-      session,
       method: 'PUT',
       body: { description: 'x' },
       fetchFn: fn,
@@ -282,15 +229,14 @@ describe('error copy', () => {
     })
     expect(errorMessage(prose)).toBe('Not allowed here.; duedate: Pick a later date.')
   })
-  it('never contains the server body or a token', () => {
+  it('is a sentence for every code, also one it does not know', () => {
     for (const code of ['pairing_rejected', 'forbidden_host', 'not_found', 'weird_new_code']) {
       const msg = errorMessage(new ApiError(code, 400))
-      expect(msg).not.toContain('STD-token')
       expect(msg.length).toBeGreaterThan(10)
     }
   })
-  it('classifies dead pairings', () => {
-    expect(isPairingDead(new ApiError('pairing_rejected', 401))).toBe(true)
-    expect(isPairingDead(new ApiError('network', 0))).toBe(false)
+  it('knows when the serve does not let this browser in', () => {
+    expect(isShutOut(new ApiError('pairing_rejected', 401))).toBe(true)
+    expect(isShutOut(new ApiError('network', 0))).toBe(false)
   })
 })

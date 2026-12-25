@@ -72,8 +72,8 @@
   // current owner's name, and the heading is the control that changes it
   // (DESIGN.md §2, GDK-885/GDK-902).
   //
-  // The open flag lives in the store, not here: a deep link has to close the
-  // palette (App.svelte's router), system back has to close it in order
+  // The open flag lives in the store, not here: a #/KEY hash has to close the
+  // palette (lib/back.ts), system back has to close it in order
   // behind the detail and the settings layer, and a test has to be able to
   // read it. This screen owns only the scroll position it lends out.
   let scroller = $state<HTMLElement | null>(null)

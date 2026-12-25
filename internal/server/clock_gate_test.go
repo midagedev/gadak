@@ -58,7 +58,6 @@ var wallClockAllowlist = map[string]map[string]string{
 	},
 	"origin_rest.go": {
 		"PairedOriginHostExempt": "pairing token validity is real time",
-		"PairedAppOriginExempt":  "pairing token validity is real time",
 		"pairingGate":            "pairing token validity is real time",
 	},
 	"viewer.go": {

@@ -3,7 +3,7 @@
 #
 # The Windows runner that packs the .msix has no image tool we can rely on,
 # so these PNGs are generated here and committed, the same way the phone
-# icons are (tools/brand/mobile-icons.sh). AppxManifest.xml names the three
+# icons are (tools/brand/phone-icons.sh). AppxManifest.xml names the three
 # base files; Windows picks the .scale-200 sibling on high-DPI displays.
 #
 # Usage: bash tools/brand/msix-assets.sh   (or: make brand)

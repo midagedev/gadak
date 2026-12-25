@@ -237,7 +237,7 @@ both of the others (`403 scope_rejected`, or `403 forbidden_host` where a
 wrong-scope token is not even told the terminal route exists). A leaked
 serve token cannot reach raw REST or a shell; a paired laptop cannot dump
 the mirror. Minting works on any workspace kind (GDK-798) — a Jira
-home mints phone tokens for its mirror REST, while its passthrough stays
+home mints serve tokens for its mirror REST, while its passthrough stays
 closed (404) regardless.
 
 The terminal's loopback rule is decision 0003 applied once more, and
@@ -252,16 +252,11 @@ tailnet IP an `--allow-remote` bind answers on — needs a terminal token.
 `--allow-remote` publishes the mirror's data by design; it does not
 publish a shell.
 
-That Origin check also settles a question app builds raise: **no webview
-can open this socket.** A page inside an app shell has a custom-scheme
-origin (`tauri://localhost` and friends), the check admits only `http`/
-`https` origins equal to the request's own Host, and a browser cannot be
-told to omit Origin — so the handshake is refused even with a valid
-terminal token. Native clients, which send no Origin and can set an
-`Authorization` header, are the only remote callers that get through. That
-is why gadak's own phone app carries the shell over a native socket rather
-than the webview's, and why "teach the check about custom schemes" is not
-an available shortcut: it would hand any webview a shell.
+That Origin check also refuses every app's webview: a page inside an app shell
+has a custom-scheme origin, the check admits only `http`/`https` origins equal
+to the request's own Host, and a browser cannot be told to omit Origin — so the
+handshake is refused even with a valid terminal token. There is no exception.
+The phone page is this serve's own page and carries this serve's own Origin.
 
 Once **any active pairing token exists**, all three surfaces demand
 `Authorization: Bearer <token>` at a DNS name, with the exceptions already

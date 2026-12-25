@@ -126,8 +126,7 @@ go test ./internal/mcp/ -run 'TestWriteSQLRejected|TestRejectNonSelectUnit' -cou
 
 **7. The shell is fenced twice: only a terminal-scoped token opens one, and
 what you type in it never touches disk.**
-A `serve` token reaches the mirror over REST and a paired phone's issues; it
-opens no shell. Neither does an `origin` token, and neither does a token
+A `serve` token reaches the mirror over REST; it opens no shell. Neither does an `origin` token, and neither does a token
 minted before the terminal existed — an empty scope does not silently acquire
 one. One rule decides it, and the server asks that rule on every terminal
 route. Loopback is the exception in the other direction: on your own machine

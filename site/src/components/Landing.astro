@@ -208,19 +208,16 @@ const jsonLd = JSON.stringify({
                 who wants the whole take needs somewhere to go, and this is
                 it. Renaming it breaks three published links. */}
             <section class="phone" id="phone">
-              <h2>
-                {t.phone.heading}
-                <span class="badge">{t.phone.badge}</span>
-              </h2>
+              <h2>{t.phone.heading}</h2>
               <p set:html={t.phone.body} />
               {/* One take, not three stills. The landing media policy sent a
                   phone screen to a still on the rule that it reads from one
                   frame; the user reversed that on 2026-09-16, and what the
                   stills could not say is the part that is new — the phone is
-                  the same cache, navigated. Recorded at the app's own 402x874
+                  the same cache, navigated. Recorded at a phone's own 402x874
                   @3x rather than cropped out of a desktop capture, which is
                   the unreadable shape docs/runbooks/release-video.md measured.
-                  No bezel and no invented status bar: the picture is the app's
+                  No bezel and no invented status bar: the picture is the page's
                   own viewport. Each locale has its own take (MEDIA_LOCALES). */}
               <figure class="shots">
                 <MediaSlot
@@ -233,7 +230,7 @@ const jsonLd = JSON.stringify({
                 />
                 <figcaption>{t.phone.caption}</figcaption>
               </figure>
-              <p class="note">{t.phone.note}</p>
+              <p class="note" set:html={t.phone.note} />
             </section>
           </>
         )}
@@ -543,25 +540,6 @@ const jsonLd = JSON.stringify({
     margin: 0;
   }
 
-  .phone h2 {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-  }
-  .phone .badge {
-    font-family: var(--font-mono);
-    font-size: 0.6875rem;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--ink-2);
-    border: 1px solid var(--border-strong);
-    border-radius: 999px;
-    padding: 0.05rem 0.45rem;
-    /* Baseline-aligned with a heading twice its size reads as a footnote;
-       nudge it back onto the cap line. */
-    transform: translateY(-0.15em);
-  }
   /* The take is 1206x2622 — a 2.17:1 column. Left at the section's width it
      would be taller than any screen it plays on, so the slot caps it at
      300px (MediaSlot displayWidth) and this rounds its corners the way the
@@ -582,7 +560,7 @@ const jsonLd = JSON.stringify({
     text-align: center;
   }
   /* The caption belongs to the clip; the note under it is the section's own
-     sentence about the beta. At the paragraph's default spacing the two read
+     sentence about how to get there. At the paragraph's default spacing the two read
      as one block, and the caption becomes the note's first line — reported
      in the 2026-09-16 review of this section. */
   .phone .note {

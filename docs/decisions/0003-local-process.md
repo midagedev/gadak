@@ -102,3 +102,12 @@ Jira/Linear workspace, where the account is the identity. The origin learns
 the kind through `X-Issuetap-Actor-Type: person` (absent = agent, byte-
 identical to every pre-1973 request), so the built-in tracker provisions the
 account as a human.
+
+## Addendum (2026-12-25) — the native shell is gone; mobile is the web (GDK-2267)
+
+GDK-1966 parked the iOS app. It is now deleted, with the pairing only it used
+(the QR of an offer, the exemption that let its custom-scheme origin open a
+terminal). The phone is the page at `/m/` and nothing else; a widget or a push
+notification is no longer a reason held open for a native shell. The `serve` and
+`terminal` pairing scopes stay, for a script or REST client that reaches the
+serve under a name the host guard does not know.

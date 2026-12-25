@@ -15,30 +15,9 @@
  */
 import { type Page } from '@playwright/test'
 import { expect, test } from './helpers'
-import { SERVE_ORIGIN } from './serve'
-import { closeSettings, openPalette, openSettings, waitPaired } from './nav'
+import { closeSettings, openPalette, openSettings, waitList } from './nav'
 
 const FONT_SIZE_KEY = 'gadak.terminal.fontSize'
-
-function makeTerminalOffer(label: string): string {
-  const doc = JSON.stringify({
-    v: 1,
-    endpoint: `${SERVE_ORIGIN}`,
-    token: crypto.randomUUID(),
-    expires_at: '',
-    label,
-  })
-  return Buffer.from(doc).toString('base64url')
-}
-
-/** Pairs the shell through Settings — the only road to it (DESIGN.md §2). */
-async function pairShell(page: Page, label = 'This Mac (dev)'): Promise<void> {
-  await openSettings(page)
-  await page.locator('#term-offer').fill(makeTerminalOffer(label))
-  await page.getByRole('button', { name: 'Pair', exact: true }).click()
-  await expect(page.locator('#term-offer')).toHaveCount(0)
-  await closeSettings(page)
-}
 
 /** One size button inside the radiogroup, addressed by its number. */
 function sizeButton(page: Page, px: number) {
@@ -56,8 +35,7 @@ function terminalCssVar(page: Page): Promise<string> {
 
 test('tapping a size applies the variable, persists it, and survives a reload', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
-  await pairShell(page)
+  await waitList(page)
 
   await openSettings(page)
   await sizeButton(page, 17).click()
@@ -68,7 +46,7 @@ test('tapping a size applies the variable, persists it, and survives a reload', 
   // A relaunch is the real test of boot(): the stored preference must be
   // re-applied before any pane is created, and the control must show it.
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   expect(await terminalCssVar(page)).toBe('17px')
   await openSettings(page)
   await expect(sizeButton(page, 17)).toHaveAttribute('aria-checked', 'true')
@@ -77,8 +55,7 @@ test('tapping a size applies the variable, persists it, and survives a reload', 
 
 test('the shell the palette opens carries the chosen size', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
-  await pairShell(page)
+  await waitList(page)
 
   await openSettings(page)
   await sizeButton(page, 17).click()
@@ -98,8 +75,7 @@ test('the shell the palette opens carries the chosen size', async ({ page }) => 
 
 test('choosing 13 again removes the stored key — the token owns the default', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
-  await pairShell(page)
+  await waitList(page)
 
   await openSettings(page)
   await sizeButton(page, 15).click()

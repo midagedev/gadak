@@ -79,9 +79,8 @@ describe('both Playwright configs read one owner for the gate servers', () => {
     expect(String(config.outputDir)).toContain(`${mobileUIPort()}-${mobileAPIPort()}`)
   })
 
-  it('serves the bundle from outside mobile/dist, which tauri packages', () => {
-    // tauri.conf.json frontendDist is "../dist"; a gate artifact parked
-    // there would ride into a packaged build.
+  it('serves the bundle from outside mobile/dist, which `make phone` embeds', () => {
+    // A gate artifact parked there would ride into the gadak binary.
     expect(gateOutDir()).not.toContain('/mobile/dist')
     expect(gateOutDir()).toContain(mobileUIPort())
   })

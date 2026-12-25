@@ -790,8 +790,8 @@
        to what is actually visible. dvh first (no dead gap when the bar
        hides), svh last so an engine picking the final line it knows is
        the stable one; the static value stays first for engines without
-       either. The Tauri shell has no browser chrome — all three agree
-       there, which is why the phone e2e viewport never saw this. */
+       either. A headless viewport has no browser chrome — all three agree
+       there, which is why the phone e2e never saw this. */
     height: 100vh;
     height: 100dvh;
     height: 100svh;

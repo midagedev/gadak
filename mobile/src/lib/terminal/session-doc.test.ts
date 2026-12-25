@@ -27,7 +27,6 @@ const rendererSrc = readFileSync(join(here, 'renderer.ts'), 'utf8')
 const shellSrc = readFileSync(join(here, '../../screens/Shell.svelte'), 'utf8')
 
 const TOKEN = '<terminal-token>'
-const session = { endpoint: 'https://home.example.ts.net', token: TOKEN }
 
 function fakeFetch(status: number, body: unknown): FetchLike {
   return async () => new Response(body === null ? null : JSON.stringify(body), { status })
@@ -76,7 +75,7 @@ describe('GDK-896 — normalizeSessionDoc', () => {
 describe('GDK-896 — createShellSession normalizes the response', () => {
   it('a response without behavior fields still yields the defaults', async () => {
     const fn = fakeFetch(200, { id: 'sess-1', cols: 80, rows: 24 })
-    await expect(createShellSession(80, 24, session, fn)).resolves.toEqual({
+    await expect(createShellSession(80, 24, fn)).resolves.toEqual({
       id: 'sess-1',
       cols: 80,
       rows: 24,
@@ -93,7 +92,7 @@ describe('GDK-896 — createShellSession normalizes the response', () => {
       scrollback: 20000,
       cursorBlink: true,
     })
-    await expect(createShellSession(80, 24, session, fn)).resolves.toEqual({
+    await expect(createShellSession(80, 24, fn)).resolves.toEqual({
       id: 'sess-1',
       cols: 80,
       rows: 24,

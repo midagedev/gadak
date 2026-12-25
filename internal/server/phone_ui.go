@@ -37,7 +37,7 @@ func PhoneUIHandler(get func() (fs.FS, bool)) http.Handler {
 }
 
 // servePhoneFS is the /m/ serving core, the spaHandlerFS shape with two
-// differences the phone app needs: paths clean into the mount (never out
+// differences the phone page needs: paths clean into the mount (never out
 // of it), and a missing extension-less path is the SPA shell rather than a
 // 404, so a reload mid-view survives client-side routing. A missing path
 // WITH an extension still 404s — a typo'd asset URL must fail loudly, not

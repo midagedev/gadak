@@ -23,8 +23,7 @@ import type { BootstrapResponse, DetailResponse, IssueLite, Me } from './types'
 // Recurrence layer for GDK-870 / GDK-879: the viewport gate cannot grow
 // (its spec file is only allowed to unskip the 44pt test). These read the
 // source so a later round cannot silently put the status action back in
-// the header, reorder Detail to description-first, or paint Unpair with
-// a status token.
+// the header or reorder Detail to description-first.
 
 const src = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -161,20 +160,7 @@ describe('GDK-906 Detail F2 — one control, catalog copy, honest empty', () => 
   })
 })
 
-describe('GDK-879 pairing / spine contracts', () => {
-  it('does not borrow a status token for Unpair', () => {
-    // GDK-902 2026-09-15: the screen is Settings.svelte now — same file,
-    // the name it always answered to (DESIGN.md §2).
-    const pairing = read('screens/Settings.svelte')
-    const styles = pairing.slice(pairing.indexOf('<style>'))
-    const unpair = styles.match(/\.unpair\s*\{[^}]+\}/)
-    const armed = styles.match(/\.unpair\.armed\s*\{[^}]+\}/)
-    expect(unpair?.[0]).toBeTruthy()
-    expect(armed?.[0]).toBeTruthy()
-    expect(unpair?.[0]).not.toMatch(/--color-status-/)
-    expect(armed?.[0]).not.toMatch(/--color-status-/)
-  })
-
+describe('GDK-879 spine contract', () => {
   it('maps the new spine through --color-spine-new, not the raw status token', () => {
     const css = read('app.css')
     expect(css).toMatch(/--color-spine-new:\s*var\(--color-accent\)/)
@@ -405,17 +391,6 @@ describe('GDK-952 writability is owned by the store, read by Detail', () => {
   it('probes GET credential/ — the same bit the 409 gate reads', () => {
     expect(read('lib/types.ts')).toMatch(/CredentialDoc = Pick<\s*WebJiraCredential,\s*'configured'/)
     expect(store).toMatch(/read<CredentialDoc>\('credential\/'\)/)
-    // Leaving a host re-unknowns the verdict: the answer belongs to the
-    // host being entered, never the one being left.
-    const reset = store.slice(store.indexOf('function resetSessionState'))
-    expect(reset.slice(0, reset.indexOf('\n}'))).toMatch(/app\.writes = 'unknown'/)
-  })
-
-  it('answers the demo as credential-less through the same transport', () => {
-    const demo = read('lib/demo.ts')
-    expect(demo.slice(demo.indexOf('function demoSynthetic'))).toMatch(
-      /path === 'credential\/'[\s\S]{0,500}configured: false/,
-    )
   })
 
   it('says why first paint receded — the sentence, not a silent dim', () => {
@@ -463,8 +438,6 @@ describe('GDK-875 due date on the meta line, recently viewed on the idle plate',
     expect(store).toMatch(/recentVisits: \[\] as VisitedRow\[\]/)
     expect(store).toMatch(/'issues\/history\/visited\/\?kind=issue'/)
     expect(store).toMatch(/foldVisit\(app\.recentVisits, key, /)
-    const reset = store.slice(store.indexOf('function resetSessionState'))
-    expect(reset.slice(0, reset.indexOf('\n}'))).toMatch(/app\.recentVisits = \[\]/)
   })
 
   it('joins the ledger to the pool on the palette\'s empty plate, capped like query recents', () => {
@@ -739,9 +712,6 @@ describe('GDK-1495 A4 — the 0.21 concepts are the desktop’s rules, imported'
     const fn = store.slice(at, store.indexOf('\n}', at))
     expect(fn).toMatch(/if \(app\.session\.computed\) return/)
     expect(fn.indexOf('app.session.computed = true')).toBeLessThan(fn.indexOf('app.session.delta ='))
-    // Leaving a host takes its boundary and its threshold with it.
-    const reset = store.slice(store.indexOf('function resetSessionState'))
-    expect(reset.slice(0, reset.indexOf('\n}'))).toMatch(/app\.session = \{/)
   })
 
   it('③ the resume card sits above the comments, and dismisses locally', () => {

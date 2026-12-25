@@ -52,8 +52,7 @@ const NAMES: Record<Locale, Record<string, string>> = { en, ko, ja }
  * phone gives it (domain.ts buildScopes: `all-open` keeps its own id, every
  * other view is `builtin:<id>`). Seeded before the page script runs, the
  * same way the app's own boot restores a stored scope (store.svelte.ts
- * reads it at gadak.issues.scope@local — the dev-proxy host the gate bundle
- * always adopts, see lib/hosts.ts hostIdForEndpoint('')).
+ * reads it at gadak.issues.scope).
  *
  * The two identity views are different: without an identified account the
  * scope list omits them entirely (an anonymous reader has no "mine"), and
@@ -82,7 +81,7 @@ async function seedScope(
   await page.addInitScript(
     (args) => {
       localStorage.setItem('gadak_locale', args.locale)
-      localStorage.setItem('gadak.issues.scope@local', JSON.stringify(args.scopeId))
+      localStorage.setItem('gadak.issues.scope', JSON.stringify(args.scopeId))
     },
     { locale, scopeId },
   )

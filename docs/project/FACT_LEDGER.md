@@ -50,9 +50,9 @@ attribution, MCP clients, read exceptions, deletions).
   into **one SQLite file on the reader's own machine**, indexed together.
 - **Reads never touch the network.**
 - Three surfaces on the same mirror: **desktop app**, **browser tab via
-  `gadak serve`**, **CLI**. Plus **MCP** for shell-less hosts, and an
-  **iOS app in beta** that pairs with a `gadak serve` the reader already runs
-  (§3a — say *beta*, and do not promise a download).
+  `gadak serve`**, **CLI**. Plus **MCP** for shell-less hosts, and a **page for
+  a phone's browser** that the same serve hands out at `/m/` (§3a — there is no
+  app; do not promise one).
 - **The mirror is a cache you can throw away.** Delete the directory and
   nothing is lost — **Jira stays the source of truth.** An edition may let
   the word *cache* carry both halves; it does not have to say "source of
@@ -70,29 +70,29 @@ attribution, MCP clients, read exceptions, deletions).
 - Sync, read API, write-through, desktop, web, CLI and MCP are verified
   against a live site.
 
-## 3a. The phone app (beta, 2026-09-16)
+## 3a. The phone is a browser (2026-12-25, GDK-2267)
 
-The iOS app (`mobile/`, Tauri v2 + Svelte) reaches the landing page and the
-three READMEs for 0.24. It reverses the 2026-09-02 call that kept it off every
-public surface (`docs/project/MEDIA.md`, the removed `hero.mp4` row); what
-changed is that the phone now reads the whole cache and writes the one-line
-edits (GDK-1875), so there is something to show. Every edition that shows it
-carries these facts and no more:
+`gadak serve` hands out a page built for a phone at `/m/` (`mobile/`, Svelte;
+GDK-1966). The iOS app that was here before was removed, on the user's
+decision: mobile is the web. Every edition that shows the phone carries these
+facts and no more:
 
-- **It is beta, and the word is on the surface.** Builds go to TestFlight for
-  internal testers. There is **no public download** — external TestFlight and
-  the App Store both wait on the review-demo path (GDK-958). An edition must
-  not print a store link, a TestFlight link, or a waitlist that does not exist.
-- **It pairs with a `gadak serve` the reader already runs**, over their own
-  network. No gadak account, no hosted service in between — the same
-  loopback-and-your-own-network rule §11 states for every other surface.
+- **There is no app to install**, no store link, no TestFlight, no waitlist.
+  The page can be added to the home screen, where it opens full screen.
+- **The phone reaches the reader's own `gadak serve` over their Tailscale
+  network**: `tailscale serve --bg 7777`, then
+  `https://<machine>.<tailnet>.ts.net/m/`. No pairing, no gadak account, no
+  hosted service in between (`docs/runbooks/tailnet-serve.md`).
+- **It needs that connection to open.** The lists are kept on the phone so the
+  page shows them at once, but the page itself comes from the serve: do not
+  claim it works offline.
 - **What it does**: whatever the cache holds, it shows — fields, attachments,
   linked issues, the wiki, the active sprint and every sprint the cache holds.
   What is one line to say, it writes through the origin: a comment, a label, a
   due date, a photo, a child issue.
 - **What it does not do, out loud**: editing a wiki page or a custom field,
   authoring a view, laying out a dashboard and moving cards stay on the
-  desktop, and the app says so where the control would be.
+  desktop, and the page says so where the control would be.
 - **Screens on the public surfaces are recorded**, not mocked:
   `make media-phone-clip` at 402×874, device scale 3, over the demo snapshot,
   one ~28s take per UI language (§15), reading first and then writing — the
@@ -355,8 +355,7 @@ first question (review round 2026-09-08). Confluence Server has no client
 - **Credentials never reach SQLite, a log, or a snapshot.** The API token
   lives in `~/.gadak/config.json` (per workspace
   `~/.gadak/profiles/<name>/config.json`) — **the same path on every OS**
-  (`%USERPROFILE%\.gadak` on Windows); there is **no OS keychain** on the
-  desktop (the phone app is the only Keychain user). It is written atomically
+  (`%USERPROFILE%\.gadak` on Windows); there is **no OS keychain**. It is written atomically
   with mode `0600` (`internal/atomicfile`, `internal/config/config.go#Config.writeTo`) in a
   `0700` directory, and sent only as the `Authorization` header to the reader's
   own site — the transport rejects any other host

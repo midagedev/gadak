@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/skip2/go-qrcode"
+
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/pairing"
 )
@@ -438,20 +440,16 @@ func TestRowsShaping(t *testing.T) {
 	}
 }
 
-// TestQRPNGIsTheMatrix: the PNG a phone scans and the matrix the terminal
-// renders are the same code — every pixel answers its module, the quiet
-// zone is white, and the side is modules × 8.
+// TestQRPNGIsTheMatrix: every pixel of the PNG a phone scans answers its
+// module, the quiet zone is white, and the side is modules × 8.
 func TestQRPNGIsTheMatrix(t *testing.T) {
-	dir, cfg := pairflowHome(t)
-	res, err := MintDevice(dir, cfg, "phone", pairing.ScopeServe, "1h", "http://192.0.2.10:7877", time.Now())
+	const address = "https://home.example.ts.net/m/"
+	q, err := qrcode.New(address, qrcode.Medium)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mods, err := QRModules(res.Offer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := QRPNG(res.Offer)
+	mods := q.Bitmap()
+	raw, err := QRPNG(address)
 	if err != nil {
 		t.Fatal(err)
 	}

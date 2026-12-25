@@ -1,6 +1,6 @@
 // Package term owns the PTY sessions `gadak serve` runs next to the mirror
 // — one session core for all three surfaces (the web pane, the desktop
-// app, and a phone over the paired network). Only renderers differ; the
+// app, and a phone over the tailnet). Only renderers differ; the
 // shell, its lifetime, and its byte pump live here (GDK-862). Nothing in
 // this package speaks HTTP: the WebSocket that carries these bytes is
 // internal/server's, and the VT/render half is web-side.

@@ -171,21 +171,6 @@ export const shell = {
   // is the host that meets forbidden_origin). ko/ja are en placeholders
   // until the lead writes them (ALLOWED_BYTE_EQUAL entries in
   // catalog.test.ts).
-  'terminal.refusal.origin': {
-    en: 'The server refused this app’s requests — its origin check does not know this phone. Update gadak on the desktop and pair again.',
-    ko: '서버가 이 앱의 요청을 거절했습니다. 서버의 origin 검사가 이 폰을 모릅니다. 데스크톱의 gadak을 업데이트하고 다시 페어링하세요.',
-    ja: 'サーバーがこのアプリのリクエストを拒否しました。サーバーのoriginチェックがこの端末を認識していません。デスクトップのgadakを更新して、もう一度ペアリングしてください。',
-  },
-  'terminal.refusal.pairing': {
-    en: 'Pairing was refused. Mint a new offer on the desktop and pair again.',
-    ko: '페어링이 거절됐습니다. 데스크톱에서 오퍼를 새로 만들어 다시 페어링하세요.',
-    ja: 'ペアリングが拒否されました。デスクトップでオファーを発行し直して、もう一度ペアリングしてください。',
-  },
-  'terminal.refusal.scope': {
-    en: 'This pairing cannot read the mirror. Pair again with a serve-scope offer.',
-    ko: '이 페어링으로는 캐시를 읽을 수 없습니다. serve 스코프 오퍼로 다시 페어링하세요.',
-    ja: 'このペアリングではキャッシュを読めません。serveスコープのオファーでもう一度ペアリングしてください。',
-  },
   'terminal.refusal.other': {
     en: 'The server refused this request.',
     ko: '서버가 이 요청을 거절했습니다.',
@@ -978,21 +963,6 @@ export const shell = {
     ko: '가 실행 중인지 확인하세요.',
     ja: '起動していることを確認してください。',
   },
-  // GDK-1048: the pre-dial scope refusal in mobile lib/api.ts. Not
-  // 'network' — the server may be perfectly up; this app never sent the
-  // request because the endpoint is outside the http capability scope.
-  //
-  // The sentence names the tailnet shape only (GDK-2009). It used to add
-  // "or this machine over loopback", which the shipped phone cannot do:
-  // loopback rides dev-loopback.json, whose platforms array excludes iOS
-  // (GDK-1581), so on the App Store binary that clause described a scope
-  // the reader would be refused in. A non-iOS packaged build keeps the
-  // loopback arm, but it has no reader this line is written for.
-  'app.endpointScope': {
-    en: 'This app does not send requests to that address. It only talks to tailnet HTTPS names (`*.ts.net`). Pair again with a serve address of that shape.',
-    ko: '이 앱은 그 주소로 요청을 보내지 않습니다. 테일넷 HTTPS 주소(`*.ts.net`)로만 통신합니다. 그 형태의 serve 주소로 다시 페어링하세요.',
-    ja: 'このアプリはそのアドレスにリクエストを送信しません。テールネットのHTTPSアドレス（`*.ts.net`）にのみ接続します。その形式のserveアドレスで再度ペアリングしてください。',
-  },
   'app.offlineBanner': {
     en: 'Offline — showing cached data',
     ko: '오프라인 — 캐시된 데이터를 표시 중',
@@ -1048,175 +1018,8 @@ export const shell = {
     ko: '이 데모에서 수정됨 — 저장되지 않음',
     ja: 'このデモで編集済み—未保存',
   },
-  // GDK-1051: the phone's bundled demo workspace (mobile/src/lib/demo.ts) —
-  // a pairing-free, read-only sample mirror shipped in the app bundle.
-  'app.demoEnter': {
-    en: 'Explore the sample workspace',
-    ko: '샘플 워크스페이스 둘러보기',
-    ja: 'サンプルワークスペースを見る',
-  },
-  'app.demoWorkspace': {
-    en: 'Demo workspace',
-    ko: '데모 워크스페이스',
-    ja: 'デモワークスペース',
-  },
-  'app.demoMode': {
-    en: 'Demo — sample data, read-only',
-    ko: '데모 — 샘플 데이터 · 읽기 전용',
-    ja: 'デモ—サンプルデータ·読み取り専用',
-  },
-  'app.demoExit': {
-    en: 'Exit demo',
-    ko: '데모 나가기',
-    ja: 'デモを終了',
-  },
-  'app.demoPairedNote': {
-    en: 'These issues are sample data bundled with the app. Nothing is paired and nothing is sent anywhere; exiting returns to pairing.',
-    ko: '표시된 이슈는 앱에 포함된 샘플 데이터입니다. 페어링된 서버가 없고 아무것도 전송되지 않습니다. 나가면 페어링 화면으로 돌아갑니다.',
-    ja: '表示されている課題はアプリ同梱のサンプルデータです。ペアリングされたサーバーはなく、どこにも送信されません。終了するとペアリング画面に戻ります。',
-  },
-  // GDK-1097 B2: the phone's known-host roster (mobile/src/screens/PairingTab.svelte)
-  // — switching, forgetting, and pairing another host from `gadak pairing mint`.
-  // No endpoint or token value ever appears in this copy.
-  'app.hosts.title': {
-    en: 'Hosts',
-    ko: '호스트',
-    ja: 'ホスト',
-  },
-  'app.hosts.active': {
-    en: 'Active',
-    ko: '활성',
-    ja: 'アクティブ',
-  },
-  'app.hosts.remove': {
-    en: 'Forget this host',
-    ko: '이 호스트 지우기',
-    ja: 'このホストを削除',
-  },
-  'app.hosts.removeConfirm': {
-    en: 'Tap again to forget',
-    ko: '다시 눌러 지우기',
-    ja: 'もう一度タップして削除',
-  },
-  'app.hosts.add': {
-    en: 'Pair another host',
-    ko: '다른 호스트 페어링',
-    ja: '別のホストをペアリング',
-  },
-  'app.hosts.addHide': {
-    en: 'Close',
-    ko: '닫기',
-    ja: '閉じる',
-  },
-  'app.hosts.repairHint': {
-    en: 'The token for this host is missing on this phone. Mint a new offer on its desktop and pair again.',
-    ko: '이 호스트의 토큰이 이 폰에 없습니다. 해당 데스크톱에서 새 오퍼를 만들어 다시 페어링하세요.',
-    ja: 'このホストのトークンがこの端末にありません。デスクトップで新しいオファーを作成して、再度ペアリングしてください。',
-  },
-  'app.hosts.offerLabel': {
-    en: 'Pairing offer',
-    ko: '페어링 오퍼',
-    ja: 'ペアリングオファー',
-  },
-  'app.hosts.offerPlaceholder': {
-    en: 'Paste the offer line here',
-    ko: '오퍼 줄을 여기에 붙여넣으세요',
-    ja: 'オファー行をここに貼り付けてください',
-  },
-  'app.hosts.pastePair': {
-    en: 'Paste & pair',
-    ko: '붙여넣고 페어링',
-    ja: '貼り付けてペアリング',
-  },
-  'app.hosts.pair': {
-    en: 'Pair',
-    ko: '페어링',
-    ja: 'ペアリング',
-  },
-  'app.hosts.checking': {
-    en: 'Checking…',
-    ko: '확인 중…',
-    ja: '確認中…',
-  },
-  'app.hosts.scan': {
-    en: 'Scan QR instead',
-    ko: '대신 QR 스캔',
-    ja: '代わりにQRをスキャン',
-  },
-  'app.hosts.errEmpty': {
-    en: 'Paste the offer line first.',
-    ko: '먼저 오퍼 줄을 붙여넣으세요.',
-    ja: '先にオファー行を貼り付けてください。',
-  },
-  'app.hosts.errVersion': {
-    en: 'This offer is from a newer gadak. Update the app, then pair.',
-    ko: '이 오퍼는 더 최신 gadak에서 만들어졌습니다. 앱을 업데이트한 뒤 페어링하세요.',
-    ja: 'このオファーは新しいgadakからのものです。アプリを更新してからペアリングしてください。',
-  },
-  'app.hosts.errBad': {
-    en: 'That does not look like a pairing offer. Copy the whole line from `gadak pairing mint`.',
-    ko: '페어링 오퍼로 보이지 않습니다. `gadak pairing mint`가 출력한 줄 전체를 복사하세요.',
-    ja: 'ペアリングオファーではないようです。`gadak pairing mint`の出力行全体をコピーしてください。',
-  },
-  'app.hosts.errClipboardEmpty': {
-    en: 'Clipboard is empty. Copy the offer line first.',
-    ko: '클립보드가 비어 있습니다. 먼저 오퍼 줄을 복사하세요.',
-    ja: 'クリップボードが空です。先にオファー行をコピーしてください。',
-  },
-  'app.hosts.errClipboardFail': {
-    en: 'Could not read the clipboard. Paste into the field instead.',
-    ko: '클립보드를 읽을 수 없습니다. 입력란에 직접 붙여넣으세요.',
-    ja: 'クリップボードを読み取れません。入力欄に貼り付けてください。',
-  },
-  'app.hosts.errCamera': {
-    en: 'Could not open the camera. Paste the offer line instead.',
-    ko: '카메라를 열 수 없습니다. 대신 오퍼 줄을 붙여넣으세요.',
-    ja: 'カメラを開けません。代わりにオファー行を貼り付けてください。',
-  },
-  // GDK-1704: the gate itself (mobile/src/screens/PairGate.svelte) — the
-  // phone's first screen was hardcoded English. The offer label,
-  // placeholder and QR button reuse app.hosts.* (the roster flow was
-  // cataloged first); only the sentences unique to the gate live here.
-  // desktopLead/desktopTail split around the mono <span> so the command
-  // keeps its font — one {cmd} key would flatten it into the sentence.
-  'app.gate.tagline': {
-    en: 'Your issue mirror, in your pocket.',
-    ko: '주머니 속 이슈 캐시.',
-    ja: 'ポケットの中の課題キャッシュ。',
-  },
-  'app.gate.rejected': {
-    en: "This phone's pairing was refused by the server. Mint a new offer on the desktop and pair again.",
-    ko: '서버가 이 폰의 페어링을 거절했습니다. 데스크톱에서 새 오퍼를 만들어 다시 페어링하세요.',
-    ja: 'サーバーがこのスマートフォンのペアリングを拒否しました。デスクトップで新しいオファーを発行して、もう一度ペアリングしてください。',
-  },
-  'app.gate.desktopLead': {
-    en: 'On the desktop:',
-    ko: '데스크톱에서',
-    ja: 'デスクトップで',
-  },
-  'app.gate.desktopTail': {
-    en: 'prints one line.',
-    ko: '를 실행하면 한 줄이 나옵니다.',
-    ja: 'を実行すると1行が表示されます。',
-  },
-  'app.gate.offerSecret': {
-    en: 'It carries the key to your mirror — share it with no one.',
-    ko: '이 줄에는 캐시의 키가 들어 있습니다. 누구와도 공유하지 마세요.',
-    ja: 'この行にはキャッシュの鍵が含まれています。誰にも共有しないでください。',
-  },
-  // GDK-1704: the pairing tab's own sentences (PairingTab.svelte). The
-  // mirror-freshness lines are the phone's own — the web freshness.* family
-  // is tooltip-length ("Click to sync now") and does not fit this line.
-  'app.pairedServer': {
-    en: 'Paired server',
-    ko: '페어링된 서버',
-    ja: 'ペアリング済みサーバー',
-  },
-  'app.offerExpires': {
-    en: 'Offer expires {when}',
-    ko: '오퍼 만료 {when}',
-    ja: 'オファーの期限{when}',
-  },
+  // GDK-1704: the phone's own mirror-freshness lines — the web freshness.*
+  // family is tooltip-length ("Click to sync now") and does not fit there.
   'app.offlineLastSync': {
     en: 'offline — last sync {when}',
     ko: '오프라인 — 마지막 동기화 {when}',
@@ -1238,21 +1041,6 @@ export const shell = {
     en: '{view} filters to this identity.',
     ko: '{view}는 이 계정으로 거릅니다.',
     ja: '{view}はこのアカウントで絞り込みます。',
-  },
-  'app.terminalOffer': {
-    en: 'Terminal offer',
-    ko: '터미널 오퍼',
-    ja: 'ターミナルオファー',
-  },
-  'app.terminalOfferPlaceholder': {
-    en: 'Paste the terminal-scope offer line',
-    ko: '터미널 범위 오퍼 줄을 붙여넣으세요',
-    ja: 'ターミナルスコープのオファー行を貼り付け',
-  },
-  'app.unpairWarn': {
-    en: "Unpairing forgets the server and deletes both its pairing token and the shell's from the Keychain.",
-    ko: '페어링을 해제하면 서버를 잊고, 서버와 셸의 페어링 토큰을 둘 다 키체인에서 삭제합니다.',
-    ja: 'ペアリングを解除するとサーバーを忘れ、サーバーとシェルのペアリングトークンを両方キーチェーンから削除します。',
   },
   // GDK-1704: the scope picker sheet's two footer lines. The sheet's
   // vocabulary owner is the sidebar family (its own header comment).
@@ -1322,33 +1110,6 @@ export const shell = {
     ko: '신원',
     ja: 'アカウント',
   },
-  'app.unpairPhone': {
-    en: 'Unpair this phone',
-    ko: '이 폰 페어링 해제',
-    ja: 'この端末のペアリングを解除',
-  },
-  'app.unpairShell': {
-    en: 'Unpair the shell',
-    ko: '셸 페어링 해제',
-    ja: 'シェルのペアリングを解除',
-  },
-  'app.unpairConfirm': {
-    en: 'Tap again to unpair',
-    ko: '한 번 더 누르면 해제됩니다',
-    ja: 'もう一度タップで解除',
-  },
-  'app.scan': {
-    en: 'Scan',
-    ko: '스캔',
-    ja: 'スキャン',
-  },
-  // The two offer-scope refusals store.pair() throws (GDK-1498 round left
-  // them as literals in lib because that round was read-only on web/src).
-  'app.offerTerminalOnly': {
-    en: 'This offer carries only a terminal token: it opens a shell on the desktop, not the issue mirror. Mint a serve-scope offer (`gadak pairing mint --label phone --scope serve,terminal`) and pair again.',
-    ko: '이 오퍼에는 터미널 토큰만 들어 있습니다. 데스크톱에서 셸은 열리지만 이슈 캐시는 열리지 않습니다. serve 스코프 오퍼를 만들어(`gadak pairing mint --label phone --scope serve,terminal`) 다시 페어링하세요.',
-    ja: 'このオファーにはターミナルトークンしか入っていません。デスクトップのシェルは開けますが、課題キャッシュは開けません。serveスコープのオファーを発行して(`gadak pairing mint --label phone --scope serve,terminal`)、もう一度ペアリングしてください。',
-  },
   // GDK-1150 (2026-09-10): the phone's api.ts error table joined the
   // catalog — it was the last English-sentence table in the app. ko/ja are
   // en placeholders until the lead writes them (ALLOWED_BYTE_EQUAL entries
@@ -1373,10 +1134,5 @@ export const shell = {
     en: 'The server sent an unreadable reply.',
     ko: '서버가 읽을 수 없는 응답을 보냈습니다.',
     ja: 'サーバーが解釈できない応答を返しました。',
-  },
-  'app.offerNoMirrorToken': {
-    en: 'This offer carries no token for the issue mirror. Mint a serve-scope offer on the desktop and pair again.',
-    ko: '이 오퍼에는 이슈 캐시용 토큰이 없습니다. 데스크톱에서 serve 스코프 오퍼를 만들어 다시 페어링하세요.',
-    ja: 'このオファーには課題キャッシュ用のトークンがありません。デスクトップでserveスコープのオファーを発行して、もう一度ペアリングしてください。',
   },
 } as const satisfies Record<string, Message>

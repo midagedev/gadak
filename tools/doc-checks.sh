@@ -1033,8 +1033,8 @@ def documented():
 # The suffix dispatch below is the whole body of the read loop: a file whose
 # suffix is not one of these (and is not a Makefile) falls through it without
 # touching `found`. Deciding that before read_text is what stops this check
-# reading mobile/src-tauri/target — 12.4 GB of Rust build artifacts that used
-# to cost 15s of the gate, decoded and discarded (GDK-1477).
+# reading build artifacts: 12.4 GB of them once cost 15s of the gate, decoded
+# and discarded (GDK-1477).
 READ_SUFFIXES = {".go", ".ts", ".js", ".mjs", ".py", ".sh"}
 
 

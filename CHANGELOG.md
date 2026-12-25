@@ -50,11 +50,13 @@ opens at once, where it used to freeze the window for two seconds ([GDK-2261]), 
 `j`, `k`, `x` and Enter, work there too ([GDK-2262]). Once this version
 has opened a cache, an older gadak cannot.
 
-The phone app keeps up with a workspace of that size too. It shows its list about
-four times sooner ([GDK-2263]) and asks for what changed instead of everything:
-open for an hour, it used to download about 190 MB for 18,500 wiki pages alone, and
-now it is about 1 MB in all ([GDK-2265]). The lists are kept on the phone at any size, so they are
-there without a connection ([GDK-2264]).
+The phone keeps up with a workspace of that size too, and it does so in its browser:
+`https://<machine>.<tailnet>.ts.net/m/`, served by the gadak you already run. The iOS
+app that was in beta is gone, with the pairing only it needed ([GDK-2267]). The page
+shows its list about four times sooner ([GDK-2263]) and asks for what changed instead
+of everything: open for an hour, it used to download about 190 MB for 18,500 wiki
+pages alone, and now it is about 1 MB in all ([GDK-2265]). The lists are kept on the
+phone at any size, so the next visit starts from them ([GDK-2264]).
 
 **A save keeps what others wrote, and what you were writing.**
 Adding or removing a label, component or fix version no longer removes one that
@@ -71,10 +73,9 @@ several selected issues, which was always empty, works ([GDK-2214]). `gadak migr
 run again, finishes a run that was cut off and lists what the target refused
 ([GDK-2154]). A setting changed on the command line reaches a running gadak at
 once, and saving the settings page no longer undoes it ([GDK-2189], [GDK-2190], [GDK-2242]). On
-the phone, an open issue follows changes made elsewhere ([GDK-2201]), a comment
+the phone, an open issue follows changes made elsewhere ([GDK-2201]), and a comment
 that was saved no longer comes back as an error that asks you to post it twice
-([GDK-2203]), and one home server's issues no longer show under another's name
-([GDK-2204]).
+([GDK-2203]).
 
 **gadak keeps to the files, pages and devices you gave it.**
 A dashboard, a recipe or `gadak sql` reads the cache of the workspace it runs in and
@@ -2198,7 +2199,6 @@ priority sorting keyed on `priority_rank`.
 [GDK-2195]: https://gadak.dev/backlog/#/?ks=GDK-2195
 [GDK-2201]: https://gadak.dev/backlog/#/?ks=GDK-2201
 [GDK-2203]: https://gadak.dev/backlog/#/?ks=GDK-2203
-[GDK-2204]: https://gadak.dev/backlog/#/?ks=GDK-2204
 [GDK-2214]: https://gadak.dev/backlog/#/?ks=GDK-2214
 [GDK-2216]: https://gadak.dev/backlog/#/?ks=GDK-2216
 [GDK-2217]: https://gadak.dev/backlog/#/?ks=GDK-2217
@@ -2215,3 +2215,4 @@ priority sorting keyed on `priority_rank`.
 [GDK-2264]: https://gadak.dev/backlog/#/?ks=GDK-2264
 [GDK-2265]: https://gadak.dev/backlog/#/?ks=GDK-2265
 [GDK-2266]: https://gadak.dev/backlog/#/?ks=GDK-2266
+[GDK-2267]: https://gadak.dev/backlog/#/?ks=GDK-2267

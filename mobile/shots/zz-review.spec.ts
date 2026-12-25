@@ -5,8 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 /*
  * Review captures the walk cannot take (2026-09-14 screen review):
- *  - `gate`   PairGate — the first screen a reviewer sees. Dev adopts the
- *             proxy by construction; the explicit-unpaired flag keeps it off.
+ *  - `gate`   the page when the serve does not answer.
  *  - `ko`     the ledger in Korean: serif heading meets the CJK fallback.
  *  - `writes` every write surface, against a write-capable serve
  *             (GADAK_MOBILE_API_PORT pointed at a built-in-tracker workspace,
@@ -40,7 +39,7 @@ async function shoot(page: Page, dir: string, name: string): Promise<void> {
   await page.screenshot({ path: join(dir, `${name}.png`) })
 }
 
-async function waitPaired(page: Page): Promise<void> {
+async function waitList(page: Page): Promise<void> {
   await page.locator('h1 button.scope').waitFor()
   await page.locator('.pane:not(.off) button.row').first().waitFor()
 }
@@ -59,19 +58,19 @@ async function closePalette(page: Page): Promise<void> {
 
 test('gate', async ({ page }) => {
   const dir = out('gate')
-  await page.addInitScript(() => localStorage.setItem('gadak.pairing.unpaired', '1'))
+  await page.route('**/api/v1/**', (route) => route.abort())
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await page.locator('button, input').first().waitFor()
-  await shoot(page, dir, '01-pairgate')
+  await page.locator('button').first().waitFor()
+  await shoot(page, dir, '01-unreachable')
   await page.emulateMedia({ colorScheme: 'dark' })
-  await shoot(page, dir, '02-pairgate-dark')
+  await shoot(page, dir, '02-unreachable-dark')
 })
 
 test('ko', async ({ page }) => {
   const dir = out('ko')
   await page.addInitScript(() => localStorage.setItem('gadak_locale', 'ko'))
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await shoot(page, dir, '01-issues-ko')
   await page.locator('.pane:not(.off) button.search').click()
   await page.locator('.palette-field input').waitFor()
@@ -82,17 +81,16 @@ test('ko', async ({ page }) => {
   await shoot(page, dir, '03-detail-ko')
   await page.locator('button.back').first().click()
   await page.locator('.detail-layer').waitFor({ state: 'detached' }).catch(() => {})
-  // GDK-902 2026-09-15: Pairing is the Settings push layer, from the gear.
   await page.locator('button.gear').click()
   await page.locator('.settings-layer h1').waitFor()
-  await shoot(page, dir, '04-pairing-ko')
+  await shoot(page, dir, '04-settings-ko')
 })
 
 test('writes', async ({ page }) => {
   test.skip(!process.env.SHOTS_WRITES, 'needs a write-capable serve: SHOTS_WRITES=1 GADAK_MOBILE_API_PORT=<serve port>')
   const dir = out('writes')
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await page.locator('.pane:not(.off) button.row').first().click()
   await page.locator('button.back').waitFor()
   await shoot(page, dir, '01-detail')

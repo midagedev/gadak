@@ -1,7 +1,7 @@
 /*
  * The terminal wire vocabulary, owned in one place because several hosts
  * speak it: the browser's WebSocket (./session), Gadak.app's wails GoStream
- * (./wails-stream, GDK-892), and the phone's native socket
+ * (./wails-stream, GDK-892), and the phone page's
  * (mobile/src/lib/terminal, GDK-865).
  *
  * It lives here rather than in ./session so the two transports do not import

@@ -44,39 +44,17 @@ async function shoot(page: Page, label: string, note: string): Promise<void> {
   shots.push({ label, file, note })
 }
 
-async function waitPaired(page: Page): Promise<void> {
+async function waitList(page: Page): Promise<void> {
   await page.locator('h1 button.scope').waitFor()
   await page.locator('.pane:not(.off) button.row').first().waitFor()
-}
-
-/**
- * Seed a dev terminal pairing so the Shell tab exists.
- *
- * In dev the token lives in localStorage (secure.ts refuses to write the
- * device Keychain from a dev webview) and the endpoint is '' — the vite
- * proxy carries /api to the demo serve on 7899, which registers the
- * terminal routes unconditionally and admits a loopback peer. So this is
- * not a mock: the shell that appears is a real PTY.
- */
-async function seedTerminal(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    localStorage.setItem('gadak.dev.token.terminal', 'dev-proxy-loopback')
-    localStorage.setItem(
-      'gadak.pairing.meta.terminal',
-      JSON.stringify({ endpoint: '', label: 'dev shell', expires_at: '2099-01-01T00:00:00Z' }),
-    )
-  })
 }
 
 test('walk', async ({ page }) => {
   rmSync(outDir, { recursive: true, force: true })
   mkdirSync(outDir, { recursive: true })
 
-  await seedTerminal(page)
-  // No ?demo-tour — the tour must stay disarmed or it moves the app out
-  // from under the camera (GDK-869).
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   await shoot(page, 'issues', 'landing: the list a person sees first')
 
@@ -136,7 +114,7 @@ test('walk', async ({ page }) => {
   await page.locator('.pane:not(.off) input').first().fill('')
   const shellRow = page.locator('button.palette-row', { hasText: /Terminal|Shell/ })
   if ((await shellRow.count()) === 0) {
-    throw new Error('shots: no Terminal row in the palette — the seed did not take')
+    throw new Error('shots: no Terminal row in the palette')
   }
   await shellRow.click()
   // Wait for the real attachment, not a timeout: a picture of a pane that
@@ -172,14 +150,13 @@ test('walk', async ({ page }) => {
   }
 
   // GDK-902 2026-09-15: the shell owns the whole column, so the way to
-  // anything else is its own back control; the `pairing` shoot label is
-  // then the Settings push layer behind the gear in the list's heading —
-  // the label is the gate's (it compares labels), the screen is Settings.
+  // anything else is its own back control, and then the gear in the list's
+  // heading.
   await page.locator('.pane:not(.off) .head button.back').click()
   await page.locator('h1 button.scope').waitFor()
   await page.locator('button.gear').click()
   await page.locator('.settings-layer button.back').waitFor()
-  await shoot(page, 'pairing', 'pairing — two pairings, one screen')
+  await shoot(page, 'settings', 'the connection, the name and the terminal size')
 
   await page.locator('.settings-layer button.back').click()
   await page.locator('.settings-layer').waitFor({ state: 'detached' })
@@ -204,13 +181,6 @@ test('walk', async ({ page }) => {
   await shoot(page, 'detail-dark', 'issue detail, dark')
   await page.locator('.detail-layer button.back').first().click()
   await page.emulateMedia({ colorScheme: 'light' })
-
-  // No PairGate shot. In dev the app is paired by construction (the vite
-  // proxy is the endpoint), so clearing storage and reloading lands back
-  // on the list — the first attempt produced a byte-identical copy of
-  // 01-issues labelled `pair-gate`, which is exactly the mislabelled
-  // capture that poisons a review round. PairGate needs a packaged build
-  // or a dev flag it does not have yet; capture it there, not here.
 
   const hash = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
     cwd: repoRoot,

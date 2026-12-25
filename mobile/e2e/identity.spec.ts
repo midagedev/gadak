@@ -4,8 +4,8 @@
  * The web round's server half taught the serve to read
  * X-Gadak-Actor-Name — attribution only, never authority (the terminal gate
  * ignores it, pinned there by test). This is the phone half: Settings gains
- * "You on this tracker", its verb is local (trim, cap, persist under the
- * host-scoped gadak.actorName key, push onto every request from here on),
+ * "You on this tracker", its verb is local (trim, cap, persist under
+ * gadak.actorName, push onto every request from here on),
  * and what only a browser can prove is exactly the two halves the unit
  * tests cannot:
  *
@@ -13,17 +13,15 @@
  *     store's push, percent-encoded, on the same request the serve would
  *     attribute. A raw fetch() from the page would bypass the app's dial
  *     and prove nothing, so the trigger is the app's own Sync now.
- *   - boot's restore path on a reload: enterPaired re-reads the key and
+ *   - boot's restore path on a reload: it re-reads the key and
  *     pushes the header before the first sync, and the field shows it.
  *
- * The gate's demo serve is a built-in origin — me carries no identity — so
- * the paired branch shows the section under the same condition the
- * no-identity sentence keys on, and the hosted branch asserts the sentence
- * a declared name replaces. Copy is read from the desk's catalog (§3.6):
+ * The gate's demo serve is a built-in origin: me carries no identity, so the
+ * section shows, and a declared name replaces the no-viewer sentence. Copy is read from the desk's catalog (§3.6):
  * no assertion here types a sentence.
  */
 import { expect, test } from './helpers'
-import { openSettings, waitPaired } from './nav'
+import { openSettings, waitList } from './nav'
 import { en } from '../../web/src/lib/i18n/catalog'
 
 /** The first request of a sync: everything, or what changed. */
@@ -31,7 +29,7 @@ const ISSUES = /\/api\/v1\/issues\/(bootstrap|delta)\//
 
 test('the declared name rides the next request and survives a reload', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await openSettings(page)
 
   // The demo serve is a built-in origin: no identity of its own, so the
@@ -53,10 +51,10 @@ test('the declared name rides the next request and survives a reload', async ({ 
   const req = await riding
   expect(decodeURIComponent(req.headers()['x-gadak-actor-name'] ?? '')).toBe('Dana Kim')
 
-  // A relaunch is boot's restore path: the host-scoped key feeds the field
+  // A relaunch is boot's restore path: the key feeds the field
   // again, and the next sync of that session would carry the header too.
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await openSettings(page)
   await expect(page.getByTestId('identity-name')).toHaveValue('Dana Kim')
 
@@ -69,12 +67,12 @@ test('the declared name rides the next request and survives a reload', async ({ 
   expect((await bare).headers()['x-gadak-actor-name']).toBeUndefined()
 })
 
-test('hosted: a declared name replaces the no-viewer sentence and stays', async ({ page }) => {
+test('a declared name replaces the no-viewer sentence and stays', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(String(err)))
 
-  await page.goto('/?hosted', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await page.goto('/', { waitUntil: 'domcontentloaded' })
+  await waitList(page)
   await openSettings(page)
 
   // A direct connection, the demo serve predating GET viewer/: the
@@ -91,10 +89,10 @@ test('hosted: a declared name replaces the no-viewer sentence and stays', async 
   await expect(page.getByTestId('hosted-declared')).toContainText('Dana Kim')
   await expect(page.getByText(en['settings.hostedNoViewer'])).toHaveCount(0)
 
-  // The name is hosted's one kept key, this browser's own localStorage at
-  // the serve origin: a reload restores the field and the sentence both.
+  // The name is kept in this browser's own localStorage at the serve
+  // origin: a reload restores the field and the sentence both.
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await openSettings(page)
   await expect(page.getByTestId('identity-name')).toHaveValue('Dana Kim')
   await expect(page.getByTestId('hosted-declared')).toContainText('Dana Kim')

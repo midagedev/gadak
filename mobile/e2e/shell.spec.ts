@@ -4,16 +4,12 @@
 import { type Page } from '@playwright/test'
 import { expect, test } from './helpers'
 import { mkdirSync } from 'node:fs'
-import { SERVE_ORIGIN } from '../playwright.config'
+import { SERVE_ORIGIN, UI_ORIGIN } from '../playwright.config'
 // The repo-root owner of the buffer walk (GDK-1567). This file's old local
 // copy did not stitch the terminal's wrapped rows — the exact fork the owner exists
 // to prevent. term-read.ts is import-free so it typechecks under mobile's
 // own @playwright/test install too.
 import { paintedText, readTerm } from '../../e2e/term-read'
-// The road to each surface has one owner (GDK-902): nav.ts. This spec used
-// to wait on the Settings heading by its word, which a parallel round is
-// renaming — openSettings waits on the layer's own back control instead.
-import { closeSettings, openSettings } from './nav'
 // The floor the bottom-most painted surface owes, from the module that owns
 // the number (GDK-911) — restating 12 here would be the second owner.
 import { sheetBottomInset, SHEET_INSET_FLOOR_PX } from '../src/lib/inset'
@@ -120,34 +116,9 @@ async function shootShell(page: Page, file: string): Promise<void> {
   await page.screenshot({ path: `${dir}/${file}`, fullPage: true })
 }
 
-async function waitPaired(page: Page): Promise<void> {
+async function waitList(page: Page): Promise<void> {
   await page.locator('h1 button.scope').waitFor()
   await page.locator('.pane:not(.off) button.row').first().waitFor()
-}
-
-function makeTerminalOffer(label: string): string {
-  const doc = JSON.stringify({
-    v: 1,
-    endpoint: `${SERVE_ORIGIN}`,
-    token: crypto.randomUUID(),
-    expires_at: '',
-    label,
-  })
-  return Buffer.from(doc).toString('base64url')
-}
-
-/*
- * GDK-902 2026-09-15: pairing is the Settings push layer behind the gear,
- * and the shell is entered from the palette's Terminal row — there is no
- * tab bar to click through (DESIGN.md §2/§10).
- */
-async function pairShell(page: Page, label = 'This Mac (dev)'): Promise<void> {
-  await openSettings(page)
-  await page.locator('#term-offer').fill(makeTerminalOffer(label))
-  await page.getByRole('button', { name: 'Pair', exact: true }).click()
-  await expect(page.locator('#term-offer')).toHaveCount(0)
-  await closeSettings(page)
-  await page.locator('h1 button.scope').waitFor()
 }
 
 async function openShell(page: Page): Promise<void> {
@@ -205,29 +176,6 @@ test.describe('shell owner', () => {
     await drainSessions(page)
   })
 
-  test('the palette offers no Terminal row without a pairing, and one with it', async ({
-    page,
-  }) => {
-    // GDK-902 2026-09-15. Was: "a default install shows three tabs; a
-    // stored terminal pairing is what makes the fourth tab exist". There is
-    // no tab bar (DESIGN.md §2) — the shell is an owner, reached from the
-    // palette's Terminal row — but the claim the count was making is the
-    // one that matters and is unchanged: absence until a pairing is stored,
-    // never a greyed-out row.
-    await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await expect(page.locator('nav.safe-bottom')).toHaveCount(0)
-    await page.locator('button.search').click()
-    await page.locator('.palette-field input').waitFor()
-    await expect(page.locator('button.palette-row', { hasText: 'Terminal' })).toHaveCount(0)
-    await page.locator('button.palette-cancel').click()
-
-    await pairShell(page)
-    await page.locator('button.search').click()
-    await page.locator('.palette-field input').waitFor()
-    await expect(page.locator('button.palette-row', { hasText: 'Terminal' })).toBeVisible()
-  })
-
   test('entering the shell owner attaches and a typed echo round-trips through a real PTY', async ({
     page,
   }) => {
@@ -235,10 +183,9 @@ test.describe('shell owner', () => {
     // bytes come back as PTY echo — not a fake local terminal.
     const frames = new PtyFrames(page)
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await pairShell(page)
+    await waitList(page)
     await openShell(page)
-    await expect(page.getByRole('heading', { name: 'This Mac (dev)' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: new URL(UI_ORIGIN).host })).toBeVisible()
 
     await typeLine(page, "printf 'gdk865-echo\\n'")
     await frames.waitFor('gdk865-echo')
@@ -254,8 +201,7 @@ test.describe('shell owner', () => {
     // GDK-1986: iOS sends a mouse event after a tap. A field that loses the
     // focus to it, if only until it gets it back, takes the keyboard down.
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await pairShell(page)
+    await waitList(page)
     await openShell(page)
     await focusIme(page)
     const blurs = await page.getByTestId('shell-ime').evaluateHandle((field) => {
@@ -270,8 +216,7 @@ test.describe('shell owner', () => {
 
   test('a finger moves through the scrollback, and the picture moves with it', async ({ page }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await pairShell(page)
+    await waitList(page)
     await openShell(page)
     await typeLine(page, 'for i in $(seq 1 200); do echo row-$i-end; done')
     await expect.poll(() => paintedText(page)).toContain('row-200-end')
@@ -290,8 +235,7 @@ test.describe('shell owner', () => {
   test('an engine that does not load is said, and tried again', async ({ page }) => {
     await page.route('**/*.wasm', (route) => route.abort())
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await pairShell(page)
+    await waitList(page)
     await page.locator('button.search').click()
     await page.locator('.palette-field input').waitFor()
     await page.locator('button.palette-row', { hasText: 'Terminal' }).click()
@@ -308,8 +252,7 @@ test.describe('shell owner', () => {
     // byte, and a running command is interrupted rather than typed through.
     const frames = new PtyFrames(page)
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await pairShell(page)
+    await waitList(page)
     await openShell(page)
 
     await typeLine(page, 'sleep 60')
@@ -337,8 +280,7 @@ test.describe('shell owner', () => {
     // inside the grace, and the ring replay still shows what was typed.
     const frames = new PtyFrames(page)
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await pairShell(page)
+    await waitList(page)
     await openShell(page)
 
     await typeLine(page, "printf 'gdk865-keep\\n'")
@@ -376,8 +318,7 @@ test.describe('shell owner', () => {
       ws.close()
     })
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await pairShell(page)
+    await waitList(page)
     await openShell(page)
     const pane = page.getByTestId('terminal-pane')
     await expect(pane).toHaveAttribute('data-attached', 'true')
@@ -404,8 +345,7 @@ test.describe('shell owner', () => {
     // Chromium has no OSK, so the measured stand-in is the tab bar — the
     // bar rides keyboardInset when VisualViewport reports an inset).
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await pairShell(page)
+    await waitList(page)
     await openShell(page)
     await focusIme(page)
 
@@ -458,8 +398,7 @@ test.describe('shell owner', () => {
     // Protects: exit is a status line on the pane, with the catalog restart
     // hint, not a toast that disappears.
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await pairShell(page)
+    await waitList(page)
     await openShell(page)
 
     await typeLine(page, 'exit')
@@ -491,8 +430,7 @@ test.describe('shell owner', () => {
     // from sheetBottomInset() rather than restating a number: a rig with a
     // real home indicator and this one are asserted against one formula.
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await pairShell(page)
+    await waitList(page)
     await openShell(page)
 
     const bottom = await page.evaluate(() => {
@@ -544,9 +482,8 @@ test.describe('shell owner', () => {
     // swap, the exit control's own contract (44pt, the catalog word), the
     // heading the list comes back wearing, and the session it comes back to.
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
+    await waitList(page)
     const scopeHeading = (await page.locator('h1 button.scope').innerText()).trim()
-    await pairShell(page)
     await openShell(page)
 
     // One visible pane, and it is the shell's.
@@ -573,12 +510,12 @@ test.describe('shell owner', () => {
 
     // The list is the owner again, wearing the same name it had.
     await expect(page.locator('.pane:not(.off) h1 button.scope')).toHaveText(scopeHeading)
-    // …and the shell pane is still mounted, just hidden: leaving is not
-    // unpairing, so the PTY is not torn down by a tap on back.
+    // …and the shell pane is still mounted, just hidden: leaving does
+    // not end the shell, so a tap on back does not tear the PTY down.
     await expect(page.locator('.pane.off [data-testid="key-bar"]')).toHaveCount(1)
 
     await openShell(page)
-    await expect(page.getByRole('heading', { name: 'This Mac (dev)' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: new URL(UI_ORIGIN).host })).toBeVisible()
     expect(await sessionIds(page), 'the same PTY, not a second one').toEqual(before)
   })
 
@@ -590,8 +527,7 @@ test.describe('shell owner', () => {
     // palette. FAIL-first on this rig before the store change: the shell pane
     // stayed the visible one after page.goBack().
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await pairShell(page)
+    await waitList(page)
     await openShell(page)
 
     await page.goBack()
@@ -599,37 +535,5 @@ test.describe('shell owner', () => {
     await expect(page.locator('.pane:not(.off) h1 button.scope')).toHaveCount(1)
     await expect(page.locator('.pane:not(.off) [data-testid="key-bar"]')).toHaveCount(0)
     await expect(page.locator('.pane.off [data-testid="key-bar"]')).toHaveCount(1)
-  })
-
-  test('unpairing the shell takes its pane with it', async ({ page }) => {
-    // GDK-902 2026-09-15. Protects: the owner cannot outlive its pairing —
-    // unpairTerminal resets both the owner and the mount latch, so the pane
-    // is torn down rather than left hidden with a dead socket.
-    //
-    // The two taps are the house arm/confirm (DESIGN.md §5), not a browser
-    // dialog. Settings is reached from the LIST, because the gear lives in
-    // the list heading and that heading is the hidden pane while the shell
-    // owns the column — see the report's DESIGN note.
-    await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await pairShell(page)
-    await openShell(page)
-    await page.locator('.pane:not(.off) button.back').click()
-    await expect(page.locator('.pane.off [data-testid="key-bar"]')).toHaveCount(1)
-
-    await openSettings(page)
-    const unpair = page.getByRole('button', { name: 'Unpair the shell' })
-    await unpair.click()
-    await expect(page.getByRole('button', { name: 'Tap again to unpair' })).toBeVisible()
-    await page.getByRole('button', { name: 'Tap again to unpair' }).click()
-    await expect(page.locator('#term-offer')).toBeVisible()
-    await closeSettings(page)
-
-    // The pane is gone, not hidden — and the palette no longer offers the row.
-    await expect(page.locator('[data-testid="key-bar"]')).toHaveCount(0)
-    await expect(page.locator('.pane:not(.off) h1 button.scope')).toHaveCount(1)
-    await page.locator('button.search').click()
-    await page.locator('.palette-field input').waitFor()
-    await expect(page.locator('button.palette-row', { hasText: 'Terminal' })).toHaveCount(0)
   })
 })

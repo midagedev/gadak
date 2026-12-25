@@ -1,12 +1,8 @@
 import { clearDraft, saveDraft, type StoredDraftKind } from './drafts'
-import { getActiveHostId } from './hosts'
 
 /*
  * When a composer's text reaches storage (GDK-1863); drafts.ts owns where.
- *
- * One per composer, made with the composer. It keeps the host it was made on:
- * a host switch moves the active pointer before the old screen is torn down,
- * and the text the screen still owes was typed there (GDK-2204).
+ * One per composer, made with the composer.
  */
 
 const DEBOUNCE_MS = 250
@@ -14,7 +10,6 @@ const DEBOUNCE_MS = 250
 export class DraftSaver {
   #timer: ReturnType<typeof setTimeout> | null = null
   #owed: (() => void) | null = null
-  readonly #host = getActiveHostId()
 
   constructor(
     readonly kind: StoredDraftKind,
@@ -36,12 +31,12 @@ export class DraftSaver {
 
   save(text: string, base?: string): void {
     this.#drop()
-    saveDraft(this.kind, this.subject, text, { base, host: this.#host })
+    saveDraft(this.kind, this.subject, text, base)
   }
 
   clear(): void {
     this.#drop()
-    clearDraft(this.kind, this.subject, this.#host)
+    clearDraft(this.kind, this.subject)
   }
 
   #drop(): void {
@@ -53,9 +48,9 @@ export class DraftSaver {
 
 /**
  * Flushes when the composer goes away; the returned function is an $effect's
- * teardown. An app switch is not a teardown: iOS freezes the webview with the
+ * teardown. An app switch is not a teardown: iOS freezes the page with the
  * screen still mounted, so a 250 ms debt would die there. pagehide is the one
- * event this webview is guaranteed before that (and before a reload);
+ * event the page is guaranteed before that (and before a reload);
  * visibilitychange catches the background that never unloads. Storage is
  * synchronous, so the write completes inside the handler. Measured
  * (e2e/drafts.spec.ts, a reload inside the window): without this the last

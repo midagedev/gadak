@@ -13,13 +13,9 @@
 # when the gate started, and nothing on disk can change them mid-run.
 #
 # The build is `--mode development` with NODE_ENV=development on purpose.
-# `import.meta.env.DEV` is load-bearing in this app — lib/api.ts routes
-# through the /api proxy in DEV and through tauri-plugin-http otherwise, the
-# pairing screens show their dev affordances, and PairingTab renders the
-# `viewport-probe` element the gate measures. A production build serves a
-# different app than the one the gate is written against (measured: with a
-# plain `vite build`, `viewport-probe` is absent from the bundle and the
-# demo-tour chunk is not emitted; with NODE_ENV=development both are there).
+# `import.meta.env.DEV` keeps the handles the specs reach for: `__gadakTerm`,
+# `__gadakShellDrop` and the `viewport-probe` element. A plain `vite build`
+# has none of them.
 # Vite derives `DEV` from `process.env.NODE_ENV !== 'production'`
 # (node_modules/vite/dist/node/chunks/dep-Dm0c1Wj2.js:49070,49175), and
 # `--mode development` alone does not set NODE_ENV for a build — hence both.
@@ -161,8 +157,7 @@ case "${1:-}" in
     cd "$MOBILE"
     echo "[mobile-gate] building the phone bundle into ${OUT}…"
     # --emptyOutDir is required because OUT sits outside the vite root (it is
-    # under TMPDIR so that mobile/dist stays exactly what `tauri build` ships
-    # — tauri.conf.json frontendDist is "../dist").
+    # under TMPDIR, so two gates on two ports never share a bundle).
     # --config is spelled out rather than left to cwd. The repo root holds a
     # vite.config.ts of its own (the desktop web app, /api → 7777), and vite
     # picks its config from the working directory — so "which config" must

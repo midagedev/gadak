@@ -10,7 +10,7 @@
  *    Nothing else is faked — no write is sent, and none would land.
  *  - `writes` is skipped unless SHOTS_WRITES=1, because it needs a serve that
  *    can actually write. Point it at a THROWAWAY built-in-tracker workspace
- *    (never `reviewdemo`, which is the App Store review origin):
+ *    (never one you work in):
  *
  *      GADAK_HOME=$HOME/.gadak <gate binary> --workspace wt1871 \
  *        migrate --from demo --skip-attachments

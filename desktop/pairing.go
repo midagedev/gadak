@@ -1,11 +1,14 @@
 package main
 
-// Settings → Devices (GDK-1047): the desktop app's half of phone pairing.
-// The flow itself lives in internal/pairflow — the same code `gadak
-// pairing` runs — so a mint from this tab and a mint from the terminal
-// produce the identical token, offer, and _home routing-token guard. What
-// this file owns is the route surface: JSON in, JSON out, and the QR as a
-// PNG data URI the webview can put in an <img>.
+// Settings → Devices (GDK-1047): pairing another gadak with this machine's
+// built-in tracker, from the desktop app. The flow itself lives in
+// internal/pairflow — the same code `gadak pairing` runs — so a mint from
+// this tab and a mint from the terminal produce the identical token, offer,
+// and _home routing-token guard. What this file owns is the route surface:
+// JSON in, JSON out.
+//
+// A phone is not paired: it opens the serve in its browser (GDK-1966,
+// GDK-2267), and the tab shows that address above the devices.
 //
 // Reachability is the same story as every /desktop/* route: the mux hangs
 // off the Wails asset handler, there is no TCP listener, and only the
@@ -16,7 +19,6 @@ package main
 // Error bodies carry stable codes, not store wording.
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log"
@@ -91,6 +93,11 @@ func handlePairingGET(w http.ResponseWriter, r *http.Request) {
 		writePairingErr(w, http.StatusInternalServerError, "list_failed")
 		return
 	}
+	if !cfg.HasBuiltInOrigin() {
+		// Nothing to pair, but tokens minted here before stay listed and
+		// revocable.
+		resp["unavailable"] = "not_built_in"
+	}
 	rows, err := pairflow.Rows(dir, time.Now())
 	if err != nil {
 		log.Printf("pairing list: %v", err)
@@ -111,12 +118,12 @@ func handlePairingGET(w http.ResponseWriter, r *http.Request) {
 	writePairingJSON(w, resp)
 }
 
-// handlePairingMint runs the shared device mint for the webview's form.
-// The scope allowlist is origin|serve only: a terminal token opens a shell
-// on this machine, and that power belongs to the person at the terminal
-// who can see `gadak help pairing` — a point-and-click surface must not
-// hand it out. `_home` is refused here too; rotation of the routing key
-// stays a CLI verb (it has no offer to show).
+// handlePairingMint runs the shared device mint for the webview's form. The
+// form pairs another gadak, so the scope is origin and nothing else: a
+// terminal token opens a shell on this machine, and a serve token is for a
+// script — both belong to the person at the terminal who can see `gadak help
+// pairing`. `_home` is refused here too; rotation of the routing key stays a
+// CLI verb (it has no offer to show).
 func handlePairingMint(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Label    string `json:"label"`
@@ -137,16 +144,7 @@ func handlePairingMint(w http.ResponseWriter, r *http.Request) {
 		writePairingErr(w, http.StatusBadRequest, "reserved_label")
 		return
 	}
-	scope := strings.TrimSpace(body.Scope)
-	if scope == "" {
-		scope = pairing.ScopeServe // the phone is the common case here
-	}
-	// Exactly the two single scopes, terminal excluded in any form: a
-	// comma list ("serve,terminal") fails this equality too, by design —
-	// this surface's mint form offers a scope dropdown, not a text field,
-	// and a terminal-scope token (alone or riding a list) opens a shell,
-	// which the Devices tab does not hand out. The CLI mints those.
-	if scope != pairing.ScopeOrigin && scope != pairing.ScopeServe {
+	if scope := strings.TrimSpace(body.Scope); scope != "" && scope != pairing.ScopeOrigin {
 		writePairingErr(w, http.StatusBadRequest, "bad_scope")
 		return
 	}
@@ -165,7 +163,13 @@ func handlePairingMint(w http.ResponseWriter, r *http.Request) {
 		writePairingErr(w, http.StatusInternalServerError, "mint_failed")
 		return
 	}
-	res, err := pairflow.MintDevice(dir, cfg, label, scope, body.TTL, strings.TrimSpace(body.Endpoint), time.Now())
+	if !cfg.HasBuiltInOrigin() {
+		// An origin token opens the built-in tracker's passthrough, which a
+		// Jira or Linear workspace does not have.
+		writePairingErr(w, http.StatusConflict, "not_built_in")
+		return
+	}
+	res, err := pairflow.MintDevice(dir, cfg, label, pairing.ScopeOrigin, body.TTL, strings.TrimSpace(body.Endpoint), time.Now())
 	if err != nil && res.Offer == "" {
 		// The flow refuses before minting; classify by its error identity,
 		// never its wording, which never carries the credential — the
@@ -193,13 +197,6 @@ func handlePairingMint(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	// The QR the phone scans: same module matrix the terminal draws,
-	// rendered as a PNG data URI so the webview needs no decode step.
-	png, qrErr := pairflow.QRPNG(res.Offer)
-	if qrErr != nil {
-		// The mint itself succeeded; the offer must still reach the user.
-		log.Printf("pairing mint QR: %v", qrErr)
-	}
 	resp := map[string]any{
 		"offer":            res.Offer,
 		"label":            res.Label,
@@ -208,9 +205,6 @@ func handlePairingMint(w http.ResponseWriter, r *http.Request) {
 		"expires_at":       res.ExpiresAt,
 		"hash_prefix":      res.Meta.Hash[:8],
 		"loopback_warning": res.LoopbackWarning,
-	}
-	if qrErr == nil {
-		resp["qr_png"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
 	}
 	// A guard failure after the mint (disk-level, rare): the credential
 	// exists exactly once, in this response — withholding it would strand

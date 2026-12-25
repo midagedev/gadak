@@ -405,9 +405,16 @@ func skillAutoWriteAllowed(w io.Writer, dest, verb string) bool {
 // Tests that flip it must restore it (t.Cleanup) — it is process state.
 var skillNoSkillFlag bool
 
+// stderrIsTerminal reports whether stderr is a character device — the same
+// detector as init's stdinIsTerminal and search's stdoutIsTerminal.
+func stderrIsTerminal() bool {
+	fi, err := os.Stderr.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
 // Terminal seams and the prompt's edges, injectable so the consent branch is
 // testable under `go test` where nothing is a TTY (same pattern as
-// initIsTerminal / pairingStderrIsTerminal / initStdin).
+// initIsTerminal / initStdin).
 var (
 	skillStdinIsTerminal  = stdinIsTerminal
 	skillStderrIsTerminal = stderrIsTerminal

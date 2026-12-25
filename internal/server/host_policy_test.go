@@ -100,7 +100,7 @@ func TestGuardBrowserHostPolicyAdmitsListedName(t *testing.T) {
 				hit = true
 				w.WriteHeader(http.StatusOK)
 			})
-			h := GuardBrowser(next, GuardExempts{}, func() *HostPolicy { return p })
+			h := GuardBrowser(next, nil, func() *HostPolicy { return p })
 			req := httptest.NewRequest(http.MethodGet, "/config.json", nil)
 			req.Host = host
 			rec := httptest.NewRecorder()
@@ -116,7 +116,7 @@ func TestGuardBrowserHostPolicyRejectsUnlistedDNS(t *testing.T) {
 	p := NewHostPolicy([]string{"https://gadak.example.com"}, nil, "vps.example.ts.net")
 	h := GuardBrowser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatal("next ran for an unlisted DNS host")
-	}), GuardExempts{}, func() *HostPolicy { return p })
+	}), nil, func() *HostPolicy { return p })
 	req := httptest.NewRequest(http.MethodGet, "/config.json", nil)
 	req.Host = "evil.example.com"
 	rec := httptest.NewRecorder()
@@ -138,7 +138,7 @@ func TestGuardBrowserNilPolicyBehavesAsToday(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := GuardBrowser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusOK)
-			}), GuardExempts{}, hosts)
+			}), nil, hosts)
 			req := httptest.NewRequest(http.MethodGet, "/config.json", nil)
 			req.Host = "gadak.example.com" // would be admitted by a policy; must not be here
 			rec := httptest.NewRecorder()

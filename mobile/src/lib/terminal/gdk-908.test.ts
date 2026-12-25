@@ -3,15 +3,12 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { stripComments } from '../source-scan'
-import { en } from '../../../../web/src/lib/i18n/catalog'
 
 /*
  * Recurrence layer for GDK-908 (track F4): the shell must admit it is
  * attaching, unavailable must offer a new session, the host must be a
  * named control, and a bar key must not overtake an open composition.
- * PairingTab: the destructive unpair is a different weight from unpairing
- * the shell, the viewport probe is not product chrome, and unpair copy
- * matches store.unpair() (serve slot only).
+ * The viewport probe is not product chrome.
  *
  * Source scan, same family as lib/contract.test.ts — vitest is node and
  * these screens are not imported here (terminal/{keys,ime,api,transport}
@@ -31,8 +28,8 @@ function markup(rel: string): string {
 
 const shell = markup('screens/Shell.svelte')
 const shellRaw = read('screens/Shell.svelte')
-const pairing = markup('screens/Settings.svelte')
-const pairingRaw = read('screens/Settings.svelte')
+const settings = markup('screens/Settings.svelte')
+const settingsRaw = read('screens/Settings.svelte')
 
 describe('GDK-908 first-attach connecting state', () => {
   it('the Status union includes connecting', () => {
@@ -121,64 +118,11 @@ describe('GDK-908 bar-key flush barrier', () => {
   })
 })
 
-describe('GDK-908 pairing: two unpair actions, one of them destructive', () => {
-  // GDK-1150 (2026-09-10) moved the two labels into the catalog
-  // (app.unpairShell / app.unpairPhone), so the anchor is the t() key each
-  // button renders, not the English sentence. The claim is unchanged: the
-  // destructive unpair is a different weight from unpairing the shell.
-  // FAIL-first: the old literals failed this test the moment the keys
-  // landed (scratch/w3-phone/gdk1150-mobile-test.txt).
-  it('Unpair this phone and Unpair the shell do not share a class', () => {
-    const buttonBefore = (anchor: string): string => {
-      const i = pairing.indexOf(anchor)
-      expect(i, anchor).toBeGreaterThan(-1)
-      return pairing.slice(pairing.lastIndexOf('<button', i), i)
-    }
-    const shellBtn = buttonBefore("t('app.unpairShell')")
-    const phoneBtn = buttonBefore("t('app.unpairPhone')")
-    const shellClass = shellBtn.match(/class="([^"]+)"/)?.[1] ?? ''
-    const phoneClass = phoneBtn.match(/class="([^"]+)"/)?.[1] ?? ''
-    expect(shellClass).not.toBe('')
-    expect(phoneClass).not.toBe('')
-    expect(shellClass.split(/\s+/).sort().join(' ')).not.toBe(phoneClass.split(/\s+/).sort().join(' '))
-  })
-
-  it('destructive unpair still uses ink, never a status token', () => {
-    const styles = pairing.slice(pairing.indexOf('<style>'))
-    expect(styles).not.toMatch(/\.unpair[^{]*\{[^}]*--color-status-/)
-  })
-})
-
-describe('GDK-908 pairing: probe off the product surface', () => {
+describe('GDK-908 settings: probe off the product surface', () => {
   it('the viewport probe is not a visible product line', () => {
-    expect(pairingRaw).toMatch(/viewportProbe/)
-    const probeTag = pairing.match(/<p[^>]*class="probe"[^>]*>/)
-    expect(probeTag?.[0] ?? pairing).toMatch(/\bhidden\b|data-viewport/)
-  })
-})
-
-describe('GDK-908 unpair copy matches store.unpair()', () => {
-  // F4 found the copy and the store disagreeing and pinned the copy to what
-  // the store did: "the shell pairing stays until you unpair the shell". At
-  // review the store was made the source of truth instead — unpair() now
-  // drops both slots — so this contract is the same claim with the arrow
-  // reversed. The behavioural half lives in store.test.ts; this half is only
-  // here to keep the sentence from drifting away from it again.
-  // GDK-1704 moved the sentence out of the template into the catalog
-  // (app.unpairWarn) so ko/ja readers get it translated; the claims below
-  // follow the sentence — the en value carries them, and the template still
-  // renders exactly that key.
-  const unpairWarn = en['app.unpairWarn']
-
-  it('does not claim the Keychain token as a singular of ambiguous scope', () => {
-    expect(pairing).not.toMatch(/deletes the token from the Keychain/)
-    expect(unpairWarn).not.toMatch(/deletes the token from the Keychain/)
-  })
-
-  it('says both tokens go', () => {
-    expect(pairing).toMatch(/app\.unpairWarn/)
-    expect(unpairWarn).toMatch(/both/i)
-    expect(unpairWarn).not.toMatch(/shell pairing stays/i)
+    expect(settingsRaw).toMatch(/viewportProbe/)
+    const probeTag = settings.match(/<p[^>]*class="probe"[^>]*>/)
+    expect(probeTag?.[0] ?? settings).toMatch(/\bhidden\b|data-viewport/)
   })
 })
 
@@ -219,21 +163,9 @@ describe('GDK-908 the attach effect must not depend on status', () => {
 })
 
 describe('GDK-908 invariants that must still hold', () => {
-  it('dials the terminal session, never the serve token', () => {
-    expect(shell).toContain('terminalSession()')
-    expect(shell).not.toMatch(/createShellSession\([^)]*app\.meta/)
-  })
-
   it('keeps the session id and visibility reattach', () => {
     expect(shellRaw).toContain('keptSessionId')
     expect(shell).toContain('onVisibility')
     expect(shell).toContain('visibilitychange')
-  })
-
-  it('does not print a token value', () => {
-    for (const text of [shell, pairing]) {
-      expect(text).not.toMatch(/token\.(slice|substring|length)/)
-      expect(text).not.toMatch(/\$\{[^}]*token[^}]*\}/)
-    }
   })
 })

@@ -23,7 +23,7 @@
 // settings.spec rule): a spec that hardcoded "Sprints" would stay green
 // through a rename of the key.
 import { expect, test } from './helpers'
-import { openPalette, waitPaired } from './nav'
+import { openPalette, waitList } from './nav'
 import { en } from '../../web/src/lib/i18n/catalog'
 import { SERVE_ORIGIN } from '../playwright.config'
 
@@ -35,7 +35,7 @@ test('the palette offers the sprint list, and the screen holds the route’s ans
   page,
 }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   // The row gates on sprints existing, so wait for the line (the sprint
   // answer is in) before opening the palette — the same precondition
   // sprintline.spec.ts states for the scope row's count.
@@ -67,7 +67,7 @@ test('the palette offers the sprint list, and the screen holds the route’s ans
 
 test('the active row’s numbers are the sprint line’s numbers', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await page.locator(`.pane:not(.off) ${LINE}`).waitFor()
 
   // The line says "6 / 20 · 30%" — the snapshot's arithmetic over Sprint 42.
@@ -87,7 +87,7 @@ test('the active row’s numbers are the sprint line’s numbers', async ({ page
 
 test('tapping the active row scopes the queue to that sprint', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await page.locator(`.pane:not(.off) ${LINE}`).waitFor()
 
   await openPalette(page)
@@ -110,7 +110,7 @@ test('tapping the active row scopes the queue to that sprint', async ({ page }) 
 
 test('the screen’s back control and system back both come home to the list', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await page.locator(`.pane:not(.off) ${LINE}`).waitFor()
 
   await openPalette(page)

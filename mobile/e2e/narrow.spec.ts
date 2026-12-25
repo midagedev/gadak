@@ -12,14 +12,14 @@
  * palette and no dialog named "This list" existed.
  */
 import { expect, test } from './helpers'
-import { openListSheet, waitPaired } from './nav'
+import { openListSheet, waitList } from './nav'
 
 test('the chevron opens this list, and the picker is one row inside it', async ({ page }) => {
   // The structural answer to two doors into one room: the heading owns the
   // list on screen, the magnifier owns finding one issue. The picker did not
   // move out of reach — it is the first row, wearing the scope's own name.
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   const heading = page.locator('h1 button.scope .name')
   const name = (await heading.innerText()).trim()
@@ -43,7 +43,7 @@ test('a toggle narrows the list and the heading count follows it', async ({ page
   // heading is the narrowed number, the rows on screen are the narrowed
   // rows, and the dot says the smaller number is deliberate.
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   const count = page.locator('h1 button.scope .count')
   const before = Number((await count.innerText()).replace('·', ''))
@@ -71,7 +71,7 @@ test('picking another view drops the narrow', async ({ page }) => {
   // A narrow carried into another view would make the heading disagree with
   // the count the picker row just showed for that same view.
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   const sheet = await openListSheet(page)
   await sheet.locator('button.t-row[aria-pressed]').first().click()
@@ -91,7 +91,7 @@ test('the cut and the order are rows too, and they repaint the list', async ({ p
   // was — and the sheet can override both for as long as the scope is up.
   // The headers are the proof: the same rows cut a different way.
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   const headers = page.locator('.pane:not(.off) .section .label')
   const before = await headers.allInnerTexts()
@@ -117,7 +117,7 @@ test('the cut and the order are rows too, and they repaint the list', async ({ p
 
 test('picking another view drops the cut and the order with the narrow', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   let sheet = await openListSheet(page)
   await sheet.getByRole('button', { name: 'No sections' }).click()
@@ -142,7 +142,7 @@ test('picking another view drops the cut and the order with the narrow', async (
 
 test('system back closes the sheet before anything else', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   const sheet = await openListSheet(page)
   await page.goBack()

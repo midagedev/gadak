@@ -4,7 +4,7 @@
 // write wrappers so the two companions cannot drift apart silently: the
 // assignee PUT means {account_id} on both, null clearing on both.
 
-import { errorMessage, request, ApiError, type FetchLike, type ApiSession, type Envelope } from './api'
+import { errorMessage, request, ApiError, type FetchLike, type Envelope } from './api'
 import { t, writeLanded } from './i18n'
 import { applyLabelEdits, type LabelDelta } from './labels'
 import type { CommentBody } from './composer-attach'
@@ -21,7 +21,6 @@ import type {
 
 /** Test seam + search abort, forwarded verbatim into request(). */
 export interface WriteOpts {
-  session?: ApiSession
   fetchFn?: FetchLike
   signal?: AbortSignal
 }

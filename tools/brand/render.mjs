@@ -16,8 +16,8 @@
  *   web/public/apple-touch-icon.png
  *
  * The desktop app resizes docs/media/logo.png at build time, so it follows
- * this file on its own. The phone app's set is generated — see
- * tools/brand/mobile-icons.sh. `make brand` runs both.
+ * this file on its own. The phone page's set is generated — see
+ * tools/brand/phone-icons.sh. `make brand` runs both.
  */
 import { chromium } from '@playwright/test'
 import { mkdirSync } from 'node:fs'

@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
   MAX_UPLOAD_BYTES,
   attachmentLabel,
@@ -7,10 +7,7 @@ import {
   uploadAttachment,
   type UploadedAttachment,
 } from './attach'
-import { setDemoSession } from './demo'
 import type { FetchLike } from './api'
-
-const session = { endpoint: '', token: 'NMB-token' }
 
 function fakeFetch(status: number, body: unknown): {
   fn: FetchLike
@@ -37,10 +34,6 @@ function row(over: Partial<UploadedAttachment> = {}): UploadedAttachment {
     ...over,
   }
 }
-
-// The module-level demo flag is shared by every test in this file; a leak
-// would silently route the others through demo.ts's refusal.
-afterEach(() => setDemoSession(false))
 
 describe('checkUploadable', () => {
   it('refuses an empty file without naming it too large', () => {
@@ -78,7 +71,7 @@ describe('uploadAttachment', () => {
   it('posts the file as multipart field `file` on the issue attachments path', async () => {
     const { fn, calls } = fakeFetch(200, { attachments: [row()], origin: 'built-in' })
     const file = new File(['bytes'], 'field.jpg', { type: 'image/jpeg' })
-    const res = await uploadAttachment('NMB-1', file, { session, fetchFn: fn })
+    const res = await uploadAttachment('NMB-1', file, { fetchFn: fn })
 
     expect(calls[0].url).toBe('/api/v1/issues/NMB-1/attachments/')
     expect(calls[0].init.method).toBe('POST')
@@ -97,7 +90,6 @@ describe('uploadAttachment', () => {
   it('never declares a Content-Type — only the runtime knows the boundary', async () => {
     const { fn, calls } = fakeFetch(200, { attachments: [], origin: 'built-in' })
     await uploadAttachment('NMB-1', new File(['b'], 'a.jpg', { type: 'image/jpeg' }), {
-      session,
       fetchFn: fn,
     })
     expect((calls[0].init.headers as Record<string, string>)['Content-Type']).toBeUndefined()
@@ -105,35 +97,21 @@ describe('uploadAttachment', () => {
 
   it('escapes a key that would otherwise reshape the path', async () => {
     const { fn, calls } = fakeFetch(200, { attachments: [], origin: 'built-in' })
-    await uploadAttachment('NM B/1', new File(['b'], 'a.jpg'), { session, fetchFn: fn })
+    await uploadAttachment('NM B/1', new File(['b'], 'a.jpg'), { fetchFn: fn })
     expect(calls[0].url).toBe('/api/v1/issues/NM%20B%2F1/attachments/')
-  })
-
-  it('refuses a demo session through the existing write refusal, without dialing', async () => {
-    // demo.ts:121-123 answers every non-GET credential_required 409 — the same
-    // refusal a demo transition or comment gets. No second code for pictures.
-    setDemoSession(true)
-    const { fn, calls } = fakeFetch(200, { attachments: [], origin: 'built-in' })
-    await expect(
-      uploadAttachment('NMB-1', new File(['b'], 'a.jpg', { type: 'image/jpeg' }), {
-        session,
-        fetchFn: fn,
-      }),
-    ).rejects.toMatchObject({ code: 'credential_required', status: 409 })
-    expect(calls).toHaveLength(0)
   })
 
   it('surfaces the stale-mirror 502 by its code, since the upload did land', async () => {
     const { fn } = fakeFetch(502, { error: 'write_applied_mirror_stale' })
     await expect(
-      uploadAttachment('NMA-7', new File(['b'], 'a.jpg'), { session, fetchFn: fn }),
+      uploadAttachment('NMA-7', new File(['b'], 'a.jpg'), { fetchFn: fn }),
     ).rejects.toMatchObject({ code: 'write_applied_mirror_stale', status: 502 })
   })
 
   it('calls a 2xx with no row back unanswered: the photo may be up (GDK-2202)', async () => {
     const fn: FetchLike = async () => new Response('not json', { status: 200 })
     await expect(
-      uploadAttachment('NMA-7', new File(['b'], 'a.jpg'), { session, fetchFn: fn }),
+      uploadAttachment('NMA-7', new File(['b'], 'a.jpg'), { fetchFn: fn }),
     ).rejects.toMatchObject({ code: 'write_unanswered' })
   })
 })

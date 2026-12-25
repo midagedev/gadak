@@ -5,8 +5,8 @@
 > and wiki pages, indexed together. Reads are local: search and issue views
 > open no connection. Writes go to Jira first and the cache refreshes after
 > Jira accepts. A desktop app, a browser tab (`gadak serve`), a CLI and a
-> coding agent all read the same file; an iOS app in beta pairs with that
-> serve over the owner's own network (TestFlight only, no public download).
+> coding agent all read the same file; a phone opens that serve in its browser
+> at `/m/` over the owner's Tailscale network (no app to install).
 > No telemetry, and no gadak account.
 > Status: 0.25, still 0.x. Apache-2.0, one maintainer.
 

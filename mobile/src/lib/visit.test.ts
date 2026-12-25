@@ -16,7 +16,7 @@ import { VISIT_DEBOUNCE_MS } from '../../../web/src/lib/history'
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>()
-  return { ...actual, request: vi.fn(), configureApi: vi.fn() }
+  return { ...actual, request: vi.fn() }
 })
 
 import { request } from './api'
@@ -41,9 +41,8 @@ function visits(): Array<{ kind: string; key: string }> {
 
 beforeEach(() => {
   mockRequest.mockReset()
-  mockRequest.mockResolvedValue({ status: 201, etag: null, body: {} as never })
+  mockRequest.mockResolvedValue({ status: 201, etag: null, body: {} as never, sessionBoundary: null })
   resetVisitDebounce()
-  app.demo = false
   closeIssue()
 })
 
@@ -80,18 +79,11 @@ describe('GDK-1538 the phone feeds the visit history it reads', () => {
     ])
   })
 
-  it('opens the screen anyway when the visit is refused, and never posts in demo', async () => {
+  it('opens the screen anyway when the visit is refused', async () => {
     mockRequest.mockRejectedValue(new Error('offline'))
     expect(() => openIssue('STD-30')).not.toThrow()
     expect(app.detail).toEqual({ kind: 'issue', key: 'STD-30' })
     await Promise.resolve()
-
-    mockRequest.mockReset()
-    app.demo = true
-    openIssue('STD-31')
-    expect(app.detail).toEqual({ kind: 'issue', key: 'STD-31' })
-    expect(visits()).toEqual([])
-    app.demo = false
   })
 })
 
@@ -123,14 +115,5 @@ describe('GDK-1527 the last viewed issue survives closeIssue', () => {
     expect(app.detail).toBeNull()
     expect(app.owner).toBe('shell')
     expect(app.lastViewedIssueKey).toBe('STD-30')
-  })
-
-  it('never remembers one in the demo session — there is no shell to prime', () => {
-    app.demo = true
-    openIssue('STD-31')
-    app.demo = false
-
-    expect(app.detail).toEqual({ kind: 'issue', key: 'STD-31' })
-    expect(app.lastViewedIssueKey).toBeNull()
   })
 })

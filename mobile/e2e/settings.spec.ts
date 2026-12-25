@@ -16,7 +16,7 @@
  * assertions fail because the screen still says "Pairing".
  */
 import { expect, test } from './helpers'
-import { closeSettings, openSettings, waitPaired } from './nav'
+import { closeSettings, openSettings, waitList } from './nav'
 import { en } from '../../web/src/lib/i18n/catalog'
 
 /** The one word this screen is allowed to wear (DESIGN.md §3.6). */
@@ -24,7 +24,7 @@ const TITLE = en['settings.title']
 
 test('the gear opens Settings and its back control returns the list', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   await openSettings(page)
   await expect(page.getByRole('heading', { name: TITLE })).toBeVisible()
@@ -38,7 +38,7 @@ test('the gear opens Settings and its back control returns the list', async ({ p
 
 test('system back closes Settings the same way the back control does', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   await openSettings(page)
   await expect(page.getByRole('heading', { name: TITLE })).toBeVisible()
@@ -50,7 +50,7 @@ test('system back closes Settings the same way the back control does', async ({ 
 
 test('Settings does not open while a Detail is up', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   await page.locator('.pane:not(.off) button.row').first().click()
   await page.locator('.detail-layer').waitFor()
@@ -69,7 +69,7 @@ test('Settings does not open while a Detail is up', async ({ page }) => {
 
 test('the gear names the screen it opens', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   // One word for one screen: the label a screen reader reads on the door is
   // the heading behind it. Two words for one surface is the §3.6 defect.

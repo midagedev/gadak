@@ -735,17 +735,20 @@ describe('bodyParagraphs', () => {
  * The phone's "Assigned to me" was `openIssues(rows).filter(isMine)`; the row
  * that replaces it is the desk's `my-work` view applied in memory. The two
  * must select the same issues or the substitution silently changed what the
- * contributor sees. Run over the committed demo snapshot (534 real rows,
- * mobile/public/demo/bootstrap.json — the same bytes the in-app demo serves)
- * rather than a hand-built fixture, so the proof covers the shapes the phone
- * actually meets: null ids, null emails, done rows, aliased categories.
+ * contributor sees. The rows are every shape a serve sends: assigned to me,
+ * to somebody else or to nobody, with either half of the identity left out,
+ * in each status category.
  */
 describe('the retired me-predicate ≡ builtin:my-work (GDK-1542)', () => {
-  const boot = JSON.parse(
-    readFileSync(join(here, '../../public/demo/bootstrap.json'), 'utf8'),
-  ) as { issues: IssueLite[] }
-  // Alex Kim, the demo identity with the most assigned rows.
   const alex: Me = { email: 'demo@example.com', account_id: 'demo-alex', name: 'Alex Kim' }
+  // One person has one id and one address; a serve may leave out either.
+  const people = [['demo-alex', 'demo@example.com'], ['demo-other', 'other@example.com']]
+  const rows = people
+    .flatMap(([id, email]) => [[id, email], [id, null], [null, email], [null, null]])
+    .flatMap(([assignee_id, assignee_email]) =>
+      ['new', 'inprogress', 'done'].map((status_category) => ({ assignee_id, assignee_email, status_category })),
+    )
+    .map((over, n) => issue({ issue_key: `STD-${n + 1}`, ...over } as Partial<IssueLite> & { issue_key: string }))
 
   /** The predicate domain.ts carried until this round, verbatim. */
   const wasMine = (i: IssueLite, who: Me): boolean => {
@@ -754,13 +757,13 @@ describe('the retired me-predicate ≡ builtin:my-work (GDK-1542)', () => {
     return false
   }
 
-  it('selects the identical rows on the committed demo snapshot', () => {
-    const before = openIssues(boot.issues)
+  it('selects the identical rows for every shape of row', () => {
+    const before = openIssues(rows)
       .filter((i) => wasMine(i, alex))
       .map((i) => i.issue_key)
       .sort()
     const scope = scopeOf(buildScopes([], [], alex), SCOPE_MY_WORK)
-    const after = (scopeIssues(boot.issues, alex, scope) ?? []).map((i) => i.issue_key).sort()
+    const after = (scopeIssues(rows, alex, scope) ?? []).map((i) => i.issue_key).sort()
     expect(before.length, 'the fixture must exercise the predicate').toBeGreaterThan(0)
     expect(after).toEqual(before)
   })

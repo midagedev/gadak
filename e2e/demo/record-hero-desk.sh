@@ -34,7 +34,7 @@
 #                     # tuning loop for prompt/timing/grouping choreography
 #   bash e2e/demo/record-hero-desk.sh --skip-prepare  # reuse the agent HOME
 #   bash e2e/demo/record-hero-desk.sh --serve-only    # seed the fixture and
-#                     # hold the serve, no take — what the phone rig attaches
+#                     # hold the serve, no take — what another rig attaches
 #                     # to, and what a two-camera shoot runs first so both
 #                     # cameras watch one mirror. Needs no Claude login and
 #                     # builds no credential drive: it writes its own PTY
@@ -83,7 +83,7 @@ SKIP_PREPARE=""
 FRAMES_ONLY=""
 SERVE_ONLY=""
 # A loop rather than the old if/elif chain: --serve-only and --skip-prepare
-# are the one pair a caller genuinely combines (hold the serve for the phone
+# are the one pair a caller genuinely combines (hold the serve for another rig
 # camera without rebuilding the agent HOME). --frames-only still reads $2 as
 # its video path, so it stays first when it is used.
 for arg in "$@"; do
@@ -198,7 +198,7 @@ fi
 #   PS1       — a bare `$ `. Left to the default, /bin/sh on macOS prompts
 #               `sh-3.2$`; that is the shell's version string, on camera, in
 #               a film about a tool. Measured: a hand-rolled `env -i` serve
-#               put exactly that in a phone take. $SHELL stays unset on
+#               put exactly that in a take. $SHELL stays unset on
 #               purpose — the fallback is /bin/sh (internal/term), and bash
 #               in sh mode is the one invocation that does not print Apple's
 #               three-line "the default interactive shell is now zsh" nag.
@@ -409,13 +409,10 @@ find_video() {
 # /bin/bash 3.2 (empty arrays + set -u).
 dry_flag="$MODE_DRY"
 
-# --serve-only: seed the fixture, serve it, and hold. The two-camera take
-# needs ONE serve — the desk browser and the phone must watch the same
-# mirror and the same session, or the two halves are unrelated footage —
-# and this script is the single owner of the fixture (seed_hero_home is the
-# board the take contract describes). The phone rig
-# (e2e/demo/record-hero-phone.sh) attaches to what this leaves listening
-# and never seeds its own.
+# --serve-only: seed the fixture, serve it, and hold. This script is the
+# single owner of the fixture (seed_hero_home is the board the take contract
+# describes); another rig (record-roundtrip.sh) attaches to what this leaves
+# listening and never seeds its own.
 if [[ -n "$SERVE_ONLY" ]]; then
   seed_hero_home
   rm -f "$HERO_HOME"/local.db "$HERO_HOME"/local.db-wal "$HERO_HOME"/local.db-shm

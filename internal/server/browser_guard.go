@@ -8,29 +8,18 @@ import (
 	"strings"
 )
 
-// GuardExempts are the ways a request can step past one of browserGuard's
-// name-based checks — never both by one func, because the two checks stop
-// different attackers and an exemption argued for one is not an argument
-// for the other.
-type GuardExempts struct {
-	// Host widens only the Host (DNS-rebinding) check, for requests a later
-	// gate authenticates by credential instead of by name — today the paired
-	// origin passthrough (PairedOriginHostExempt), the paired mirror REST
-	// (PairedMirrorHostExempt), and the terminal (PairedTerminalHostExempt),
-	// whose Bearer requirements make the rebinding vector unmountable (a
-	// browser cannot attach Authorization cross-origin without a preflight
-	// this server never answers).
-	Host []func(*http.Request) bool
-	// Origin widens only the Origin (CSRF) check. Unlike Host exempts, an
-	// Origin exempt must validate the credential itself, not just note that
-	// one will be demanded later: on a serve with no pairing tokens there is
-	// no later gate, and the Origin header is then the only thing between a
-	// hostile page in *any* webview and this API (see
-	// TestTerminalWebviewOriginCannotOpenTheSocket). Today: the packaged
-	// app's webview identity with a proven pairing Bearer
-	// (PairedAppOriginExempt, GDK-1120).
-	Origin []func(*http.Request) bool
-}
+// HostExempts widen browserGuard's Host (DNS-rebinding) check for requests a
+// later gate authenticates by credential instead of by name: the paired origin
+// passthrough (PairedOriginHostExempt), the paired mirror REST
+// (PairedMirrorHostExempt), and the terminal (PairedTerminalHostExempt), whose
+// Bearer requirements make the rebinding vector unmountable (a browser cannot
+// attach Authorization cross-origin without a preflight this server never
+// answers).
+//
+// The Origin (CSRF) check has no exemption. The packaged phone app had one
+// until GDK-2267; the phone is a page this serve hands out now, and its Origin
+// is the serve's own.
+type HostExempts []func(*http.Request) bool
 
 // PairedExempts are the exemptions pairing tokens buy: every surface a token
 // opens on a DNS-named Host, each with its own gate behind the guard. Both
@@ -38,12 +27,9 @@ type GuardExempts struct {
 // one list; a surface only one of them knows is refused by the other
 // (GDK-443, GDK-797, GDK-2196). dir is the profile directory whose
 // pairing.json decides, asked per request.
-func PairedExempts(dir func() string) GuardExempts {
-	return GuardExempts{
-		Host: []func(*http.Request) bool{
-			PairedOriginHostExempt(dir), PairedMirrorHostExempt(dir), PairedTerminalHostExempt(dir),
-		},
-		Origin: []func(*http.Request) bool{PairedAppOriginExempt(dir)},
+func PairedExempts(dir func() string) HostExempts {
+	return HostExempts{
+		PairedOriginHostExempt(dir), PairedMirrorHostExempt(dir), PairedTerminalHostExempt(dir),
 	}
 }
 
@@ -54,7 +40,7 @@ func PairedExempts(dir func() string) GuardExempts {
 // hosts, when non-nil, is the DNS-name allowlist the Host check also admits
 // (GDK-1966) — read per request so a policy installed after construction
 // takes effect. Nil keeps the pre-policy surface: every DNS name refused.
-func GuardBrowser(next http.Handler, ex GuardExempts, hosts func() *HostPolicy) http.Handler {
+func GuardBrowser(next http.Handler, ex HostExempts, hosts func() *HostPolicy) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !browserGuard(w, r, ex, hosts) {
 			return
@@ -83,14 +69,13 @@ func GuardBrowser(next http.Handler, ex GuardExempts, hosts func() *HostPolicy) 
 // and cannot be told to omit — is the only thing standing between a hostile
 // tab and whatever the socket speaks. Written before the first socket exists
 // (the v0.18 terminal pane, GDK-855) rather than after.
-func browserGuard(w http.ResponseWriter, r *http.Request, ex GuardExempts, hosts func() *HostPolicy) bool {
-	if !allowedHost(r.Host, hosts) && !anyExempt(ex.Host, r) {
+func browserGuard(w http.ResponseWriter, r *http.Request, ex HostExempts, hosts func() *HostPolicy) bool {
+	if !allowedHost(r.Host, hosts) && !ex.any(r) {
 		log.Printf("server: forbidden host %q on %s %s", r.Host, r.Method, r.URL.Path)
 		fail(w, http.StatusForbidden, "forbidden_host")
 		return false
 	}
-	if (stateChanging(r.Method) || isWebSocketUpgrade(r)) &&
-		!allowedOrigin(r) && !anyExempt(ex.Origin, r) {
+	if (stateChanging(r.Method) || isWebSocketUpgrade(r)) && !allowedOrigin(r) {
 		log.Printf("server: forbidden origin %q host %q on %s %s",
 			r.Header.Get("Origin"), r.Host, r.Method, r.URL.Path)
 		fail(w, http.StatusForbidden, "forbidden_origin")
@@ -108,8 +93,8 @@ func browserGuard(w http.ResponseWriter, r *http.Request, ex GuardExempts, hosts
 // frames dashboards and HTML attachments.
 const frameAncestorsCSP = "frame-ancestors 'self'"
 
-func anyExempt(exempts []func(*http.Request) bool, r *http.Request) bool {
-	for _, ok := range exempts {
+func (ex HostExempts) any(r *http.Request) bool {
+	for _, ok := range ex {
 		if ok != nil && ok(r) {
 			return true
 		}

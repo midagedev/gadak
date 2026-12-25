@@ -10,7 +10,7 @@
  */
 import { type Page, type Route } from '@playwright/test'
 import { expect, test } from './helpers'
-import { waitPaired } from './nav'
+import { waitList } from './nav'
 
 const ISSUE = 'NMB-105'
 const STALE = { error: 'write_applied_mirror_stale' }
@@ -23,7 +23,7 @@ const toast = (page: Page, kind: string) => page.locator(`[data-testid="toast"][
 async function openIssue(page: Page): Promise<void> {
   await page.route('**/api/v1/credential/', (r) => json(r, { configured: true }))
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await page.locator('button.search').click()
   await page.locator('.palette-field input').fill(ISSUE)
   await page.locator('.pane:not(.off) button.row', { hasText: ISSUE }).first().click()
@@ -81,7 +81,7 @@ test('an issue that was filed closes its sheet although the copy is stale', asyn
     return json(r, STALE, 502)
   })
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await page.locator('button.new').click()
   await page.locator('#create-summary').fill('Legend is cut off')
   await expect(page.locator('button.go')).toBeEnabled()
@@ -104,7 +104,7 @@ test('create opens again once the credential is back', async ({ page }) => {
       : json(r, { projects: [{ key: 'NMB', name: 'Nimbus', issue_types: [] }], priorities: [] }),
   )
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await page.locator('button.new').click()
   await expect(page.locator('.off-note')).toBeVisible()
   await page.locator('.sheet button', { hasText: 'Cancel' }).first().click()
@@ -189,7 +189,7 @@ test('labels are sent as what was tapped', async ({ page }) => {
 test('a page comment that was posted leaves the box empty when the re-read fails', async ({ page }) => {
   await page.route('**/api/v1/credential/', (r) => json(r, { configured: true }))
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await page.locator('button.search').click()
   await page.locator('button.palette-row', { hasText: 'Updated' }).click()
   await page.locator('[data-testid="doc-row"]').first().click()

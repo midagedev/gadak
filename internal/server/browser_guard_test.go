@@ -6,10 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/midagedev/gadak/internal/config"
-	"github.com/midagedev/gadak/internal/pairing"
 )
 
 // browserGuard tests cover Host (DNS rebinding) and Origin (CSRF) checks
@@ -22,7 +20,7 @@ func TestGuardBrowserWrapsNext(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
-	h := GuardBrowser(next, GuardExempts{}, nil)
+	h := GuardBrowser(next, nil, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/config.json", nil)
 	req.Host = "attacker.example"
@@ -82,46 +80,6 @@ func TestBrowserGuardForbidsAnotherSitesWrites(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "forbidden_origin") {
 			t.Errorf("%s from another site → %d %s", method, rec.Code, rec.Body.String())
-		}
-	}
-}
-
-// The packaged app's origin opens the guard only together with a token that is
-// valid, and for the terminal only with one that has the terminal scope.
-func TestPairedAppOriginNeedsAValidTokenOfTheRightScope(t *testing.T) {
-	dir := t.TempDir()
-	mint := func(label, scope string) string {
-		t.Helper()
-		plain, _, err := pairing.MintScoped(dir, label, scope, time.Hour, time.Now())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return plain
-	}
-	serve, terminal, gone := mint("phone", pairing.ScopeServe), mint("shell", pairing.ScopeTerminal), mint("lost", pairing.ScopeServe)
-	if _, err := pairing.Revoke(dir, "lost", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	exempt := PairedAppOriginExempt(func() string { return dir })
-	for _, tc := range []struct {
-		name, origin, token, path string
-		want                      bool
-	}{
-		{"serve token on the mirror", "tauri://localhost", serve, apiBase + "NMB-1/comment/", true},
-		{"serve token on the terminal", "tauri://localhost", serve, termBase, false},
-		{"terminal token on the terminal", "tauri://localhost", terminal, termBase, true},
-		{"revoked token", "tauri://localhost", gone, apiBase + "NMB-1/comment/", false},
-		{"invented token", "tauri://localhost", "nope", apiBase + "NMB-1/comment/", false},
-		{"no token", "tauri://localhost", "", apiBase + "NMB-1/comment/", false},
-		{"another origin", "https://evil.example", serve, apiBase + "NMB-1/comment/", false},
-	} {
-		req := httptest.NewRequest(http.MethodPost, tc.path, nil)
-		req.Header.Set("Origin", tc.origin)
-		if tc.token != "" {
-			req.Header.Set("Authorization", "Bearer "+tc.token)
-		}
-		if got := exempt(req); got != tc.want {
-			t.Errorf("%s: exempt = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
@@ -232,14 +190,9 @@ func TestBrowserGuardNoOriginAllowed(t *testing.T) {
 	}
 }
 
-// The packaged app's webview identity (Origin: tauri://localhost, stamped by
-// tauri-plugin-http on every native fetch) is exempted ONLY through
-// PairedAppOriginExempt, which validates the request's own pairing Bearer
-// (GDK-1120). This handler has no pairing store, so the identity alone — the
-// shape a hostile page inside anyone's webview shares — must still die here,
-// along with every lookalike. The credentialed acceptance is proven where a
-// pairing store exists: TestTerminalWebviewOriginCannotOpenTheSocket.
-func TestBrowserGuardTauriOriginWithoutPairingForbidden(t *testing.T) {
+// A custom-scheme origin is an app's webview, and no app has a page on this
+// serve: a write from one is refused like any other site's.
+func TestBrowserGuardCustomSchemeOriginForbidden(t *testing.T) {
 	db, _ := fixture(t)
 	h := New(db, &config.Config{})
 

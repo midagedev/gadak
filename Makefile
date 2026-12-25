@@ -150,13 +150,12 @@ MEDIA_DIR := docs/media
 
 # Every surface's mark comes from docs/media/logo.png: the desktop resizes
 # it at build time (desktop/build-app.sh), the web icons are rendered
-# beside it, and the phone app's set is generated here. Needs the mobile
-# workspace installed (npm ci --prefix mobile) for the tauri CLI.
+# beside it, and the phone page's home-screen icons are generated here.
 # render.mjs writes the share card once per site locale (docs/media/og.png
 # for en, og.ko.png, og.ja.png) — the copy comes from site/src/tagline.js.
 brand:
 	node tools/brand/render.mjs
-	bash tools/brand/mobile-icons.sh
+	bash tools/brand/phone-icons.sh
 	bash tools/brand/msix-assets.sh
 	bash tools/check-brand-icons.sh
 

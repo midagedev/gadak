@@ -174,7 +174,7 @@ describe('GDK-871 the store owns the polling and the receipts', () => {
     for (const name of ['markGlanceIssueRead', 'markGlanceAllRead']) {
       const start = store.indexOf(`export async function ${name}`)
       const body = store.slice(start, store.indexOf('\n}', start))
-      const awaited = body.indexOf('await ask')
+      const awaited = body.indexOf('await request')
       const mutated = body.indexOf('app.feed = feedAfterRead')
       expect(awaited).toBeGreaterThanOrEqual(0)
       expect(mutated).toBeGreaterThan(awaited)
@@ -184,11 +184,6 @@ describe('GDK-871 the store owns the polling and the receipts', () => {
   it('marks by issue key and by all — the two bodies the server contract defines', () => {
     expect(store).toContain('body: { issue_keys: [key] }')
     expect(store).toContain('body: { all: true }')
-  })
-
-  it('forgets the feed on unpair, like every other mirrored plate', () => {
-    const unpairBody = store.slice(store.indexOf('export async function unpair'))
-    expect(unpairBody).toContain('app.feed = null')
   })
 })
 

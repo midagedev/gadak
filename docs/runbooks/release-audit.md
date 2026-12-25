@@ -27,7 +27,7 @@ ledger, and the invariants. Defects and rejections get their own routing.
 Run before any axis, on a quiet machine, in a worktree at the audit's base
 SHA. Every number below is produced by a command, so the runbook carries
 the command and the report carries the number. **Exclude
-`.claude/worktrees/`, `node_modules`, `mobile/src-tauri/gen`** from every
+`.claude/worktrees/`, `node_modules`** from every
 count (an included agent worktree triples every duplicate). Read-only git
 only; the outsource guard blocks `git tag -l` and `git ls-tree` — use
 `git for-each-ref refs/tags` and `git show <tag>:<path>`.
@@ -112,7 +112,7 @@ functions over 60 lines first.
 - Components stay declarative — imperative DOM reach-ins are findings.
 - Props typed, events typed, no `any` leaking through boundaries.
 
-### 3. The app shells — wails (desktop) and Tauri (phone)
+### 3. The app shell — wails (desktop)
 
 Two shells, one axis, because the question is the same on both: are we using
 the framework, or wrapping it?
@@ -133,30 +133,11 @@ Info.plist on macOS, and by hand-rolled registry code in
 a finding, it is the only way. The scheme handler wails owns serves the app's
 own assets, which is a different thing wearing a similar name.
 
-**Tauri v2** (`mobile/`, its own Cargo workspace and lockfile). The audit
-surface is bigger than "is the Rust idiomatic", because Tauri v2 moves two
-product-critical things into config:
-
-- `mobile/src-tauri/capabilities/*.json` is a **security artifact**, not
-  build config. It declares what the webview may call, and a permission
-  granted there outranks any guard written in TypeScript — JS can always
-  call the plugin directly. Read it against the outbound invariant every
-  cycle: an entry that widens what the app may dial, with the narrowing
-  living only in frontend code, is a finding even when nothing currently
-  misuses it. The file's own comment already names one (GDK-897).
-- Plugin inventory and version drift. Every `tauri-plugin-*` is a dependency
-  that earns its place like any other, and a plugin pinned to a different
-  major than the rest of the toolchain is a finding on sight.
-
-The installed-artifact rule below applies here too, with the `.ipa` as the
-artifact: `mobile/scripts/testflight-upload.sh` verifies its contract before
-upload, and `docs/runbooks/testflight-release.md` is the procedure.
-
-Upstream cuts both ways on both shells: a framework bug we worked around, or
+Upstream cuts both ways: a framework bug we worked around, or
 a capability we need and the framework lacks, is a **contribution
 opportunity** — register it as a GDK sub-issue with an `upstream` label,
-holding a minimal repro or a concrete API sketch, so it can become a wails or
-Tauri issue or PR. A workaround in our tree should point at the upstream
+holding a minimal repro or a concrete API sketch, so it can become a wails
+issue or PR. A workaround in our tree should point at the upstream
 ticket it is waiting on. `docs/runbooks/upstream-pr.md` is the pipeline, and
 its second stage is the one that matters here: a defect confirmed by reading
 the framework's code is a hypothesis until it is reproduced.

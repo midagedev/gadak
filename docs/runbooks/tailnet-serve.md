@@ -2,8 +2,8 @@
 
 The shape this runbook produces: one machine on your tailnet (a VPS, a home
 box, a NAS) runs `gadak serve` as a user service with the built-in tracker
-as its origin, and every other device — laptop, phone, an agent's shell —
-pairs to it. That machine's `origin/issuetap.db` becomes the record; each
+as its origin, and every other computer pairs to it (a phone just opens it in
+its browser). That machine's `origin/issuetap.db` becomes the record; each
 device keeps only a cache it can delete. The procedure below was walked by
 hand when the project's own backlog moved to such a host (GDK-1262) and is
 written down so the next host takes minutes, not an afternoon.
@@ -78,21 +78,20 @@ that does not carry a pairing token — the host guard rejects DNS hostnames
 unless a token authenticates the request (`docs/NETWORK.md`, "Tailscale is
 the intended transport"). Prefer this variant when you can.
 
-## 5. Mint a pairing offer for each device
+## 5. Mint a pairing offer for each computer
 
 On the host:
 
 ```bash
 gadak pairing mint --label laptop --endpoint http://<tailnet-ip>:7777
-gadak pairing mint --label phone --scope serve --endpoint https://<host>.<tailnet>.ts.net
 ```
 
 `--endpoint` is required on a headless host: without it `mint` takes the
 serve's own address and refuses when that address is one a remote device
 cannot use (GDK-1266). The default scope, `origin`, is what a paired
-`gadak` on another machine needs; `serve` is the phone companion's scope.
+`gadak` on another machine needs. A phone needs no offer.
 `mint` prints the offer on **stdout** and its guidance on stderr, so a
-script captures the offer with `gadak pairing mint … --no-qr 2>/dev/null`.
+script captures the offer with `gadak pairing mint … 2>/dev/null`.
 
 ## 6. Pair the device
 
@@ -133,7 +132,7 @@ Two checks that look like failures and are not:
 
 ## Phone: open it in the browser
 
-The phone needs no pairing and no app build. Install Tailscale on it (that
+The phone needs no pairing and no app. Install Tailscale on it (that
 membership is the credential), then open:
 
 - `https://<host>.<tailnet>.ts.net/m/` — the `tailscale serve` variant

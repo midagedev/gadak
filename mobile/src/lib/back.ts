@@ -14,8 +14,7 @@
 //
 // At the root (no sheet, no push layer, no detail) back is a no-op —
 // the list under its owner IS the root and DESIGN.md §2 gives it no exit.
-// Unpair is the explicit way out of a pairing. Consuming the gesture is
-// what stops the activity from finishing.
+// Consuming the gesture is what keeps the page open.
 //
 // GDK-902: the palette is a fourth thing back can close, and it is NOT
 // registered here as a sheet — sheets outrank the detail in peekBack, and

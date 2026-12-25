@@ -339,7 +339,7 @@ func TestTerminalScopeIsAOneWayDoor(t *testing.T) {
 }
 
 // ⑤ A terminal-scope Bearer on a DNS Host opens a shell and speaks to it —
-// the paired phone's whole reason for existing.
+// what a token holder that is not this node's owner has.
 func TestTerminalTokenOpensShellOverDNSHost(t *testing.T) {
 	srv, _, dir := termServer(t)
 	tok := seedStore(t, dir, seedToken{"pane", pairing.ScopeTerminal})[0]
@@ -621,30 +621,11 @@ func TestTerminalGateCoversTheWholeSubtree(t *testing.T) {
 	}
 }
 
-// ⑨ An app webview may not open this socket by its scheme alone — the door
-// it gets is a proven pairing credential.
-//
-// The mobile companion (GDK-865) runs inside a WKWebView whose origin is a
-// custom scheme. Its webview-JS half still has no way in: a webview
-// WebSocket can neither omit that Origin nor set an Authorization header,
-// so the identity alone dies at the guard and no bearer dies at the gate.
-// The phone dials natively — a real Authorization header — which is ⑤
-// above, and since GDK-1120 that native dial may also carry the
-// plugin-stamped `Origin: tauri://localhost` (tauri-plugin-http adds it to
-// every native request with no way to omit it, which had made the packaged
-// phone read-only against every serve).
-//
-// The original pin (2026-0.18) was "never teach allowedOrigin about custom
-// schemes — that hands anyone's webview a shell". That clause survives
-// intact: allowedOrigin still rejects every non-http(s) scheme, and the
-// exemption that admits the app (PairedAppOriginExempt) validates the
-// request's own Bearer, which a hostile page in a webview cannot present.
-// Revised 2026-08-29 (GDK-1120): rows below prove the surviving rejections —
-// identity without a credential, wrong-scope credential (GDK-863), lookalike
-// identities with a good credential — and the last block proves the one
-// admitted shape. FAIL-first: on the pre-fix source the admitted shape was
-// 403 (measured live in GDK-1116's round: `forbidden origin
-// "tauri://localhost"` in the serve log, and this test's own prior form).
+// ⑨ An app webview may not open this socket, whatever token it carries: a
+// custom-scheme origin is nobody's page on this serve, and admitting one would
+// hand anyone's webview a shell. Until GDK-2267 the packaged phone app was the
+// exception (`tauri://localhost` with its own terminal token, GDK-1120); that
+// app is gone, so its old identity is refused with a good token too.
 func TestTerminalWebviewOriginCannotOpenTheSocket(t *testing.T) {
 	srv, _, dir := termServer(t)
 	toks := seedStore(t, dir,
@@ -669,13 +650,10 @@ func TestTerminalWebviewOriginCannotOpenTheSocket(t *testing.T) {
 		})
 	}
 
-	// Still refused: the webview identity with no credential (what hostile
-	// webview JS can produce), the app identity on a wrong-scope token (a
-	// serve token never learns where the shell is — GDK-863), and every
-	// lookalike even with a good token.
 	for _, c := range []struct{ origin, bearer string }{
 		{"tauri://localhost", ""},
 		{"tauri://localhost", serveTok},
+		{"tauri://localhost", tok},
 		{"capacitor://localhost", tok},
 		{"null", tok},
 		{"tauri://" + mirrorHost, tok},
@@ -693,18 +671,6 @@ func TestTerminalWebviewOriginCannotOpenTheSocket(t *testing.T) {
 			t.Fatalf("Origin %q bearer %q: status %d (%v); want 403", c.origin, c.bearer, code, err)
 		}
 	}
-
-	// The one admitted shape: the app identity carrying its own
-	// terminal-scope pairing Bearer (the packaged phone, GDK-1120).
-	conn, resp, err := dial("tauri://localhost", tok)
-	if err != nil {
-		code := 0
-		if resp != nil {
-			code = resp.StatusCode
-		}
-		t.Fatalf("app origin with terminal bearer refused: status %d (%v); want the socket open", code, err)
-	}
-	conn.CloseNow()
 }
 
 // ⑭ GDK-995: the window that hosts a terminal names its workspace to the

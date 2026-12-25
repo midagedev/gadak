@@ -1,10 +1,8 @@
 <script lang="ts" module>
   import type { CreateMetaProject } from '../lib/types'
-  import { getActiveHostId } from '../lib/hosts'
 
   /*
-   * The create catalog, cached for the session and keyed by the host it was
-   * read from (GDK-1871).
+   * The create catalog, cached for the life of the page (GDK-1871).
    *
    * The sheet is mounted when it opens and dropped when it closes — that is
    * what makes the draft restore an initializer rather than an $effect
@@ -12,24 +10,13 @@
    * state cannot remember the catalog between two opens, which is why this
    * sits at module scope instead: before the extraction, Issues.svelte kept
    * `projects`/`metaLoaded` for the life of the screen and asked the serve
-   * once. The host id is part of the key because pairing with another home
-   * is a different catalog, and a stale project list there would offer to
-   * file into a project that workspace does not have.
+   * once.
    */
-  interface MetaCache {
-    /** null is the demo/unpaired session, which is a cache slot of its own. */
-    hostId: string | null
+  const cache: {
     projects?: CreateMetaProject[]
     /** The credential_required sentence, latched: this serve cannot write. */
     refusedSentence?: string
-  }
-  let metaCache: MetaCache = { hostId: getActiveHostId() }
-
-  function cacheFor(): MetaCache {
-    const hostId = getActiveHostId()
-    if (metaCache.hostId !== hostId) metaCache = { hostId }
-    return metaCache
-  }
+  } = {}
 </script>
 
 <script lang="ts">
@@ -37,11 +24,11 @@
   import Sheet from './Sheet.svelte'
   import AttachChips, { type AttachChip } from './AttachChips.svelte'
   import { t, fieldLabel } from '../lib/i18n'
-  import { ApiError, apiSession, errorMessage } from '../lib/api'
+  import { ApiError, errorMessage } from '../lib/api'
   import { checkUploadable, uploadAttachment } from '../lib/attach'
   import { attachAll, createReady } from '../lib/create-attach'
   import { createIssue, getCreateMeta, land, uploadErrorMessage, type Landed } from '../lib/writes'
-  import { app, landIssue, openIssue, sessionNumber, sync } from '../lib/store.svelte'
+  import { app, landIssue, openIssue, sync } from '../lib/store.svelte'
   import { showToast } from '../lib/toast.svelte'
   import { CREATE_DRAFT_SUBJECT, loadDraft } from '../lib/drafts'
   import { DraftSaver, flushOnLeave } from '../lib/draft-saver'
@@ -89,9 +76,6 @@
   /** One muted line, dismissed by the first keystroke in either field. */
   let restored = $state(summaryDraft !== null || descDraft !== null)
 
-  /** This host's slot, kept: an answer that comes after a switch belongs to
-   *  the host that was asked (GDK-2204). */
-  const cache = cacheFor()
   // The serve can write by now: a credential was added since the refusal.
   if (app.writes === 'on') delete cache.refusedSentence
   let projects = $state<CreateMetaProject[]>(cache.projects ?? [])
@@ -236,8 +220,6 @@
     descSaver.save(desc)
     creating = true
     createError = null
-    const session = sessionNumber()
-    const serve = apiSession()
     let landed: Landed<IssueWriteResponse>
     try {
       landed = await land(createIssue({
@@ -281,7 +263,7 @@
       return
     }
     const key = res.issue.issue_key
-    landIssue(res.issue, session)
+    landIssue(res.issue)
     // The title and description stay on screen while the photos cross the
     // wire — a sheet showing only a chip and "Uploading… (1)" read as a
     // half-reset form in the vision pass. They clear once the uploads have
@@ -294,7 +276,7 @@
       uploading = files.length
       const out = await attachAll(key, files, async (k, file) => {
         try {
-          return await land(uploadAttachment(k, file, { session: serve }))
+          return await land(uploadAttachment(k, file))
         } finally {
           uploading -= 1
         }
@@ -305,9 +287,6 @@
     summary = ''
     desc = ''
     void sync()
-    // The person went to another host while this ran: the key means another
-    // issue there, or none.
-    if (session !== sessionNumber()) return
 
     if (failed.length > 0) {
       // The issue landed; only the picture did not. The sheet stays open with

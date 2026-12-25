@@ -1,7 +1,7 @@
 /*
  * The two lists that grow with the workspace, kept in IndexedDB: localStorage
  * holds about 5 MB, and 17,000 issues are 29 (GDK-2264). Same addresses as the
- * rest (host-keys.ts). An older build's copy in localStorage is still read, and
+ * rest (storage-keys.ts). An older build's copy in localStorage is still read, and
  * goes when the list is next written.
  *
  * Storage is a convenience here, never a requirement: nothing in this file
@@ -87,15 +87,5 @@ export async function writeList(key: string, value: unknown): Promise<void> {
     dropLegacy(key)
   } catch {
     /* the list on screen does not depend on it */
-  }
-}
-
-/** Every copy, before it answers: a workspace that was forgotten leaves none. */
-export async function dropList(key: string): Promise<void> {
-  dropLegacy(key)
-  try {
-    await run('readwrite', (lists) => lists.delete(key))
-  } catch {
-    /* ignore */
   }
 }

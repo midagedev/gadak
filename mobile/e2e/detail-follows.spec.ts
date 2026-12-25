@@ -8,7 +8,7 @@
  */
 import { type Page, type Route } from '@playwright/test'
 import { expect, test } from './helpers'
-import { waitPaired } from './nav'
+import { waitList } from './nav'
 
 const ISSUE = 'NMB-105'
 
@@ -43,7 +43,7 @@ async function openIssue(page: Page): Promise<Desk> {
     await json(r, { ...doc, description_md: desk.text, description_text: desk.text, description_adf: null })
   })
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await page.locator('button.search').click()
   await page.locator('.palette-field input').fill(ISSUE)
   await page.locator('.pane:not(.off) button.row', { hasText: ISSUE }).first().click()

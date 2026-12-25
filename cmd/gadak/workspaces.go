@@ -117,9 +117,8 @@ func buildServeMux(primaryAPI http.Handler, spa http.Handler, reg *workspace.Reg
 		_, _ = w.Write(doc)
 	})
 	// The phone address as a QR (GDK-1966): the Devices tab draws the first
-	// phone_urls entry for a camera. Rendered here by the same encoder the
-	// pairing offer uses (pairflow.QRPNG) so the tree has one QR owner; the
-	// index is the config.json position, so the two never disagree.
+	// phone_urls entry for a camera. The index is the config.json position, so
+	// the two never disagree.
 	mux.HandleFunc("GET /phone-qr.png", func(w http.ResponseWriter, r *http.Request) {
 		i := 0
 		if q := r.URL.Query().Get("i"); q != "" {

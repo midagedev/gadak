@@ -4,11 +4,11 @@
 // what is here.
 //
 // The upload rides the same dial() as every JSON write (api.ts), which is the
-// whole point: an out-of-scope endpoint, a dead pairing, a refused credential
+// whole point: a serve that lets this browser in no more, a refused credential
 // and a stale mirror all read here exactly as they read on a transition or a
 // comment. There is no second refusal grammar for pictures.
 
-import { API_V1, ApiError, request, type ApiSession, type FetchLike } from './api'
+import { API_V1, ApiError, request, type FetchLike } from './api'
 import type { AttachmentUploadResponse, UploadedAttachment } from './types'
 
 /**
@@ -39,10 +39,8 @@ export type UploadRefusal = 'too_large' | 'empty'
  * spending an upload on it. There is no type allowlist — Jira takes anything,
  * and inventing one here would refuse files the server would have accepted.
  *
- * Worth calling even though the server also checks: plugin-http hands the body
- * to Rust as a plain number array (index.js:68, `Array.from(new
- * Uint8Array(buffer))`), so a doomed 60 MB file is paid for twice over in the
- * WebView before the serve ever says no.
+ * Worth calling even though the server also checks: a doomed 60 MB file is not
+ * sent over a phone's connection first.
  */
 export function checkUploadable(
   file: { size: number; type: string; name: string },
@@ -54,27 +52,16 @@ export function checkUploadable(
 
 /** Test seams, shaped like writes.ts's WriteOpts so the fold-in is a rename. */
 export interface UploadOpts {
-  session?: ApiSession
   fetchFn?: FetchLike
   signal?: AbortSignal
-  /**
-   * Reserved, and typed so it cannot be passed: there is no upload progress.
-   * plugin-http's fetch takes the whole body across the IPC boundary in one
-   * invoke (index.js:92) and reports nothing until the response head comes
-   * back, so a percentage here would be a lie. The composer shows an
-   * indeterminate state.
-   */
+  /** Typed so it cannot be passed: fetch reports no upload progress, so the
+   *  composer shows an indeterminate state. */
   onProgress?: never
 }
 
 /**
  * POST `<key>/attachments/` — one file per request, multipart field `file`,
  * mirroring the desk's uploadCommentAttachment (web/src/lib/api.ts).
- *
- * A demo session refuses before any of this happens: request() hands the call
- * to demo.ts, which answers every non-GET with `credential_required` 409
- * (demo.ts:121-123), the same refusal the demo already gives a transition or a
- * comment. It is not given a second code here.
  *
  * A 502 `write_applied_mirror_stale` means the upload DID land and only the
  * mirror re-read failed (write.go:707-711) — the caller must not offer a
@@ -92,7 +79,6 @@ export async function uploadAttachment(
     {
       method: 'POST',
       form,
-      session: opts.session,
       fetchFn: opts.fetchFn,
       signal: opts.signal,
     },

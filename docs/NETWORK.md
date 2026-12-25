@@ -128,22 +128,24 @@ token without touching the others. It does not close a name the serve answers
 by without a token — this machine's MagicDNS name, or a `--public-url` — so
 remove a lost device from the tailnet as well.
 
-A **phone companion** (GDK-797) is not a second workspace — it is a REST
-client of a home serve's mirror. One mint arms the whole phone — the two
-scans it used to need, one offer:
+A **phone** is not paired. It opens the home serve in its browser at `/m/`,
+under the machine's MagicDNS name or a `--public-url`
+([`runbooks/tailnet-serve.md`](runbooks/tailnet-serve.md#phone-open-it-in-the-browser)).
+
+A **script or REST client** on another machine that reaches the serve under a
+name not on that list takes a serve-scope token (GDK-797):
 
 ```bash
-gadak pairing mint --label phone --scope serve,terminal --endpoint https://<machine>.<tailnet>.ts.net
+gadak pairing mint --label report --scope serve --endpoint https://<machine>.<tailnet>.ts.net
 ```
 
-The offer carries one token per scope under one label. The serve token
-opens the whole mirror REST — everything the local web UI can call — on any
+It opens the whole mirror REST — everything the local web UI can call — on any
 workspace kind (a Jira home included, GDK-798; its origin passthrough stays
 closed regardless), and is refused on the origin passthrough, exactly as an
-origin token is refused on the mirror. The terminal token arms the phone's
-shell pane. One scan stores both; `gadak pairing revoke phone` retires the
-device — every token under that label — in one call. Non-API paths stay
-behind the host guard.
+origin token is refused on the mirror. A comma list (`--scope serve,terminal`)
+mints one token per scope into one offer, and `gadak pairing revoke report`
+retires every token under that label in one call. Non-API paths stay behind
+the host guard.
 
 The **terminal** (GDK-862/GDK-863) is the third scope: a terminal token
 opens the PTY sessions of the terminal pane and nothing else — never the
@@ -172,17 +174,17 @@ as loopback — and the serve stores only SHA-256 hashes of tokens.
 What a tailnet device can and cannot reach through that tunnel is worth
 stating precisely:
 
-- **Through `tailscale serve`, a DNS hostname reaches exactly the
-  token-gated surfaces.** Requests arrive with the tailnet hostname, and the
-  serve's host guard rejects DNS hostnames that are not `localhost` unless
-  a later gate authenticates the request. There are three such gates: the
-  origin passthrough (an origin-scope token, for paired gadak machines),
-  the mirror REST (a serve-scope token, for a phone companion — the whole
-  surface the local web UI can call), and the terminal (a terminal-scope
-  token, for a shell). A tailnet device with no token gets nothing; a
-  paired laptop gets the passthrough, not the mirror; a phone token gets
-  the mirror REST, not the passthrough and not a shell. The web UI and
-  every other non-API route stay closed behind the host guard.
+- **Through `tailscale serve`, the machine's own MagicDNS name opens the web
+  UI, the phone page and the mirror REST** without a token: reaching that name
+  is the credential (GDK-1966), so the tailnet's ACLs decide who that is. The
+  origin passthrough still asks for its origin-scope token there, and the
+  terminal for the node owner's Tailscale login or a terminal-scope token.
+- **Any other DNS name reaches only what a token opens.** The serve's host
+  guard rejects names that are not `localhost`, the MagicDNS name or a
+  `--public-url`, unless a later gate authenticates the request: the origin
+  passthrough (origin scope), the mirror REST (serve scope), the terminal
+  (terminal scope). A paired laptop gets the passthrough, not the mirror. The
+  web UI and every other non-API route stay closed.
 - **`--allow-remote` is the sharp edge.** Binding a non-loopback address
   opens the mirror's read and write API to whoever can reach the port, with
   no login in front of it — gadak deliberately has no account model

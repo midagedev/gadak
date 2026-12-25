@@ -16,7 +16,6 @@
   import { docSnippet, matchLocal, mergeSearch, type Scope, type ScopeSection } from '../lib/domain'
   import {
     matchScopes,
-    offersTerminal,
     paletteMode,
     recentIssueRows,
     scopeGroups,
@@ -251,8 +250,8 @@
   {/each}
 
   {#if app.sprints.length > 0}
-    <!-- The sprint list is an owner of the column too (GDK-1827), and like
-         the Terminal row it is absent — not disabled — until there is
+    <!-- The sprint list is an owner of the column too (GDK-1827), and it
+         is absent — not disabled — until there is
          something to show: the row exists only while the snapshot holds
          sprint rows, so a kanban workspace never offers it. Under its own
          section label for the same reason the Terminal row wears one. -->
@@ -280,18 +279,15 @@
     </svg>
   </button>
 
-  {#if offersTerminal(app.terminal)}
-    <!-- The shell is an owner of the column (DESIGN.md §10), so it is a row
-         in the owner list — and it is absent, not disabled, until a
-         terminal pairing is stored. -->
-    <p class="palette-section">{t('sidebar.terminal')}</p>
-    <button class="palette-row" onclick={() => setOwner('shell')}>
-      <span class="name">{t('sidebar.terminal')}</span>
-      <svg class="go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="m9 18 6-6-6-6" />
-      </svg>
-    </button>
-  {/if}
+  <!-- The shell is an owner of the column (DESIGN.md §10), so it is a row
+       in the owner list. -->
+  <p class="palette-section">{t('sidebar.terminal')}</p>
+  <button class="palette-row" onclick={() => setOwner('shell')}>
+    <span class="name">{t('sidebar.terminal')}</span>
+    <svg class="go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="m9 18 6-6-6-6" />
+    </svg>
+  </button>
 
   <!-- Dashboards, last: a layout of panels is the one scope-shaped thing
        the phone has no plate for at all. Under its own section label, as

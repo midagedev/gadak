@@ -8,42 +8,20 @@
  *   dormant on boot …                  → `h1 button.scope` opened the
  *                                        ScopeSheet, no `.palette-field`
  *   no tab bar …                       → nav.safe-bottom count 1, not 0
- *   Terminal row iff a terminal pairing → the row lived in the tab bar
+ *   the palette has a Terminal row     → the row lived in the tab bar
  *   Cancel restores the scroll         → no Cancel control existed
  *   back from Detail returns …         → the palette did not exist
  * The recorded failures are in scratch/gdk-902r1/failfirst-palette.log.
  */
-import { type Page } from '@playwright/test'
 import { expect, test } from './helpers'
-import { SERVE_ORIGIN } from './serve'
-import { closeSettings, openPalette, openSettings, waitPaired } from './nav'
+import { openPalette, waitList } from './nav'
 import { sheetBottomInset } from '../src/lib/inset'
-
-function makeTerminalOffer(label: string): string {
-  const doc = JSON.stringify({
-    v: 1,
-    endpoint: `${SERVE_ORIGIN}`,
-    token: crypto.randomUUID(),
-    expires_at: '',
-    label,
-  })
-  return Buffer.from(doc).toString('base64url')
-}
-
-/** Pairs the shell through the gear, the only road to it now. */
-async function pairShell(page: Page, label = 'This Mac (dev)'): Promise<void> {
-  await openSettings(page)
-  await page.locator('#term-offer').fill(makeTerminalOffer(label))
-  await page.getByRole('button', { name: 'Pair', exact: true }).click()
-  await expect(page.locator('#term-offer')).toHaveCount(0)
-  await closeSettings(page)
-}
 
 test('the phone has no tab bar', async ({ page }) => {
   // Protects DESIGN.md §2: an unbounded set of owners does not fit fixed
   // slots, so there are no slots. The owner changes at the heading.
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await expect(page.locator('nav.safe-bottom')).toHaveCount(0)
   await expect(page.locator('button.tab')).toHaveCount(0)
 })
@@ -63,7 +41,7 @@ test('the palette is dormant on boot, and each road decides the keyboard', async
   // keyboard they did not ask for. FAIL-first on the mechanical rename of
   // this test's door: `expect(field).not.toBeFocused()` after the magnifier.
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   await expect(page.locator('.palette-field input')).toHaveCount(0)
   const activeOnBoot = await page.evaluate(() => document.activeElement?.tagName ?? null)
@@ -100,7 +78,7 @@ test('each door toggles: a second tap closes what the first opened', async ({
   // even take. What is checked on the heading is that `aria-expanded` follows
   // whichever of the two bodies is up, which is the one place it could lie.
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   const door = page.locator('button.search')
   await door.click()
@@ -132,7 +110,7 @@ test('closing by the door returns the list to the scroll position it had', async
   // the scroller after leaving by the door itself. Re-pinned 2026-09-18
   // (GDK-1994): that door is the magnifier now.
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   const scroller = page.locator('.pane:not(.off) main')
   await scroller.evaluate((el) => {
@@ -152,18 +130,9 @@ test('closing by the door returns the list to the scroll position it had', async
     .toBe(before)
 })
 
-test('the palette has a Terminal row only once a terminal pairing is stored', async ({ page }) => {
-  // Protects DESIGN.md §10: absence, not a greyed-out row — the same
-  // stance PairGate takes. This was the tab-count assertion in
-  // shell.spec.ts before the bar went away.
+test('the palette has a Terminal row', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
-
-  await openPalette(page)
-  await expect(page.locator('button.palette-row', { hasText: 'Terminal' })).toHaveCount(0)
-  await page.locator('button.palette-cancel').click()
-
-  await pairShell(page)
+  await waitList(page)
   await openPalette(page)
   await expect(page.locator('button.palette-row', { hasText: 'Terminal' })).toBeVisible()
 })
@@ -173,7 +142,7 @@ test('Cancel returns the list to the scroll position it had', async ({ page }) =
   // palette open-and-cancel." Opening the owner list must not cost the
   // reader their place in it.
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   const scroller = page.locator('.pane:not(.off) main')
   await scroller.evaluate((el) => {
@@ -197,7 +166,7 @@ test('a Detail opened from the palette goes back to the palette, query intact', 
   // not a sheet, so the detail closes first. Registering it as one made
   // system back close the palette and leave the Detail standing.
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   await openPalette(page)
   await page.locator('.palette-field input').fill('tenant')
@@ -238,7 +207,7 @@ test('closing a detail whose request is still in flight throws nothing', async (
     await route.fallback()
   })
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   await openPalette(page)
   await page.locator('.palette-field input').fill('tenant')
@@ -267,7 +236,7 @@ test('a sheet in the column clears the home indicator on its own', async ({ page
   // FAIL-first, against `.detail-layer .sheet` in app.css: measured 0px,
   // expected 12.
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   await page.locator('button.new').click()
   const sheet = page.locator('.sheet')

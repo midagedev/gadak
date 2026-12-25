@@ -14,14 +14,10 @@ import { mobileAPIPort } from './e2e/serve'
 // why mobile runs the same @tailwindcss/vite plugin the web app does.
 const repoRoot = fileURLToPath(new URL('../', import.meta.url))
 
-// Tauri sets TAURI_DEV_HOST when the app runs on a device (mobile target).
-const host = process.env.TAURI_DEV_HOST
-
 // Dev proxy: `gadak demo --addr 127.0.0.1:7899` (or any serve on that port).
 // The mirror sends no CORS headers by design (docs/ARCHITECTURE.md), so the
-// browser-facing dev origins (vite dev server, and the tauri dev window which
-// loads from it) reach serve same-origin through this proxy. The packaged app
-// rides tauri-plugin-http instead of this proxy — see lib/api.ts.
+// dev page reaches serve same-origin through this proxy, as the built page
+// does without one: serve hands it out itself at /m/ (lib/api.ts).
 //
 // The port is env-openable: a second serve on another port — a parallel
 // workspace with its own home — can back a phone dev harness without
@@ -80,7 +76,6 @@ const SERVE_DEV_ORIGIN = `http://127.0.0.1:${mobileAPIPort()}`
  */
 export function watchIgnored(env: NodeJS.ProcessEnv = process.env): string[] {
   return [
-    '**/src-tauri/**',
     '**/e2e/**', // Playwright specs + the .shots captures they write
     '**/shots/**', // the capture harness testDir (shots.config.ts)
     '**/test-results/**', // Playwright outputDir (also a vite default)
@@ -97,8 +92,8 @@ export function watchIgnored(env: NodeJS.ProcessEnv = process.env): string[] {
  * bundle has the same rule in the root vite.config.ts; without it here the
  * v0.23.0 Release run stopped at GoReleaser's dirty-tree check with
  * ` D dist/phone/.placeholder` (run 35182112534). Put the file back once the
- * bundle is written — only when the embed outDir was the target, so a tauri
- * build into mobile/dist or a harness outDir is untouched.
+ * bundle is written — only when the embed outDir was the target, so a harness
+ * outDir is untouched.
  */
 function keepEmbedPlaceholder(): Plugin {
   const embedOut = resolve(repoRoot, 'dist/phone')
@@ -123,12 +118,11 @@ export default defineConfig({
   plugins: [svelte(), tailwindcss(), keepEmbedPlaceholder()],
   clearScreen: false,
   // The /m/ bundle (GDK-1966) is this app built with a mounted base; unset
-  // means the default '/' (dev server, tauri build) — nothing else changes.
+  // means the default '/' (dev server, gate) — nothing else changes.
   base: process.env.GADAK_PHONE_BASE ?? '/',
   server: {
     port: 5180,
     strictPort: true,
-    host: host || false,
     fs: { allow: [repoRoot] },
     proxy: {
       '/api': {
@@ -151,7 +145,6 @@ export default defineConfig({
     },
     watch: { ignored: watchIgnored() },
   },
-  envPrefix: ['VITE_', 'TAURI_ENV_'],
   build: {
     target: 'es2022',
   },

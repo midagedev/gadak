@@ -1,7 +1,10 @@
 # gadak mobile — design
 
-The phone companion to a desktop `gadak serve`. One user: the developer who
-runs gadak, away from the desk. The job is triage-glance, not project
+The page `gadak serve` hands to a phone's browser at `/m/`. There is no app to
+install and nothing to pair: the phone reaches the serve over the tailnet, and
+the page talks only to the serve it came from (GDK-1966; the iOS app that
+preceded it was removed in GDK-2267). One user: the developer who runs gadak,
+away from the desk. The job is triage-glance, not project
 management: **read fast, write one line, put the phone away.** Every decision
 below answers to that sentence.
 
@@ -69,21 +72,20 @@ is a device whose whole screen is that one column, so it adopts the model
 rather than inventing one. Tabs were wrong for a specific reason, not for
 taste: a tab bar is a *fixed* set of owners, and gadak's owners are made by
 the user (saved views, Jira filters, spaces, a shell). An unbounded set does
-not fit fixed slots, which is why Pairing ended up a peer of Issues and the
-shell tab appeared and disappeared.
+not fit fixed slots, which is why Pairing had ended up a peer of Issues.
 
 What the research settled, so it is not re-argued: the tab bar cost 87px
 (1.55 issue rows), not a layout; of 39 navigation complaints about the
 vendor apps none said "too many tabs" — all said "I cannot get to the thing"
 — and the only composition that closes that is the one where the owner list
-*is* the palette. A drawer needs an edge gesture Tauri iOS does not have.
+*is* the palette. A drawer needs an edge gesture the browser keeps for itself.
 User-owned tabs (Linear, 2026-01) keep the fixed-slot disease. A bottom
 trigger would spend ~78px back; the heading slot spends none.
 
 ```
 ┌────────────────────────────┐
-│ PairGate (only when        │  not an owner — replaces the app
-│ unpaired / token rejected) │  until pairing succeeds
+│ Unreachable (only when the │  not an owner — replaces the page
+│ serve does not answer)     │  until a retry succeeds
 └────────────────────────────┘
 ┌────────────────────────────┐
 │ My issues · 42 ⌄   ⌕ + ⚙   │  heading = owner's name = "this list"; ⌕ = the palette
@@ -96,7 +98,7 @@ trigger would spend ~78px back; the heading slot spends none.
      │     empty query: recent issues · Built-in views · My views ·
      │                  Jira filters · Documents · Terminal
      │     typed query: matching owners · issues (local, then server) · pages
-     ├─► Settings (push layer, from the gear) — mirror pairing · shell pairing · hosts · cache · identity
+     ├─► Settings (push layer, from the gear) — connection · terminal font · cache · identity
      └─► Detail (push layer) — issue or page
             └─► Transition sheet (issues only)
             └─► linked issue / mentioned issue (replaces, back → owner)
@@ -161,25 +163,21 @@ would cost the list a row of density, and §3.3 spends that on the list.
 
 **Owners.** A scope (the desk's built-in views, My views, Jira filters,
 Documents — the whole-mirror plate named **Updated** (`docs.tabUpdated`),
-then one row per space) or the shell (present in the palette only once a
-terminal pairing is stored, §10). The shell owns the whole column when it is
+then one row per space) or the shell (§10). The shell owns the whole column when it is
 the owner — full screen is not a compromise but the model, since the
 keyboard covers the screen anyway. Its exit is its own header's back
 control; there is no bar to return to.
 
 **Settings is not an owner.** It is a push layer opened from the gear in the
-heading (pairing for the mirror and for the shell first, then hosts, the
-cache and identity; terminal options are GDK-901's remaining half and are
-not on the screen yet).
-The offline dot lives on the gear. §1 calls pairing "rarely visited, always
-honest" — that is the description of a settings screen, and it now has one.
+heading: who the serve says you are, the terminal's font size, the cache and
+the identity. The offline dot lives on the gear.
 
 **Entry / exit contract** (dead-end rule: every screen has an explicit way
 out; system back = the same edge; the root has no exit):
 
 | Screen | Enter from | Exit |
 |---|---|---|
-| PairGate | boot (no pairing) · token rejected | successful pair → the list · a tap on another host this phone is paired with |
+| Unreachable | boot, when the serve does not answer and nothing is cached | Retry → the list |
 | List (owner = scope) | boot default · palette pick | — (root) |
 | This list (sheet) | the heading's chevron (44pt) | the chevron again · Cancel (44pt) · scrim · system back · its scope row (→ Palette) |
 | Palette | the header magnifier (44pt) · the sheet's scope row | the magnifier again · the heading · Cancel (44pt) · system back · picking an owner or a row |
@@ -288,7 +286,7 @@ comes free from §3.1.
 
 Strings with **no** catalog equivalent stay phone-authored and are listed as
 such: the offline and fallback notes, the
-empty state, the picker's "Open on the desktop" refusal, and the pairing copy.
+empty state, and the picker's "Open on the desktop" refusal.
 Adding a key is the desktop's edit, not the phone's — the phone never writes
 into `web/src/lib/i18n/messages/`.
 
@@ -313,9 +311,9 @@ into `web/src/lib/i18n/messages/`.
    ellipsis; chips never wrap out of the gutter.
 4. **Density.** 56px rows → 12+ visible on one screen (measured in capture).
 5. **No dead ends.** Table in §2; back button is 44pt and top-left per HIG.
-6. **Every state designed.** Unpaired (PairGate with paste-first flow),
+6. **Every state designed.** Serve not answering (Unreachable, with a retry),
    syncing-first-time (skeleton rows), offline (banner with last-sync age,
-   cached data stays usable), token-rejected (PairGate with explanation),
+   cached data stays usable),
    empty plate (falls back to All open and says why, one tap to any other
    scope), a view the phone cannot honor (offered disabled, never silently
    painted as the full list), empty search (recent searches, never blank),
@@ -343,8 +341,7 @@ the transition *action* lives with compose and send.
   (GDK-2265). When the phone holds more issues than the delta's `total`, it
   reads everything again. The issue and page lists are kept in IndexedDB
   (`lib/list-store.ts`): `localStorage` holds about 5 MB, 17,000 issues are 29
-  (GDK-2264). Times and tags are stored with their host and sent to that host
-  only. Sync on boot, on
+  (GDK-2264). Sync on boot, on
   foreground (`visibilitychange`), and on freshness-chip tap. A sync with no
   answer after 10 s is shown as offline and no longer holds up the next one;
   its answer still counts if it comes. The view list is cached in
@@ -406,7 +403,7 @@ the transition *action* lives with compose and send.
   shows `0` and stays selectable; a disabled row shows no count. The endpoint
   returns no counts and must not be extended to.
 - **Pages.** `GET issues/pages/` runs in `sync()` beside the view list,
-  cached as `gadak.pages`, dropped on unpair. No `If-None-Match` (the desk's
+  cached as `gadak.pages`. No `If-None-Match` (the desk's
   `getPages()` does not send one). An empty list or a fetch error hides the
   Documents section — no error chrome, no empty section. Applying a documents
   scope is in-memory over that list, sorted `updated_at` desc. Page detail is
@@ -419,9 +416,6 @@ the transition *action* lives with compose and send.
   and comment matches the snapshot cannot see). Page hits arrive with that
   reply in `pages[]` and paint a Documents section below the issue rows;
   they are not merged into one undifferentiated list.
-- **Sessions.** Everything that enters or leaves a host goes through one
-  reset, which raises a session number; an answer to a question from an
-  earlier session is dropped after every await.
 - **Writes** go through origin and re-sync after. The row a write brings back
   goes into the list at once, and an open detail follows its row. `land()` in `lib/writes.ts` is the one owner of what the end of
   a write means: saved, also when only the copy could not
@@ -431,147 +425,44 @@ the transition *action* lives with compose and send.
   over the text it was written on (`base`): when that changed meanwhile, the
   editor shows the other text and leaves the choice to the person. Labels go
   out as what was added and removed. Frequent writes get no confirm dialog (§7 of
-  UX_PRINCIPLES); the one destructive rarity, Unpair, uses the house two-step
-  arm (tap → armed red "Tap again" → 3s auto-disarm).
-- **Serve-scope pairing.** A serve-scope token opens the whole mirror REST
-  (everything the local web UI can call); only the origin passthrough stays
-  origin-scope, and non-API paths stay behind the host guard. A leaked
-  serve token cannot reach raw REST; a paired laptop cannot dump the mirror.
+  UX_PRINCIPLES).
+- **Who may.** The page is same-origin with its serve and sends no token.
+  Reaching the serve's name is the credential for the mirror, and the shell
+  asks for the node owner's Tailscale login (SECURITY.md, `viewer.go`).
 - **Transitions with required fields** are listed but disabled, labeled
   "needs fields — use desktop": honest states over silent omission.
 - **Errors** are `{"error": code}` → mapped copy; the body is never echoed.
-  Token/offer values never appear in UI, logs, or errors (offer decode
-  errors describe, never quote).
-- **Token** lives in the Keychain via the Rust `token_get/set/del` commands;
-  endpoint/label/expiry metadata in `localStorage`. Transport is split in one
-  module (`lib/api.ts`): packaged app → `@tauri-apps/plugin-http` fetch
-  against the paired endpoint; dev webview → same-origin `/api` through the
-  vite proxy.
-
-## 6. Measured on the dev shell (2026-08-25, iPhone 17 Pro simulator)
-
-**The numbers in this first block are the pre-fix ones**, kept because they
-name the failure mode; the fix and its 2026-08-26 re-measurement are below.
-Before it, the native shell (mobile/src-tauri build installed as
-dev.gadak.mobile) laid the WKWebView's layout viewport out INSIDE the safe
-area while still reporting env() insets — both were measured with the
-dev viewport probe on the Pairing tab:
-
-    inner 402x778 · screen 402x874 · env safe-t 62px · env safe-b 34px
-    (874 − 778 = 96 = 62 + 34: the insets are subtracted AND reported)
-
-Consequences and the division of labor:
-
-- The app honors env() unconditionally (§4.1). On this shell that pays the
-  top inset twice (62pt of cream above the header) and leaves a ~96pt
-  native band under the column. Cosmetic waste, dev shell only — but a
-  touch target can never land under the status bar or home indicator on
-  any shell, which is the §4.1 guarantee.
-- The structural fix is native and one line
-  (`webView.scrollView.contentInsetAdjustmentBehavior = .never`): the layout
-  viewport becomes 402x874, env() stays 62/34, and this CSS lands the column
-  on the physical bottom with no code change.
-
-  **Landed** in `src-tauri/src/lib.rs` — an `objc2` `msg_send` pair in the
-  Tauri `setup` hook, behind `#[cfg(target_os = "ios")]`, so it cannot reach
-  any other target.
-
-  **Re-measured 2026-08-26** on a shell built from the fixed source
-  (`tauri ios dev "iPhone 17 Pro"`), from a `simctl io … screenshot` of the
-  running app rather than the probe — the installed bundle at the time of
-  the note above predated the fix by five hours, and measuring that one
-  would have reported the bug as unfixed. Ink coverage per row on the
-  1206×2622 PNG (402×874 @3×) puts the three bands where a correct inset
-  puts them:
-
-  | y (px) | y (pt) | what |
-  | ---: | ---: | --- |
-  | 78–114 | 26–38 | iOS status bar (clock, indicators) |
-  | 120–198 | 40–66 | empty — zero ink |
-  | 204 → | 68 → | first app content |
-
-  Top inset is 186px/62pt; the app's first pixel is at 204px/68pt, so the
-  header pays the inset **once** and adds 6pt of its own. Neither 0
-  (`env()` ignored) nor ~372px (paid twice). The 90px of empty space
-  between the status-bar band and the app band is why no touch target can
-  land under the status bar here. Bottom: lowest app content sits
-  122–130px (41–43pt) above the edge, clear of the 102px/34pt home
-  indicator — not the ~96pt native band described above. A blind vision
-  verdict on the same capture independently read the first app content at
-  204px, which is the cross-check for the ink measurement.
-
-  Still not measured: what the column's bottom does when the keyboard is
-  dismissed in the palette. That needs driving, not a screenshot — GDK-838.
-
-  Building the shell needs **rustup's** toolchain, not the one first on
-  `PATH`: this machine has Homebrew `rustc` ahead of it, and Homebrew's Rust
-  ships no iOS `core`, so `cargo check --target aarch64-apple-ios-sim` fails
-  with `can't find crate for core` while `rustup target list --installed`
-  swears the target is there. Prefix the toolchain bin dir:
-
-      PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH" \
-        cargo check --target aarch64-apple-ios-sim
-- The same scrollview auto-inset also makes the shell's outer scroll
-  offset drift, which shifted synthetic-touch coordinates ±62pt during
-  simulator driving. Real fingers and a fixed shell do not have this
-  problem; it is why some flows below carry a "not driven live" boundary.
 
 ## 7. Decisions that changed during build (measured, not planned)
 
-- **Paste & pair.** The long-press paste callout is hostile on a first-run
-  screen. When the offer field is empty the primary button reads
-  `navigator.clipboard.readText()` (the OS shows its own paste-permission
-  pill) and submits in one tap: `gadak pairing mint | pbcopy` on the
-  desktop, one thumb on the phone.
-- **Dev adoption.** In dev the vite proxy is the trust boundary (it only
-  exists because the developer pointed it at their own loopback serve,
-  which decision 0003 keeps unauthenticated). First boot with no stored
-  meta probes `auth/me/` through the proxy and adopts it on success. Dev
-  builds never mutate the device Keychain (reads fall back to it;
-  writes go to a dev-only localStorage slot).
 - **credential_required.** A serve without an origin credential (the demo
   workspace) refuses writes with 409; the copy says so instead of a
   generic failure, and reads stay fully usable.
 - **Debuggability kept.** The phone has no console: dev builds ship an
-  on-screen error overlay (main.ts) and a viewport telemetry line on the
-  Pairing tab. Both are `import.meta.env.DEV`-gated. The probe is prefixed
+  on-screen error overlay (main.ts) and a viewport telemetry line in
+  Settings. Both are `import.meta.env.DEV`-gated. The probe is prefixed
   `DEV` and sits under a hairline so it reads as instrumentation, not as
   product chrome (GDK-879).
-- **Pairing is a ledger, not grouped fills (GDK-879).** Same hairline
-  separators and section labels as Issues/Search; no panel-fill cards.
-  Unpair keeps the two-step arm and expresses danger with ink weight/shape
-  (`--color-text-primary`), never a status token.
 
 ## 8. Copy
 
-Product voice, sentence case, verbs on buttons ("Pair", "Send", "Unpair").
+Product voice, sentence case, verbs on buttons ("Send", "Retry").
 Jira vocabulary only (§8 UX_PRINCIPLES): status, priority, comment,
 transition — no invented nouns. **Names come from the catalog, not from
 here** (§3.6): "Issues", "My issues", "All open", "Sync now", "Cancel",
 the picker's section labels — and, since GDK-1150, every control label,
 placeholder, aria-label and connective sentence this app draws (the old
-English-debt list — tab labels, the offline banner, the empty states, the
-pairing screen — is all keys now). The only literals a template may carry
+English-debt list — tab labels, the offline banner, the empty states — is all
+keys now). The only literals a template may carry
 outside `t()` are the ones a locale cannot change: the `gadak` brand token,
-CLI commands shown verbatim (`gadak pairing mint`), the version footer, and
-`DEV`-gated instrumentation. Errors say what to do next ("Pairing was
-refused — mint a new offer on your desktop and pair again."), never
-apologize, never quote server internals.
+the version footer, and `DEV`-gated instrumentation. Errors say what to do
+next, never apologize, never quote server internals.
 
 ## 9. Gates
 
-- **Dev demo tour** is opt-in. Open the DEV origin with `?demo-tour` (any
-  value). A file probe at `/__demo-tour__` was abandoned: `mobile/public/`
-  did not exist then (it holds the demo snapshot now), and vite's SPA
-  fallback answers every unmatched path with `index.html` and 200, so the
-  tour ran on every `npm run dev` boot. Packaged
-  builds never run it (`import.meta.env.DEV` in `lib/demo-tour.ts`). `npm test`
-  covers the disarmed path; the viewport gate walks a boot with nothing armed.
-- **iOS contract (§4.1–4.2)** — `npm run lint:ios`. Only `src/app.css` may
+- **iOS contract (§4.1–4.2)** — `npm run lint:css`. Only `src/app.css` may
   mention `env(safe-area-inset-*)`. No CSS `vh` / `dvh` / `svh` / `lvh` units
   under `src/` (a comment that names the ban is not a unit).
-- **Shell socket** — `npm run test:rust`: `src-tauri/shell-socket/` against a
-  real WebSocket on loopback, without Tauri or a device.
 - **Viewport geometry** — `npm run viewport-gate` (from `mobile/`; also
   `bash mobile/scripts/viewport-gate.sh` from the repo root). Playwright at
   402×874 against `gadak demo` and a **built** bundle: the gate runs
@@ -628,8 +519,7 @@ apologize, never quote server internals.
   belongs in the catalog. A second case in the same file closes the other
   half: no `.ts` module may return an English *sentence* (three-plus words
   ending in sentence punctuation) — `api.ts` errorMessage's five-arm table
-  and the two store-thrown offer-scope refusals became keys with this
-  round. Fragments and single words in `.ts` are the honest limit; the
+  became keys with this round. Fragments and single words in `.ts` are the honest limit; the
   template case covers their rendered form.
 
 - **Visits are fed, not only read (GDK-1538)** — `src/lib/visit.test.ts`
@@ -644,78 +534,36 @@ apologize, never quote server internals.
   first path was missing the `issues/` base every serve route sits under
   and answered 404, invisibly, because a visit never blocks a screen.)
 
-- **Webview CSP `connect-src` (GDK-1137)** — `src/lib/csp.test.ts` in
-  `npm test`. The packaged webview may only `connect` to its own origin:
-  `'self'` and nothing else. Every network path is either same-origin
-  (the demo bundle's `window.fetch`, the dev `/api` proxy) or native and
-  outside CSP entirely (`plugin-http`, the shell socket in Rust); tauri's own iOS
-  IPC tries an `ipc://localhost` fetch, is refused by this same policy, and
-  falls back to `window.ipc.postMessage` — measured in the tauri 2.11.5
-  crate's `scripts/ipc-protocol.js`, so `'self'` costs nothing there. No dev
-  exception exists because none is needed: on iOS dev,
-  `PROXY_DEV_SERVER` (`all(dev, mobile)`) routes the page through
-  `tauri://localhost` and hands vite's responses to the webview verbatim —
-  dev HTML carries no CSP header at all, so HMR's `ws://localhost:5180` and
-  the dev terminal socket never consult this value. The capability file
-  (`http:default` → ts.net + loopback) was already narrow; this closes the
-  gap where the CSP alone would have let the webview fetch any origin.
-
 ## 10. Shell — the terminal owner (GDK-865)
 
-The phone attaches to a PTY session running on the paired `gadak serve`.
+The phone attaches to a PTY session running on the `gadak serve` it came from.
 Not a new capability on the phone: the same shell the desktop pane opens
 (`internal/term`), reached from the couch. There is no relay and never will
-be — the phone dials the endpoint it paired with, directly, over whatever
-network already carries the mirror (a tailnet, usually).
+be — the page dials its own serve, directly, over the tailnet that carries the
+mirror.
 
 **Where it lives (GDK-902, 2026-09-15): the shell is an owner of the column.**
-It is entered from the palette's *Terminal* row, which is **absent until a
-terminal pairing is stored** (absence, not a greyed-out row, matching how
-PairGate replaces the app rather than disabling it), and it owns the whole
+It is entered from the palette's *Terminal* row, and it owns the whole
 screen while it is the owner — which is what the keyboard forces anyway, and
 therefore not a compromise but the model. Its exit is the back control in its
 own header. Everything below this line is independent of that and survives
 it.
 
-### 10.1 Its own token, and why
+### 10.1 Who may open one
 
-The terminal gate (`internal/server/terminal.go`) admits a Bearer whose
-pairing scope is exactly `terminal`. The phone's existing token is `serve`
-scope, and reusing it was explicitly ruled out: a token that reads the
-mirror must not also be able to open a shell on the machine.
+The terminal gate (`internal/server/terminal.go`) opens for the Tailscale
+account that owns the machine, as `tailscale serve` names it (GDK-1972), and
+for a `terminal`-scope Bearer. A page has no such token to send, so on the
+phone it is the account that decides: any other login, or a serve reached
+without that proxy, gets a refusal with its own sentence (§10.5).
 
-So the phone holds **two** tokens in the Keychain, in two slots. Pairing the
-shell is its own scan of its own QR, minted at the desk with
-`gadak pairing mint --scope terminal --label "<phone>"`.
+### 10.2 Transport
 
-An offer does not carry its scope, so a mis-scanned QR is indistinguishable
-until it is used. The phone therefore **probes before storing**:
-`GET /api/v1/terminal/sessions/` with the scanned token. The gate answers
-`scope_rejected` for a serve token, `pairing_rejected` for a revoked one —
-both honest, both shown as copy. A token is written to the Keychain only
-after the probe passes.
-
-### 10.2 Transport — two branches, one seam
-
-| Build | Socket | Why |
-|---|---|---|
-| dev | plain `WebSocket` through vite's `/api` proxy | the proxy makes the serve loopback and same-origin, and a loopback peer needs no Bearer at all (`terminalGate`) |
-| packaged | native WebSocket (the `shell_ws_*` commands in `src-tauri/src/shell.rs`) | a webview `WebSocket` cannot set `Authorization`, and its `tauri://localhost` origin is not the serve's — `browser_guard.go` origin-checks upgrades. A native client sends no `Origin`, which the guard allows, and can set the header. |
-
-The same split, for the same reason, as `lib/api.ts`'s `fetch`. The wire
-vocabulary is not re-spelled here: `web/src/lib/terminal/protocol.ts` is
+A plain `WebSocket` to the page's own host (`lib/terminal/transport.ts`). The
+handshake carries the serve's own Origin, which is what `browser_guard.go`
+asks of an upgrade. In dev, vite's `/api` proxy stands in for the serve. The
+wire vocabulary is not re-spelled here: `web/src/lib/terminal/protocol.ts` is
 imported, the way `app.css` imports the web tokens.
-
-**The endpoint check is ours, not the platform's.** No capability covers the
-socket, so `src-tauri/src/shell.rs` builds the URL from the stored pairing,
-holds it to the same list as `http:default` (`endpoint_in_scope`) and reads the
-token itself; a dial takes a session id from the webview and nothing else
-(GDK-897).
-
-**One socket at a time**. `src-tauri/shell-socket/` closes the old
-socket when a new one is claimed, also one that is still dialling, and every
-`shell-ws` event carries its socket's number, so the last words of the shell
-just left cannot reach the pane that replaced it.
 
 ### 10.3 Input — the part that is phone-only
 
@@ -751,7 +599,7 @@ just left cannot reach the pane that replaced it.
 ### 10.4 Reconnect is the normal case here
 
 On the desktop a dropped socket is an event; on a phone it is what happens
-every time the screen locks. iOS freezes the webview when the app
+every time the screen locks. iOS freezes the page when the browser
 backgrounds, so the socket dies and the 60 s server-side grace starts. The
 phone therefore reattaches on `visibilitychange → visible` **immediately**,
 without waiting out the backoff schedule, and the ring replay is the first
@@ -764,14 +612,10 @@ ended-state contract the desktop pane has, just reached far more often.
 ### 10.5 A refusal keeps its own sentence (GDK-1121)
 
 The shared classifier (`web/src/lib/terminal/protocol.ts`) folds every
-401/403 into one `forbidden` cause — right for the web, which never meets
-`forbidden_origin`; wrong here, because the phone is the host whose packaged
-requests the origin guard refuses (GDK-1120: every POST answered 403
-`forbidden_origin` while the strip said the network line, and the server
-side keeps one guard log line — the screen is the only user-visible
-diagnostic). So `lib/terminal/refusal.ts` is a second, phone-side owner:
-`(status, code)` → one of four catalog sentences (origin / pairing / scope
-/ other). The terminal strip renders it ahead of the cause's generic line,
+401/403 into one `forbidden` cause — enough for the web, which runs on the
+owner's machine; not here, where another account on the tailnet is refused for
+a reason the screen is the only place to say. So `lib/terminal/refusal.ts` is a second, phone-side owner:
+`(status, code)` → one of three catalog sentences (shell / viewer / other). The terminal strip renders it ahead of the cause's generic line,
 and `errorMessage()` reads the same map, so a refusal reads identically on
 every surface. Measured per status by `src/lib/terminal/refusal.test.ts`.
 Honest limit: only the REST create path carries the status — a browser

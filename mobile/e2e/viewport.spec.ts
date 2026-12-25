@@ -1,13 +1,11 @@
 // Viewport geometry gate (GDK-868) at the iPhone 17 Pro layout size the
 // lead measured (402×874). Selectors and the sheet-exit trap come from
-// scratch/mobile-viewport-probe.mjs. The demo tour is disarmed by omitting
-// `?demo-tour` (GDK-869) — do not abort `/__demo-tour__`; that workaround
-// existed only while HEAD 200 meant "armed".
+// scratch/mobile-viewport-probe.mjs.
 import { type Page } from '@playwright/test'
 import { expect, test } from './helpers'
 import { SHEET_INSET_FLOOR_PX, sheetBottomInset } from '../src/lib/inset'
 // GDK-902 2026-09-15: the road to Settings is defined once in nav.ts.
-// The local waitPaired/openPalette below stay as they are — they carry
+// The local waitList/openPalette below stay as they are — they carry
 // this file's own measurement waits.
 import { openSettings } from './nav'
 
@@ -140,7 +138,7 @@ async function settleSheet(page: Page): Promise<void> {
   })
 }
 
-async function waitPaired(page: Page): Promise<void> {
+async function waitList(page: Page): Promise<void> {
   await page.locator('h1 button.scope').waitFor()
   await page.locator('.pane:not(.off) button.row').first().waitFor()
 }
@@ -156,9 +154,8 @@ async function openPalette(page: Page): Promise<void> {
 }
 
 async function walkAll(page: Page): Promise<Measure[]> {
-  // No ?demo-tour — that is the real disarm (GDK-869).
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   const report: Measure[] = []
   report.push(await measure(page, 'issues'))
@@ -234,8 +231,7 @@ async function walkAll(page: Page): Promise<Measure[]> {
 
   // GDK-902 2026-09-15: every label below survives — the gate compares
   // them — but the road to each one changed. Search is the palette with a
-  // query, and the `pairing` frame is the Settings push layer behind the
-  // gear (the label is the gate's, the screen's name is Settings).
+  // query, and Settings is the push layer behind the gear.
   await openPalette(page)
   report.push(await measure(page, 'search-empty'))
 
@@ -246,7 +242,7 @@ async function walkAll(page: Page): Promise<Measure[]> {
   await page.locator('button.palette-cancel').click()
   await page.locator('.palette-field input').waitFor({ state: 'detached' })
   await openSettings(page)
-  report.push(await measure(page, 'pairing'))
+  report.push(await measure(page, 'settings'))
 
   await page.locator('.settings-layer button.back').click()
   await page.locator('.settings-layer').waitFor({ state: 'detached' })
@@ -257,13 +253,13 @@ async function walkAll(page: Page): Promise<Measure[]> {
   return report
 }
 
-test('disarmed boot does not change owner, palette, layer or detail', async ({ page }) => {
+test('boot does not change owner, palette, layer or detail', async ({ page }) => {
   // GDK-902 2026-09-15: was "does not change tab or detail", read off the
   // tab bar's aria-current. There are four pieces of navigation state now
   // and all four must stay put — including the palette, whose whole
   // contract is that it is dormant until the heading is tapped.
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   const state = async () => ({
     // The list owns the column: its pane is the visible one and it draws
     // rows, which only the list does.
@@ -277,7 +273,7 @@ test('disarmed boot does not change owner, palette, layer or detail', async ({ p
   expect(before.layers, 'nothing is pushed over the list').toBe(0)
   const scroller = page.locator('.pane:not(.off) main')
   const y0 = await scroller.evaluate((el) => el.scrollTop)
-  // Tour's first move is await wait(2200) then a scroll. Stay past that.
+  // Past the first sync and what it repaints.
   await page.waitForTimeout(3500)
   expect(await state()).toEqual(before)
   expect(await scroller.evaluate((el) => el.scrollTop)).toBe(y0)
@@ -295,7 +291,7 @@ test('viewport geometry at 402×874', async ({ page }) => {
     'page-detail',
     'search-empty',
     'search-results',
-    'pairing',
+    'settings',
     'issues-dark',
   ])
   /*
@@ -419,7 +415,7 @@ test('the keyboard band (?kb=300) is one number the scroller and the sheet both 
   // GDK-1971 — the covered band gets one owner, and this gate pins the two
   // surfaces that must read it. The band cannot be raised in Playwright
   // (Chromium has no software keyboard), so the rig boots with the ?kb=300
-  // probe — the same URL-param idiom ?hosted uses — and lib/keyboard.ts
+  // probe — and lib/keyboard.ts
   // answers 300px from it exactly as it would from the VisualViewport.
   //
   // All three measurements are taken and printed BEFORE any assertion, so a
@@ -427,7 +423,7 @@ test('the keyboard band (?kb=300) is one number the scroller and the sheet both 
   // unmodified tree printed var "" and both edges at ~874 against a band top
   // of 574.
   await page.goto('/?kb=300', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
 
   // (a) the root variable: bindKeyboardBand wrote the band on #app, where
   // every scroller and the sheet panel read it back as --keyboard-inset.

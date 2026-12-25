@@ -2,9 +2,8 @@ import { mount } from 'svelte'
 import './app.css'
 import App from './App.svelte'
 
-// Dev-only error surface: the packaged webview has no console a developer
-// can reach from the couch, and a white screen is not a diagnosis. Never
-// prints token values because no code path puts them in an Error message.
+// Dev-only error surface: a phone has no console a developer can
+// reach from the couch, and a white screen is not a diagnosis.
 if (import.meta.env.DEV) {
   const show = (msg: string) => {
     const el = document.createElement('pre')
@@ -21,11 +20,5 @@ if (import.meta.env.DEV) {
 const app = mount(App, {
   target: document.getElementById('app')!,
 })
-
-// Self-driving capture tour — armed only when the DEV URL has ?demo-tour
-// (see lib/demo-tour.ts). Static import keeps main.ts free of async top-level.
-if (import.meta.env.DEV) {
-  void import('./lib/demo-tour').then((m) => m.armDemoTourInDev())
-}
 
 export default app

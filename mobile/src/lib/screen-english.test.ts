@@ -41,14 +41,6 @@ const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 /** Files whose every literal is a refusal reason or a dev-rig string. */
 const EXEMPT_FILES = [
-  // Refusal `why:` reasons for deep links. Not screen copy by decision:
-  // App.svelte leaves onRefused unwired because "a refusal a user should
-  // read needs catalog keys in all three locales, which this round does not
-  // author" (App.svelte, deeplink wiring comment).
-  'lib/deeplink.ts',
-  // The dev-only capture tour (armed by ?demo-tour in dev): it types shell
-  // commands and narrates the take to the console. No user copy exists here.
-  'lib/demo-tour.ts',
   // The DEV-gated crash overlay: a <pre> dump of e.message/e.reason for a
   // developer whose webview has no console (the file's own header). "unhandled
   // rejection" is that dump's prefix line — console-class, never localized.
@@ -66,36 +58,6 @@ const OPT_OUT: { file: string; needle: string; why: string }[] = [
     file: 'screens/Settings.svelte',
     needle: ' · screen',
     why: 'dev-only viewport telemetry (same probe block)',
-  },
-  {
-    file: 'screens/Settings.svelte',
-    needle: 'this machine (dev proxy)',
-    why: 'label for the dev-proxy host row (endpoint ""), a surface a packaged phone never shows; the catalog has no key for it yet',
-  },
-  {
-    file: 'screens/Shell.svelte',
-    needle: 'this machine (dev proxy)',
-    why: 'same dev-proxy host label, same reason (Settings.svelte entry)',
-  },
-  {
-    file: 'lib/store.svelte.ts',
-    needle: 'This Mac (dev)',
-    why: 'the dev-proxy adoption meta label, shown only in dev-paired sessions; the catalog has no key for it yet',
-  },
-  {
-    file: 'screens/PairGate.svelte',
-    needle: 'dev: ',
-    why: 'dev diagnostics (IS_DEV-gated keychain probe), presence-only and never localized',
-  },
-  {
-    file: 'lib/terminal/transport.ts',
-    needle: 'shell websocket is not the paired origin',
-    why: 'thrown refusal reason (ORIGIN_MISMATCH), never rendered',
-  },
-  {
-    file: 'lib/terminal/transport.ts',
-    needle: 'shell endpoint is outside the app dialling scope',
-    why: 'thrown refusal reason (ENDPOINT_OUT_OF_SCOPE), never rendered',
   },
   {
     file: 'ui/KeyBar.svelte',

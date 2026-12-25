@@ -13,8 +13,6 @@ function fakeFetch(status: number, body: unknown): FetchLike {
   return async () => new Response(body === null ? null : JSON.stringify(body), { status })
 }
 
-const session = { endpoint: '', token: 'STD-token' }
-
 const REFUSAL = {
   error: 'assignee_changed',
   current_assignee: { account_id: 'acc-hc', display_name: '김현철' },
@@ -24,13 +22,12 @@ const REFUSAL = {
 describe('setAssignee 409 assignee_changed (write_issue.go handleAssignee)', () => {
   it('rejects with the code and carries the parsed body — code alone is not enough', async () => {
     await expect(
-      setAssignee('STD-1', 'acc-7', { session, fetchFn: fakeFetch(409, REFUSAL) }),
+      setAssignee('STD-1', 'acc-7', { fetchFn: fakeFetch(409, REFUSAL) }),
     ).rejects.toMatchObject({ code: 'assignee_changed', status: 409 })
   })
 
   it('assigneeStaleRefusal answers the holder and the refreshed row', async () => {
     const err = await setAssignee('STD-1', 'acc-7', {
-      session,
       fetchFn: fakeFetch(409, REFUSAL),
     }).catch((e: unknown) => e)
     const stale = assigneeStaleRefusal(err)
@@ -41,7 +38,6 @@ describe('setAssignee 409 assignee_changed (write_issue.go handleAssignee)', () 
 
   it('names nobody as null holderName, so the sheet paints the Unassigned label', async () => {
     const err = await setAssignee('STD-1', 'acc-7', {
-      session,
       fetchFn: fakeFetch(409, {
         error: 'assignee_changed',
         current_assignee: null,
@@ -53,7 +49,6 @@ describe('setAssignee 409 assignee_changed (write_issue.go handleAssignee)', () 
 
   it('a body without a row is not a stale refusal — the sheet falls back to errorMessage', async () => {
     const err = await setAssignee('STD-1', 'acc-7', {
-      session,
       fetchFn: fakeFetch(409, { error: 'assignee_changed', current_assignee: null }),
     }).catch((e: unknown) => e)
     expect(assigneeStaleRefusal(err)).toBeNull()
@@ -68,7 +63,6 @@ describe('setAssignee 409 assignee_changed (write_issue.go handleAssignee)', () 
 
   it('a success still answers the issue (the refusal changed nothing else)', async () => {
     const res = await setAssignee('STD-1', 'acc-7', {
-      session,
       fetchFn: fakeFetch(200, { issue: { issue_key: 'STD-1' } }),
     })
     expect(res.issue.issue_key).toBe('STD-1')

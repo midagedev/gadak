@@ -15,8 +15,6 @@
  *   C3 the <60s step is the catalog's time.justNow (the web's compact
  *      relative time reads the same key), never a hardcoded word
  *      → 'C3 the just-now step reads time.justNow'
- *   C4 offerExpiry (PairingTab) formats the locale's short date with year
- *      and answers '' for missing/junk input → 'C4 offerExpiry…'
  *   C5 junk input stays empty regardless of the asked locale
  *      → 'C5 junk input answers empty in every locale'
  *
@@ -31,7 +29,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { en, ja, ko } from '../../../web/src/lib/i18n/catalog'
-import { folioDate, offerExpiry, relTime } from './domain'
+import { folioDate, relTime } from './domain'
 import { initLocale, t } from './i18n'
 
 // Local-constructor fixtures converted with toISOString, which round-trips
@@ -39,7 +37,6 @@ import { initLocale, t } from './i18n'
 // trick) — the formatted output is then timezone-independent.
 const AUG12 = new Date(2026, 7, 12, 9, 0, 0).toISOString()
 const JUL1 = new Date(2026, 6, 1, 9, 0, 0).toISOString()
-const SEP9 = new Date(2026, 8, 9, 12, 0, 0).toISOString()
 const NOW = new Date(2026, 7, 12, 9, 0, 30) // 30s after AUG12
 
 describe('GDK-1704 locale date labels', () => {
@@ -55,10 +52,8 @@ describe('GDK-1704 locale date labels', () => {
   })
 
   it('C2 the en rendering is byte-identical to the old hardcoded output', () => {
-    // MONTHS spelled 'Aug 12' and the expiry said 'Sep 9, 2026'. If these
-    // move, the round changed en copy, which was never the intent.
+    // MONTHS spelled 'Aug 12'. If this moves, the round changed en copy, which was never the intent.
     expect(folioDate(AUG12, 'en')).toBe('Aug 12')
-    expect(offerExpiry(SEP9, 'en')).toBe('Sep 9, 2026')
   })
 
   it('C3 the just-now step reads time.justNow', () => {
@@ -69,17 +64,6 @@ describe('GDK-1704 locale date labels', () => {
     // …and the runtime reads it in the default locale (node: en — no
     // localStorage, no navigator).
     expect(relTime(AUG12, NOW)).toBe(en['time.justNow'])
-  })
-
-  it('C4 offerExpiry formats the locale’s short date and guards junk', () => {
-    // Year-month-day in the locale's own order and marks. Numerals are
-    // pinned; the marks are matched loosely because CI's CLDR is not the
-    // dev machine's (see QaImpact.date.test.ts C2).
-    expect(offerExpiry(SEP9, 'ko')).toMatch(/^2026\D+9\D+9\D*$/)
-    expect(offerExpiry(SEP9, 'ja')).toMatch(/^2026\D+9\D+9\D*$/)
-    expect(offerExpiry(SEP9, 'ko')).not.toBe(offerExpiry(SEP9, 'en'))
-    expect(offerExpiry('')).toBe('')
-    expect(offerExpiry('not-a-date')).toBe('')
   })
 
   it('C5 junk input answers empty in every locale', () => {

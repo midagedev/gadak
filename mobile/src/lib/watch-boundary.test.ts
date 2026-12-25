@@ -54,7 +54,6 @@ const HARNESS_PATHS: Array<[string, string]> = [
   ['capture-harness spec source', `${MOBILE}/shots/walk.spec.ts`],
   ['gate config', `${MOBILE}/playwright.config.ts`],
   ['capture-harness config', `${MOBILE}/shots.config.ts`],
-  ['tauri shell', `${MOBILE}/src-tauri/tauri.conf.json`],
 ]
 
 /**

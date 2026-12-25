@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setDemoSession } from './demo'
-import { setActiveHostId } from './hosts'
 import {
   CREATE_DRAFT_SUBJECT,
   MAX_DRAFTS,
@@ -11,13 +9,8 @@ import {
   saveDraft,
 } from './drafts'
 
-// The mem-storage convention of hosts.test.ts / host-keys.test.ts. Host ids
-// are real roster shapes — setActiveHostId ignores anything else.
-
 const mem = new Map<string, string>()
-const HOST_A = 'paired:0123abcd'
-const HOST_B = 'paired:89abcdef'
-const KEY_A = `gadak.drafts.v1@${HOST_A}`
+const KEY = 'gadak.drafts.v1'
 
 beforeEach(() => {
   mem.clear()
@@ -33,15 +26,12 @@ beforeEach(() => {
     key: () => null,
     length: 0,
   } as Storage
-  setDemoSession(false)
-  setActiveHostId(HOST_A)
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-09-14T00:00:00Z'))
 })
 
 afterEach(() => {
   vi.useRealTimers()
-  setDemoSession(false)
   mem.clear()
 })
 
@@ -81,7 +71,7 @@ describe('drafts — save/load/clear round-trip', () => {
     clearDraft('comment', 'NMA-1')
     clearDraft('description', 'NMA-2')
     expect(listDrafts()).toEqual([])
-    expect(mem.has(KEY_A)).toBe(false)
+    expect(mem.has(KEY)).toBe(false)
   })
 })
 
@@ -105,7 +95,7 @@ describe('drafts — the page comment kind (GDK-1873)', () => {
     saveDraft('page-comment', '524553', 'kept')
     // isDraftRow filters every read by the kind list: a kind missing from it
     // saves and never comes back, which this reads through the raw document.
-    const raw = JSON.parse(mem.get(KEY_A) as string) as { drafts: { kind: string }[] }
+    const raw = JSON.parse(mem.get(KEY) as string) as { drafts: { kind: string }[] }
     expect(raw.drafts.map((d) => d.kind)).toEqual(['page-comment'])
     expect(loadDraft('page-comment', '524553')).toBe('kept')
   })
@@ -114,7 +104,7 @@ describe('drafts — the page comment kind (GDK-1873)', () => {
     saveDraft('page-comment', '491848', 'something')
     saveDraft('page-comment', '491848', '  \n ')
     expect(loadDraft('page-comment', '491848')).toBeNull()
-    expect(mem.has(KEY_A)).toBe(false)
+    expect(mem.has(KEY)).toBe(false)
   })
 })
 
@@ -144,7 +134,7 @@ describe('drafts — the create sheet’s two kinds (GDK-1871)', () => {
     // new members are in that list, not only in the type.
     saveDraft('create-summary', 'NMB-194', 'kept')
     saveDraft('create-description', 'NMB-194', 'also kept')
-    const raw = JSON.parse(mem.get(KEY_A) as string) as { drafts: { kind: string }[] }
+    const raw = JSON.parse(mem.get(KEY) as string) as { drafts: { kind: string }[] }
     expect(raw.drafts.map((d) => d.kind).sort()).toEqual(['create-description', 'create-summary'])
     expect(loadDraft('create-summary', 'NMB-194')).toBe('kept')
     expect(loadDraft('create-description', 'NMB-194')).toBe('also kept')
@@ -157,40 +147,9 @@ describe('drafts — the create sheet’s two kinds (GDK-1871)', () => {
   })
 })
 
-describe('drafts — host namespacing', () => {
-  it('two hosts never see each other’s drafts; the bare key serves a null host', () => {
-    saveDraft('comment', 'NMA-1', 'from A')
-    setActiveHostId(HOST_B)
-    expect(loadDraft('comment', 'NMA-1')).toBeNull()
-    saveDraft('comment', 'NMA-1', 'from B')
-    expect(loadDraft('comment', 'NMA-1')).toBe('from B')
-    setActiveHostId(HOST_A)
-    expect(loadDraft('comment', 'NMA-1')).toBe('from A')
-    expect(mem.has(KEY_A)).toBe(true)
-    expect(mem.has(`gadak.drafts.v1@${HOST_B}`)).toBe(true)
-
-    setActiveHostId(null)
-    expect(loadDraft('comment', 'NMA-1')).toBeNull()
-    saveDraft('comment', 'NMA-1', 'legacy')
-    expect(mem.has('gadak.drafts.v1')).toBe(true)
-  })
-})
-
-describe('drafts — a composer that outlives a host switch (GDK-2204)', () => {
-  it('writes and clears under the host it was opened on', () => {
-    saveDraft('comment', 'NMA-1', 'typed on A', { host: HOST_A })
-    setActiveHostId(HOST_B)
-    saveDraft('comment', 'NMA-1', 'more on A', { host: HOST_A })
-    expect(loadDraft('comment', 'NMA-1')).toBeNull()
-    clearDraft('comment', 'NMA-1', HOST_A)
-    setActiveHostId(HOST_A)
-    expect(loadDraft('comment', 'NMA-1')).toBeNull()
-  })
-})
-
 describe('drafts — what a description draft was written over (GDK-2201)', () => {
   it('comes back with the text; a draft without one says so', () => {
-    saveDraft('description', 'NMA-1', 'mine', { base: '' })
+    saveDraft('description', 'NMA-1', 'mine', '')
     expect(loadDraftBase('description', 'NMA-1')).toBe('')
     saveDraft('description', 'NMA-2', 'mine')
     expect(loadDraftBase('description', 'NMA-2')).toBeNull()
@@ -236,51 +195,36 @@ describe('drafts — empty text is a clear', () => {
     expect(loadDraft('comment', 'NMA-1')).toBeNull()
     saveDraft('summary', 'NMA-9', '')
     expect(listDrafts()).toEqual([])
-    expect(mem.has(KEY_A)).toBe(false)
-  })
-})
-
-describe('drafts — the demo session never touches storage', () => {
-  it('writes nothing, reads nothing, clears nothing while the demo is active', () => {
-    saveDraft('comment', 'NMA-1', 'real host draft')
-    setDemoSession(true)
-    saveDraft('comment', 'DEMO-1', 'typed in the demo')
-    // Only the real host's document — mem also holds the active-host pointer.
-    expect([...mem.keys()].filter((k) => k.startsWith('gadak.drafts.'))).toEqual([KEY_A])
-    expect(loadDraft('comment', 'NMA-1')).toBeNull() // a real draft never shows in the demo
-    expect(listDrafts()).toEqual([])
-    clearDraft('comment', 'NMA-1')
-    setDemoSession(false)
-    expect(loadDraft('comment', 'NMA-1')).toBe('real host draft')
+    expect(mem.has(KEY)).toBe(false)
   })
 })
 
 describe('drafts — corrupt or foreign storage', () => {
   it('unparseable bytes read as no drafts and a read leaves them byte-identical', () => {
-    mem.set(KEY_A, '{not json')
+    mem.set(KEY, '{not json')
     expect(loadDraft('comment', 'NMA-1')).toBeNull()
     expect(listDrafts()).toEqual([])
-    expect(mem.get(KEY_A)).toBe('{not json')
+    expect(mem.get(KEY)).toBe('{not json')
   })
 
   it('a save replaces unparseable bytes, so one bad write does not brick drafts', () => {
-    mem.set(KEY_A, '{not json')
+    mem.set(KEY, '{not json')
     saveDraft('comment', 'NMA-1', 'fresh')
     expect(loadDraft('comment', 'NMA-1')).toBe('fresh')
   })
 
   it('a doc of a schema this build does not speak reads as no drafts and is never overwritten', () => {
     const future = JSON.stringify({ schema: 99, drafts: [{ future: true }] })
-    mem.set(KEY_A, future)
+    mem.set(KEY, future)
     expect(loadDraft('comment', 'NMA-1')).toBeNull()
     saveDraft('comment', 'NMA-1', 'from an old build')
     clearDraft('comment', 'NMA-1')
-    expect(mem.get(KEY_A)).toBe(future)
+    expect(mem.get(KEY)).toBe(future)
   })
 
   it('drops malformed rows inside a well-formed doc instead of failing the read', () => {
     mem.set(
-      KEY_A,
+      KEY,
       JSON.stringify({
         schema: 1,
         drafts: [{ kind: 'comment', issueKey: 'NMA-1', text: 'ok', updatedAt: 'x' }, { kind: 'bogus' }, 7],

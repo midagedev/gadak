@@ -78,10 +78,9 @@
 </script>
 
 {#if part === 'picker'}
-  <!-- A web file input inside WKWebView opens the native sheet (Photo
-       Library / Take Photo / Choose File) with no Tauri plugin, which is why
-       there is no picker code on either screen — only a button that clicks
-       this. `hidden`, never a sized transparent box: the viewport gate counts
+  <!-- On a phone a file input opens the system's own sheet (Photo Library /
+       Take Photo / Choose File), so there is no picker code on either
+       screen — only a button that clicks this. `hidden`, never a sized transparent box: the viewport gate counts
        every input that paints, and this one must not be one of them. -->
   <input
     bind:this={picker}

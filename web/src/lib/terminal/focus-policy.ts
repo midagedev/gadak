@@ -26,7 +26,7 @@
  * So the rule is the narrow one: the attach-time focus is for pointers that
  * came with a keyboard. A coarse pointer gets focus from its own tap, which
  * is the terminal's own path and the one the probe measured working — and the same
- * split the phone app already lives by (`mobile/src/screens/Shell.svelte`
+ * split the phone page already lives by (`mobile/src/screens/Shell.svelte`
  * answers onAttached with `renderer.reset()`, never a focus, and focuses
  * its field from `onHostPointerDown`).
  *

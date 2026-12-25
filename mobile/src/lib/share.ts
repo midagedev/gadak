@@ -2,7 +2,7 @@
  * Share an issue key from the detail screen (GDK-877).
  *
  * Runes-free: this module builds the payload and picks the road; the screen
- * hands it the platform pieces (navigator.share when the webview has one,
+ * hands it the platform pieces (navigator.share when the browser has one,
  * the clipboard, the toast callbacks). Two roads, one payload:
  *
  *   navigator.share present → the OS share sheet (text = "<KEY> <summary>",
@@ -13,16 +13,7 @@
  *   absent                  → clipboard copy of the same words, announced
  *                              on the app toast host with the copy toast
  *                              the link taps already use (GDK-1504).
- *
- * The absolute boundary (DESIGN.md §5, lib/offer.ts): a pairing offer is a
- * credential and never reaches a share path. buildSharePayload is the
- * single door, and it refuses anything offer-shaped — a subject carrying
- * offer fields, or any string that decodes as an offer. The refusal is a
- * thrown error, not a stripped field, so a caller cannot half-share by
- * accident. The error text never quotes the input.
  */
-
-import { decodeOffer } from './offer'
 
 /** The row fields the share reads. `url` is the origin's own page when
  *  the mirror stored one (items.url, verbatim). */
@@ -41,54 +32,17 @@ export interface SharePayload {
 
 export class ShareRefused extends Error {}
 
-/** Issue key shape — the same regex adf-links.ts and deeplink.ts use:
+/** Issue key shape — the same regex adf-links.ts uses:
  *  letters before the dash, digits after. */
 const ISSUE_KEY = /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/
 const ABSOLUTE_HTTP = /^https?:\/\//i
-/** Field names an offer document carries (offer.ts). A subject with any
- *  of these is not an issue — refuse before reading anything else. */
-const OFFER_FIELDS = ['token', 'tokens', 'endpoint', 'expires_at', 'label', 'v'] as const
-/** A whitespace-free run long enough to be a base64url offer document. The
- *  smallest valid v1 vector is well over this; issue keys and words are
- *  well under it, so scanning only these keeps the check cheap. */
-const OFFER_BLOB = /[A-Za-z0-9_=-]{40,}/g
-
-/** True when `s` — whole, or any base64url-looking run inside it — decodes
- *  as a pairing offer. A decode failure means "not an offer", nothing more. */
-export function looksLikeOffer(s: string): boolean {
-  const candidates = [s.trim(), ...(s.match(OFFER_BLOB) ?? [])]
-  for (const c of candidates) {
-    if (c === '') continue
-    try {
-      decodeOffer(c)
-      return true
-    } catch {
-      // not an offer; keep looking
-    }
-  }
-  return false
-}
-
-/**
- * The payload for one issue. Throws ShareRefused when the subject is not
- * an issue row (bad key shape, offer fields present) or when any string it
- * carries decodes as a pairing offer.
- */
+/** The payload for one issue. Throws ShareRefused when the subject is not an
+ *  issue row, or its url is not a page. */
 export function buildSharePayload(subject: ShareSubject): SharePayload {
-  if (typeof subject !== 'object' || subject === null) {
-    throw new ShareRefused('share: not an issue')
-  }
-  const rec = subject as unknown as Record<string, unknown>
-  for (const f of OFFER_FIELDS) {
-    if (f in rec) throw new ShareRefused('share: refused — subject carries a credential field')
-  }
-  const key = String(rec.issue_key ?? '').trim()
+  const key = String(subject.issue_key ?? '').trim()
   if (!ISSUE_KEY.test(key)) throw new ShareRefused('share: refused — not an issue key')
-  const summary = String(rec.summary ?? '').trim()
-  const url = typeof rec.url === 'string' ? rec.url.trim() : ''
-  for (const s of [key, summary, url]) {
-    if (looksLikeOffer(s)) throw new ShareRefused('share: refused — the text is a pairing offer')
-  }
+  const summary = String(subject.summary ?? '').trim()
+  const url = (subject.url ?? '').trim()
   if (url !== '' && !ABSOLUTE_HTTP.test(url) && !url.startsWith('/')) {
     // A non-http scheme (gadak://, javascript:) is never a share url.
     throw new ShareRefused('share: refused — the url is not an origin page')
@@ -110,7 +64,7 @@ export function clipboardText(p: SharePayload): string {
 export type ShareOutcome = 'shared' | 'cancelled' | 'copied' | 'copyFailed'
 
 export interface ShareDeps {
-  /** navigator.share bound to navigator, or undefined when the webview
+  /** navigator.share bound to navigator, or undefined when the browser
    *  has none — feature detection is the caller's, so a test can stand in
    *  either platform. */
   share?: (data: SharePayload) => Promise<void>

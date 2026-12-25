@@ -133,8 +133,8 @@ describe('GDK-1109 chrome-variable parity (protocol ⟷ app.css ⟷ renderers)',
    * GDK-1156: both renderers must be wired to the shared watcher, not just
    * able to be. The behaviour is held in a real browser by
    * e2e/terminal-theme.spec.ts — but that spec drives the WEB pane, and the
-   * phone has no equivalent harness (its e2e runs the unpaired three-tab
-   * shell, where no terminal is constructed at all). So the phone's half is
+   * phone has no equivalent harness (its e2e never flips the theme under an
+   * open terminal). So the phone's half is
    * pinned the same way its variable names already are: by source, here,
    * next to the list it shares. A renderer that goes back to reading the
    * chrome once fails this before anyone flips a phone to dark at sunset.

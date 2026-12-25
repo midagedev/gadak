@@ -112,12 +112,16 @@ hard-won 목록)와 `AGENTS.md`(기여 계약)·`docs/MIRROR.md`(스키마·SQL 
   실패가 경로 형식 문제처럼 읽힌다).
 - 웹: `make typecheck` (svelte-check). e2e: Playwright, CI 세트는
   `e2e/*.spec.ts`(demo/·hosted/·perf/ 제외 — `e2e/playwright.config.ts`).
+- **폰은 웹이다 — 네이티브 앱은 없다** (사용자 결정 2026-12-25, GDK-2267).
+  `mobile/`은 `gadak serve`가 `/m/`에서 내주는 폰용 페이지이고, iOS 앱 코드·
+  TestFlight 경로·앱 전용 페어링은 지웠다. 네이티브 셸·푸시·위젯을 전제로 한
+  작업을 새로 만들지 않는다.
 - **`mobile/`은 루트 게이트가 보지 않는다** — 자기 tsconfig·자기 lockfile을
   갖고 있으면서 `web/src/lib`을 직접 import한다. **`lib` 둘만이 아니다**:
   2026-09-29 실측으로 24개다(`adf`·`api`·`issue-group`·`issue-sort`·
   `keyboard`·`person-match`·`types`·`url-state`·`view-config`·`terminal/`·
   `i18n/` …) 그리고 `web/src/app.css`. **`web/src/lib` 아래 무엇이든 건드렸으면**
-  `cd mobile && npm test && npm run check && npm run lint:ios`도 게이트다.
+  `cd mobile && npm test && npm run check && npm run lint:css`도 게이트다.
   세는 명령은 하나다 —
   `grep -rhoE "web/src/[A-Za-z0-9/_.-]+" mobile/src mobile/e2e | sort -u`.
   이 문장이 "둘"이라고 말하는 동안 `tools/ci-filter.sh`의 mobile 표도 둘만
@@ -132,7 +136,7 @@ hard-won 목록)와 `AGENTS.md`(기여 계약)·`docs/MIRROR.md`(스키마·SQL 
   게이트다** — `mobile/e2e/`(Playwright, 402×874 + 셸 6종)는 위 세 명령이
   전혀 보지 않는데 CI Mobile 잡은 돌린다 (2026-08-29: dev 셸 자동 채택이
   당시의 "페어링 없으면 탭 3개" 계약을 깼고, 로컬 go·web e2e 378·mobile
-  vitest·check·lint:ios가 전부 초록인 채로 CI에서 8개가 빨갰다 — 탭 바 자체는
+  vitest·check·lint:css가 전부 초록인 채로 CI에서 8개가 빨갰다 — 탭 바 자체는
   GDK-902 로 사라졌고 지금 진입은 팔레트다. 사건이 말하는 것은 그 계약이
   아니라 **그 게이트만 보는 축이 있다**는 것이다). 반대 방향도 있다:
   **폰에서 i18n 키의 마지막 사용처를 지우면 웹 `npm run test:unit`이
@@ -146,13 +150,9 @@ hard-won 목록)와 `AGENTS.md`(기여 계약)·`docs/MIRROR.md`(스키마·SQL 
   약 1분(빌드 포함) — 병렬 라운드에는 스펙에 포트 쌍을 명시 배정.
 - **브랜드 마크(`docs/media/logo.png`)를 건드렸으면 `make brand`가 게이트다.**
   데스크톱은 빌드 때 그 로고를 리사이즈하니 새 마크를 자동으로 집지만, 폰
-  아이콘은 생성해 커밋하는 파일이라 따라오지 않는다 — 2026-08-27까지 폰은
-  스캐폴드 기본 아이콘을 달고 있었다. 재생성 없이 커밋하면
-  `tools/check-brand-icons.sh`(CI Mobile 잡)가 빨강이다. iOS 세트는 트리에
-  사본이 둘(`mobile/src-tauri/icons/ios/`와
-  `mobile/src-tauri/gen/apple/Assets.xcassets/`)이고 `tauri icon`은 후자만
-  쓴다 — `tools/brand/mobile-icons.sh`가 앞쪽을 미러링하고, 게이트가 둘의
-  일치를 잰다.
+  페이지의 홈 화면 아이콘(`mobile/public/icons/`)은 생성해 커밋하는 파일이라
+  따라오지 않는다. 만드는 것은 `tools/brand/phone-icons.sh`이고, 재생성 없이
+  커밋하면 `tools/check-brand-icons.sh`(CI Mobile 잡)가 빨강이다.
 - **e2e 직렬화의 실체는 락 파일이 아니라 포트다** — 그리고 포트의 단일
   소유자는 `GADAK_E2E_PORT`(기본 7877, `e2e/helpers.ts` `e2eServePort()`)다.
   홈은 포트별로 격리된다(`e2e/.tmp/home-<port>`) — GDK-672 랜딩으로 **서로
@@ -306,13 +306,6 @@ hard-won 목록)와 `AGENTS.md`(기여 계약)·`docs/MIRROR.md`(스키마·SQL 
 - brew: `gadak` = **macOS 앱 cask**(CLI 포함, v0.14부터 tap에 게시),
   `gadak-cli` = CLI formula(리눅스 포함). 문서의 설치 명령은 태그와 동시
   교체.
-- **폰 앱(mobile/)의 TestFlight 내부 배포는 한 줄이다**:
-  `cd mobile && scripts/testflight-upload.sh --bump` — 게이트 → `tauri ios
-  build` → **`.ipa` 계약 검증 9항목** → `altool` 업로드 → 처리 대기 →
-  `artifacts/app-store/`에 영수증. 계정 소유자 웹 단계(그룹 배정·계약 갱신
-  동의)와 rust 툴체인 함정은 `docs/runbooks/testflight-release.md`가 정본.
-  자격증명은 `~/.appstoreconnect`(레포 밖). 공개 스토어 제출은 여전히 별개
-  판단이고 리뷰어 데모 경로가 선행 조건이다(GDK-805).
 - 에이전트 온보딩은 **skill-first**: 셸 있는 호스트는 `gadak skill install
   [client]` — claude(기본)·codex·agents(`~/.agents/skills`, agentskills 계열
   전부)·cursor·gemini·opencode·grok, 전부 같은 SKILL.md가 호스트별 경로에

@@ -226,8 +226,6 @@ test(`phone clip (${mediaLocale})`, async ({ page }, testInfo) => {
   await page.addInitScript((code) => localStorage.setItem('gadak_locale', code), mediaLocale)
 
   /* ── beat 1: the list ── */
-  // No ?demo-tour: the tour would move the app out from under the camera
-  // (GDK-869).
   await page.goto('/', { waitUntil: 'domcontentloaded' })
   await zoomToScale(page)
   await page.locator('h1 button.scope').waitFor()

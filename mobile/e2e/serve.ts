@@ -85,8 +85,7 @@ function tmpDir(env: NodeJS.ProcessEnv = process.env): string {
 /**
  * Where the gate's bundle is built and served from.
  *
- * Under TMPDIR, not mobile/dist: tauri.conf.json frontendDist is "../dist",
- * so a gate artifact parked there would ride into a packaged build. Keyed by
+ * Under TMPDIR, keyed by
  * UI port so two gates never write each other's bytes, and re-emptied on
  * every build so nothing survives a run it did not belong to.
  */

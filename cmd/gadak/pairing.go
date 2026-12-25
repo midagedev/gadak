@@ -3,9 +3,9 @@ package main
 // gadak pairing — device tokens for the home serve's gated surfaces. An
 // origin-scope token rides the origin passthrough (GDK-433): the remote
 // side consumes the mint output with `gadak init --pairing-code`. A
-// serve-scope token (GDK-797) opens the mirror REST a phone
-// companion reads — bootstrap, detail, search, feed, and the
-// comment/transition writes — and nothing else. A terminal-scope token
+// serve-scope token (GDK-797) opens the mirror REST —
+// bootstrap, detail, search, feed, and the writes — to a REST client, and
+// nothing else. A phone needs no token: it opens the serve in its browser. A terminal-scope token
 // (GDK-863) opens a shell on this machine — the terminal pane — and
 // nothing else; it is never a default, and revoking it closes the shells
 // it opened. While any active token exists, all three surfaces require
@@ -14,10 +14,9 @@ package main
 //
 // GDK-1047 moved the flow itself (validation, endpoint resolution, the
 // mint, the offer encode, the _home routing-token guard, list row
-// shaping, the QR encodings) into internal/pairflow so the desktop app's
-// Devices tab runs the identical flow. This file keeps what is
-// CLI-shaped only: flag parsing, the stdout/stderr contracts, the hints,
-// and the terminal QR renderer (qr.go).
+// shaping) into internal/pairflow so the desktop app's Devices tab runs the
+// identical flow. This file keeps what is CLI-shaped only: flag parsing, the
+// stdout/stderr contracts, and the hints.
 
 import (
 	"context"
@@ -42,7 +41,7 @@ import (
 	"github.com/midagedev/gadak/internal/store"
 )
 
-const pairingUsage = "usage: gadak pairing mint --label NAME [--scope origin|serve|terminal|comma list, e.g. serve,terminal] [--ttl 90d] [--endpoint URL] [--no-qr] [--json] | pairing list [--json] | pairing revoke <label|hash-prefix>"
+const pairingUsage = "usage: gadak pairing mint --label NAME [--scope origin|serve|terminal|comma list, e.g. serve,terminal] [--ttl 90d] [--endpoint URL] [--json] | pairing list [--json] | pairing revoke <label|hash-prefix>"
 
 // pairingRevokeUsage is the revoke selector: exact label, or a hash prefix
 // of at least minPrefix (8) hex characters — pairing list prints 8, longer
@@ -84,11 +83,13 @@ func pairingMint(args []string) error {
 	// The 90-day default has one owner: pairflow.DefaultTTL.
 	ttlDefault := pairflow.DefaultTTLFlag()
 	label := fs.String("label", "", "device name shown in `gadak pairing list` (required)")
-	scope := fs.String("scope", "origin", "what the token opens: origin = origin passthrough for a paired gadak (default), serve = the mirror REST for a paired client (a phone companion), terminal = a shell on this machine (never a default — see `gadak help pairing`); a comma list (serve,terminal) mints one token per scope into one offer — one scan pairs the whole device")
+	scope := fs.String("scope", "origin", "what the token opens: origin = origin passthrough for a paired gadak (default), serve = the mirror REST for a REST client on another machine, terminal = a shell on this machine (never a default — see `gadak help pairing`); a comma list (serve,terminal) mints one token per scope into one offer")
 	ttlFlag := fs.String("ttl", ttlDefault, "token lifetime: <N><d|h|m|s>, e.g. 90d or 12h")
 	endpoint := fs.String("endpoint", "", "URL remote devices reach this serve at (default: this machine's live serve address — refused when that is loopback, which it is unless serve runs --allow-remote)")
 	asJSON := fs.Bool("json", false, "emit JSON")
-	noQR := fs.Bool("no-qr", false, "skip the scannable QR mint draws below the offer line (drawn only when stderr is a terminal; --json, NO_COLOR, and TERM=dumb never draw one)")
+	// Scripts written while mint drew a QR for the phone app pass this
+	// (docs/runbooks taught it); refusing it now would break them (GDK-2267).
+	_ = fs.Bool("no-qr", false, "accepted and ignored: mint draws no QR")
 	if _, err := parseAround(fs, args); err != nil {
 		return err
 	}
@@ -134,7 +135,7 @@ func pairingMint(args []string) error {
 		if res.LoopbackWarning {
 			fmt.Fprintf(os.Stderr, "warning: endpoint %s is loopback — only a device on this machine can reach it; a remote device needs --endpoint with your tailnet URL (e.g. https://<machine>.<tailnet>.ts.net)\n", res.Endpoint)
 		}
-		if outErr := writePairingMintOutput(*asJSON, *noQR, res); outErr != nil {
+		if outErr := writePairingMintOutput(*asJSON, res); outErr != nil {
 			return outErr
 		}
 	}
@@ -204,12 +205,9 @@ var tailnetStatusJSON = func() ([]byte, error) {
 // The revoke prescription names the label for a multi-scope device (a
 // hash prefix would revoke only one of its tokens, leaving the device
 // half-paired) and the hash prefix for a single-scope mint, which is the
-// tighter selector when the label might be re-minted. On a terminal the
-// offer is also drawn as a scannable QR after the hints (GDK-1047) —
-// decoration on top of the contract, never part of it: it cannot fail
-// the mint, and `_home` rotation (pairingMintHome) never reaches this
-// function.
-func writePairingMintOutput(asJSON, noQR bool, res pairflow.MintResult) error {
+// tighter selector when the label might be re-minted. `_home` rotation
+// (pairingMintHome) never reaches this function.
+func writePairingMintOutput(asJSON bool, res pairflow.MintResult) error {
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetEscapeHTML(false)
@@ -241,15 +239,6 @@ func writePairingMintOutput(asJSON, noQR bool, res pairflow.MintResult) error {
 		fmt.Fprintf(os.Stderr, "paired device %q — offer reusable until %s; revoke with: gadak pairing revoke %s\n",
 			res.Label, res.ExpiresAt, res.Meta.Hash[:8])
 	}
-	if shouldDrawQR(pairingStderrIsTerminal(), noQR, asJSON,
-		os.Getenv("NO_COLOR") != "", os.Getenv("TERM") == "dumb") {
-		// The QR's own errors (a fixed "content too long" class string
-		// from the library — never the payload) cannot fail a mint that
-		// already printed its offer.
-		if err := drawPairingQR(os.Stderr, res.Offer, pairingTerminalWidth()); err != nil {
-			fmt.Fprintf(os.Stderr, "pairing: QR not drawn (%v) — the offer line on stdout is unaffected\n", err)
-		}
-	}
 	return nil
 }
 
@@ -266,10 +255,10 @@ func pairingMintRemoteHint(label string) string {
 }
 
 // pairingMintServeHint names the surface a serve token opens, so the offer
-// line is not pasted where an origin-scope offer belongs: a phone
-// companion is a REST client, not a second gadak workspace.
+// line is not pasted where an origin-scope offer belongs: what holds a serve
+// token is a REST client, not a second gadak workspace.
 func pairingMintServeHint() string {
-	return "this is a serve token: in the phone app it opens this serve's mirror API (reads + comment/transition writes) and nothing else"
+	return "this is a serve token: it opens this serve's mirror API (reads and writes) to a REST client that sends it as a Bearer, and nothing else.\na phone needs none: open this serve in its browser at /m/"
 }
 
 // pairingMintTerminalHint names what a terminal token opens, and says the

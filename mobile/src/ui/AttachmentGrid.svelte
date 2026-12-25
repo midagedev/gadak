@@ -121,9 +121,7 @@
   const split = $derived(partitionAttachments(attachments, statusOf))
 
   /*
-   * The same road AdfBody's prime pass takes and for the same reason: the
-   * renderer's `/api/v1/…` path is a real URL only behind the dev proxy, so
-   * the packaged app must dial it itself with the bearer attached. One URL
+   * The same road AdfBody's prime pass takes and for the same reason. One URL
    * join for the whole app — lib/attach.ts's attachmentPath (GDK-1872 part 2)
    * — and a row it answers null for is a row this app cannot reach, which is
    * a demotion to the ledger, not a broken image.

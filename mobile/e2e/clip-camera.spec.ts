@@ -1,7 +1,7 @@
 import { expect, test } from './helpers'
 import { UI_ORIGIN } from './serve'
 import { CLIP_SCALE, CLIP_VIEWPORT } from '../clip.config'
-import { openPalette, waitPaired } from './nav'
+import { openPalette, waitList } from './nav'
 import type { Browser, Page } from '@playwright/test'
 
 /*
@@ -43,7 +43,7 @@ async function measure(page: Page, divideBy: number): Promise<Boxes> {
       document.documentElement.style.zoom = String(z)
     }, divideBy)
   }
-  await waitPaired(page)
+  await waitList(page)
   await page.locator('.pane:not(.off) [data-testid="sprint-line"]').waitFor()
 
   const read = async (selector: string): Promise<{ x: number; y: number; w: number; h: number }> => {

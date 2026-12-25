@@ -310,7 +310,7 @@ func TestPairingMintDefaultsToOriginScope(t *testing.T) {
 	}
 }
 
-// A serve-scope offer is consumed by the phone companion, not by
+// A serve-scope offer is consumed by a REST client, not by
 // `init --pairing-code` — that consumes origin-scope offers, and a serve
 // token cannot ride the passthrough. The stderr hint must not send the
 // user to init.

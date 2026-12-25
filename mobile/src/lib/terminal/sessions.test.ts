@@ -28,9 +28,6 @@ import {
  * call, so no server, no socket and no shell are involved.
  */
 
-const TOKEN = '<terminal-token>'
-const session = { endpoint: 'https://home.example.ts.net', token: TOKEN }
-
 function fakeFetch(
   status: number,
   body: unknown,
@@ -44,10 +41,6 @@ function fakeFetch(
   return { fn, calls }
 }
 
-function bearer(init: RequestInit): string | undefined {
-  return (init.headers as Record<string, string> | undefined)?.Authorization
-}
-
 describe('listSessions', () => {
   it('GETs the roster and carries the row fields the strip reads', async () => {
     // term.Info, not the four-field shape the phone used to declare: the
@@ -58,43 +51,40 @@ describe('listSessions', () => {
         { id: 'b', seq: 2, issue_key: 'GDK-1497', needs_attention: true },
       ],
     })
-    const rows = await listSessions(session, fn)
+    const rows = await listSessions(fn)
     expect(rows.map((r) => r.id)).toEqual(['a', 'b'])
     expect(rows[0].name).toBe('build')
     expect(rows[1].issue_key).toBe('GDK-1497')
     expect(rows[1].needs_attention).toBe(true)
     expect(calls[0].init.method ?? 'GET').toBe('GET')
     expect(calls[0].url).toContain('/api/v1/terminal/sessions/')
-    expect(calls[0].url).not.toContain(TOKEN)
-    expect(bearer(calls[0].init)).toBe(`Bearer ${TOKEN}`)
   })
 
   it('reads an absent sessions field as an empty roster', async () => {
     const { fn } = fakeFetch(200, {})
-    expect(await listSessions(session, fn)).toEqual([])
+    expect(await listSessions(fn)).toEqual([])
   })
 })
 
 describe('renameSession', () => {
   it('POSTs {name} to sessions/{id}/name/ and returns the updated row', async () => {
     const { fn, calls } = fakeFetch(200, { id: 'a', seq: 1, name: 'build' })
-    const row = await renameSession('a', 'build', session, fn)
+    const row = await renameSession('a', 'build', fn)
     expect(row.name).toBe('build')
     expect(calls[0].init.method).toBe('POST')
     expect(calls[0].url).toContain('/api/v1/terminal/sessions/a/name/')
     expect(calls[0].init.body).toBe('{"name":"build"}')
-    expect(bearer(calls[0].init)).toBe(`Bearer ${TOKEN}`)
   })
 
   it('clears with an empty name — the server reads empty as "no label"', async () => {
     const { fn, calls } = fakeFetch(200, { id: 'a', seq: 1 })
-    await renameSession('a', '', session, fn)
+    await renameSession('a', '', fn)
     expect(calls[0].init.body).toBe('{"name":""}')
   })
 
   it('percent-encodes the id', async () => {
     const { fn, calls } = fakeFetch(200, { id: 'a/b' })
-    await renameSession('a/b', 'x', session, fn)
+    await renameSession('a/b', 'x', fn)
     expect(calls[0].url).toContain('/api/v1/terminal/sessions/a%2Fb/name/')
   })
 })
@@ -102,7 +92,7 @@ describe('renameSession', () => {
 describe('bindSessionIssue', () => {
   it('POSTs {issue_key} to sessions/{id}/issue/ — snake_case, as the server reads it', async () => {
     const { fn, calls } = fakeFetch(200, { id: 'a', issue_key: 'GDK-1497' })
-    const row = await bindSessionIssue('a', 'GDK-1497', session, fn)
+    const row = await bindSessionIssue('a', 'GDK-1497', fn)
     expect(row.issue_key).toBe('GDK-1497')
     expect(calls[0].init.method).toBe('POST')
     expect(calls[0].url).toContain('/api/v1/terminal/sessions/a/issue/')
@@ -114,13 +104,13 @@ describe('bindSessionIssue', () => {
     // it never checks it against the mirror, so ' gdk-1497 ' would become a
     // binding no card-to-shell join can ever match.
     const { fn, calls } = fakeFetch(200, { id: 'a', issue_key: 'GDK-1497' })
-    await bindSessionIssue('a', '  gdk-1497 ', session, fn)
+    await bindSessionIssue('a', '  gdk-1497 ', fn)
     expect(calls[0].init.body).toBe('{"issue_key":"GDK-1497"}')
   })
 
   it('clears the binding with an empty key', async () => {
     const { fn, calls } = fakeFetch(200, { id: 'a' })
-    await bindSessionIssue('a', '', session, fn)
+    await bindSessionIssue('a', '', fn)
     expect(calls[0].init.body).toBe('{"issue_key":""}')
   })
 })
@@ -128,7 +118,7 @@ describe('bindSessionIssue', () => {
 describe('placeSessionInput', () => {
   it('POSTs {text} to sessions/{id}/input/ and returns the placed byte count', async () => {
     const { fn, calls } = fakeFetch(200, { placed: 7 })
-    expect(await placeSessionInput('a', 'ls -la', session, fn)).toBe(7)
+    expect(await placeSessionInput('a', 'ls -la', fn)).toBe(7)
     expect(calls[0].init.method).toBe('POST')
     expect(calls[0].url).toContain('/api/v1/terminal/sessions/a/input/')
     expect(calls[0].init.body).toBe('{"text":"ls -la"}')
@@ -136,7 +126,7 @@ describe('placeSessionInput', () => {
 
   it('refuses a newline before dialling — this route places a line, it does not run one', async () => {
     const { fn, calls } = fakeFetch(200, { placed: 0 })
-    await expect(placeSessionInput('a', 'ls\n', session, fn)).rejects.toMatchObject({
+    await expect(placeSessionInput('a', 'ls\n', fn)).rejects.toMatchObject({
       code: 'input_not_a_line',
     })
     // Nothing reached the wire: the refusal is the client's, not a round trip.
@@ -145,9 +135,9 @@ describe('placeSessionInput', () => {
 
   it('refuses an empty line and one past the server bound, without dialling', async () => {
     const { fn, calls } = fakeFetch(200, { placed: 0 })
-    await expect(placeSessionInput('a', '   ', session, fn)).rejects.toBeInstanceOf(ApiError)
+    await expect(placeSessionInput('a', '   ', fn)).rejects.toBeInstanceOf(ApiError)
     await expect(
-      placeSessionInput('a', 'x'.repeat(TERMINAL_INPUT_MAX_BYTES + 1), session, fn),
+      placeSessionInput('a', 'x'.repeat(TERMINAL_INPUT_MAX_BYTES + 1), fn),
     ).rejects.toMatchObject({ code: 'input_too_long' })
     expect(calls).toHaveLength(0)
   })
@@ -164,7 +154,7 @@ describe('placeSessionInput', () => {
 describe('deleteSession', () => {
   it('DELETEs sessions/{id}/ and reads 204 No Content as success', async () => {
     const { fn, calls } = fakeFetch(204, null)
-    await expect(deleteSession('a', session, fn)).resolves.toBeUndefined()
+    await expect(deleteSession('a', fn)).resolves.toBeUndefined()
     expect(calls[0].init.method).toBe('DELETE')
     expect(calls[0].url).toContain('/api/v1/terminal/sessions/a/')
   })

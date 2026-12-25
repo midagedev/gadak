@@ -24,7 +24,7 @@ age and staleness are measured against the workspace's own cycle times
 instead of a fixed day count, five built-in views ship in two stances,
 agent writes on Jira Cloud and Linear carry a "via gadak" trailer, the
 skill installs on seven agent hosts, the site and the type speak Japanese,
-the phone is on TestFlight, and every landing clip is recorded in en, ko
+the phone opens the serve in its browser, and every landing clip is recorded in en, ko
 and ja over a mirror translated into that language. A second release audit
 ran before the tag (GDK-1563): six read-only axes, 28 findings fixed in
 seven parallel rounds — one Esc closes one surface (an ordered claim stack
@@ -78,12 +78,13 @@ feeds three renderers — the web pane (yeoul since 0.25.0; xterm.js before it, 
 single web renderer since the ghostty-web default lost a measured shootout, GDK-1041 — parity on
 throughput, IME composition and alt-screen at 189 KB gzip heavier, so the
 dependency went away), the desktop app (a wails GoStream, because a WebSocket
-cannot ride a custom scheme and the app opens no port), and a paired phone. A
+cannot ride a custom scheme and the app opens no port), and the phone. A
 third pairing scope, `terminal`, opens a shell and nothing else; a serve or
 origin token opens no shell at all. **The pane ships Beta** — the ghostty
 IME edge that mark was honest about is gone with the renderer (xterm
-measured at parity). The phone app went from scaffold to the
-whole loop and ships to TestFlight in one command. Also: `create --type` takes
+measured at parity). The phone does the
+whole loop too, as a page the serve hands out (the iOS app of that time was
+removed in GDK-2267). Also: `create --type` takes
 Jira's English names on a localised site, and the site serves the changelog
 with the SEO surface it never had. Behind the tag are three defects found *on
 camera* while recording the release clip — a false `GADAK_TERMINAL` warning, an

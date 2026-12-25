@@ -14,7 +14,7 @@
  *
  * A surface hands over two *measurements* (fittedSize, measurable — "is
  * there a renderer on a laid-out box to read"), one *transport* (open —
- * the web pane picks ws/wails, the phone the paired-home dial), and
+ * the web pane picks ws/wails, the phone its own dial), and
  * *notifications*: bytes to draw, statuses to paint, and the pane-owned
  * reactions (which selection id to drop, what a recreate starts). The
  * driver owns every timer, the socket handle, and the answer to "is this
@@ -61,7 +61,7 @@ export type DriverStatus =
  */
 export interface TerminalDriverHost {
   /** The transport: open a socket for `id`. The web pane picks ws/wails
-   *  (./session), the phone the paired-home dial (mobile transport). */
+   *  (./session), the phone its own dial (mobile transport). */
   open(id: string, handlers: SocketHandlers): SocketHandle
   /** Measured cell size of the pane. `measurable` false means this
    *  answer is a fallback, not a measurement — do not call then. */

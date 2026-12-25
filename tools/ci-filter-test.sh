@@ -9,8 +9,8 @@
 #   2. one .go change runs the tiers that compile Go (race builds the two
 #      packages; e2e/serve.sh, mobile gate-serve.sh and the desktop pack
 #      scripts all build the root module — ci.yml, not a guess)
-#   3. the mobile-only slices (web/src/lib/i18n, lib/terminal, logo.png,
-#      pairing vectors) run mobile and nothing else
+#   3. the mobile-only slices (web/src/lib/i18n, lib/terminal,
+#      logo.png) run mobile and nothing else
 #   4. fail-open: no base, all-zero base, workflow_dispatch, an unreachable
 #      base, a failed diff — all run (fake git, never the real network)
 #
@@ -169,7 +169,7 @@ echo "== case 3: the mobile-only slices"
 expect_run "i18n catalog → mobile" mobile "web/src/lib/i18n/ko.json"
 expect_run "terminal protocol → mobile" mobile "web/src/lib/terminal/protocol.ts"
 expect_run "brand mark → mobile" mobile "docs/media/logo.png"
-expect_run "pairing vectors → mobile" mobile "internal/pairing/testdata/offer-vectors.json"
+expect_skip "pairing vectors are Go's alone (GDK-2267)" mobile "internal/pairing/testdata/offer-vectors.json"
 expect_run "mobile src → mobile" mobile "mobile/src/screens/Shell.svelte"
 # The same slices must not fire the tiers that never read them.
 expect_skip "i18n catalog does not touch go" go "web/src/lib/i18n/ko.json"

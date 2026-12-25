@@ -1,8 +1,8 @@
 // Package pairflow owns the device-pairing mint flow shared by the CLI
 // (`gadak pairing`, GDK-433/450/797) and the desktop app's Devices tab
 // (GDK-1047): endpoint resolution and validation, the scoped mint plus
-// offer encode, the _home routing-token guard, list row shaping, and the
-// two QR encodings (the terminal module matrix and the PNG a phone scans).
+// offer encode, the _home routing-token guard, and list row shaping. The QR
+// of the serve's phone address (QRPNG, GDK-1966) lives here too.
 //
 // One owner so the surfaces cannot drift. The guard that motivates the
 // extraction is ensureHomeRoutingToken: once one device token exists the
@@ -179,7 +179,7 @@ const (
 
 // Dir is the profile directory the token store lives in. Pairing protects
 // both gated surfaces of a home serve — the origin passthrough
-// (builtIn, GDK-433) and the mirror REST a phone companion reads
+// (builtIn, GDK-433) and the mirror REST a serve token opens
 // (GDK-797) — so both workspace kinds may mint; what stays closed for a
 // connected workspace is the passthrough itself (origin_rest.go 404s it).
 // A workspace that is itself paired away cannot mint: its home is another
@@ -651,32 +651,19 @@ func Revoke(dir, selector string, now time.Time) ([]pairing.Meta, error) {
 	return pairing.Revoke(dir, selector, now)
 }
 
-// QRModules encodes the offer at EC Medium and returns the module matrix,
-// quiet zone included (the library default 4-module border). Medium rather
-// than Lower: pairing happens once per device, and a code that scans from
-// a phone held at an angle beats a dense one; higher than Medium buys
-// almost nothing at this payload size.
-func QRModules(offer string) ([][]bool, error) {
-	q, err := qrcode.New(offer, qrcode.Medium)
-	if err != nil {
-		return nil, err
-	}
-	return q.Bitmap(), nil
-}
-
-// qrPNGScale is px per module in QRPNG — the same 8 px/module the standing
-// scanner-repro tool in cmd/gadak/qr_test.go writes.
+// qrPNGScale is px per module in QRPNG.
 const qrPNGScale = 8
 
-// QRPNG renders the offer QR as a PNG: white background, black modules,
-// quiet zone included via the module matrix, square. The desktop serves
-// it to the webview as a data URI; the geometry matches what the terminal
-// half-block renderer draws, so both encodings are the same code.
-func QRPNG(offer string) ([]byte, error) {
-	mods, err := QRModules(offer)
+// QRPNG renders text — the address a phone opens this serve at — as a QR
+// PNG: black modules on white, square, with the library's default 4-module
+// quiet zone. EC Medium: a code that scans from a phone held at an angle
+// beats a dense one.
+func QRPNG(text string) ([]byte, error) {
+	q, err := qrcode.New(text, qrcode.Medium)
 	if err != nil {
 		return nil, err
 	}
+	mods := q.Bitmap()
 	n := len(mods) * qrPNGScale
 	img := image.NewRGBA(image.Rect(0, 0, n, n))
 	white, black := color.RGBA{R: 255, G: 255, B: 255, A: 255}, color.RGBA{A: 255}

@@ -1,26 +1,15 @@
 // Composer drafts (GDK-1863) — the single owner of "what you typed on the
-// phone survives closing the app". Detail.svelte has three composers (the
-// comment line, the summary inline edit, the description editor); every one
-// of them used to live in component state only, so an app switch, a host
-// switch, a token refresh or a crash dropped the text. This module keeps
-// them in one host-scoped localStorage document, namespaced exactly like
-// the other session documents (host-keys.ts DRAFTS_KEY), so unpair /
-// removeRosterHost / the B2 rename already cover it.
+// phone survives closing the page". The composers used to keep it in component
+// state, so an app switch or a crash dropped it. This module keeps it in one
+// localStorage document (storage-keys.ts DRAFTS_KEY).
 //
-// Storage follows hosts.ts's guarded quiet-cache stance: every read and
-// write is try/catch-quiet — a draft is a convenience, never a requirement.
-// A doc whose schema this build does not speak reads as no drafts and is
-// never overwritten by a read; unparseable bytes also read as no drafts,
-// and the next save replaces them (one corrupt write must not brick drafts
-// for that host forever).
-//
-// The bundled demo has a no-persistence contract (store.enterDemo): while a
-// demo session is active nothing here reads or writes storage — a read
-// would surface a real host's drafts into the demo screen.
+// Every read and write is try/catch-quiet: a draft is a convenience, never a
+// requirement. A doc whose schema this build does not speak reads as no drafts
+// and is never overwritten by a read; unparseable bytes also read as no drafts,
+// and the next save replaces them (one corrupt write must not end drafts for
+// good).
 
-import { isDemoSession } from './demo'
-import { DRAFTS_KEY, hostKey } from './host-keys'
-import { getActiveHostId } from './hosts'
+import { DRAFTS_KEY } from './storage-keys'
 
 /**
  * The three composers on the issue detail. This union stays exactly three
@@ -62,7 +51,7 @@ export interface DraftRow {
   updatedAt: string
 }
 
-/** Most drafts kept per host; the oldest by updatedAt is evicted first. */
+/** Most drafts kept; the oldest by updatedAt is evicted first. */
 export const MAX_DRAFTS = 50
 
 const SCHEMA = 1
@@ -107,22 +96,13 @@ function isDraftRow(value: unknown): value is DraftRow {
   )
 }
 
-/** A composer can outlive its host: switching moves the active pointer before
- *  the screen is torn down, and the text it still owes belongs to the host it
- *  was typed on (GDK-2204). Such a caller names the host. */
-type HostId = ReturnType<typeof getActiveHostId>
-
-function storageKey(host: HostId): string {
-  return hostKey(DRAFTS_KEY, host)
-}
-
 function emptyDoc(): DraftsDoc {
   return { schema: SCHEMA, drafts: [] }
 }
 
-function readDoc(host: HostId): DraftsDoc {
+function readDoc(): DraftsDoc {
   try {
-    const raw = localStorage.getItem(storageKey(host))
+    const raw = localStorage.getItem(DRAFTS_KEY)
     if (!raw) return emptyDoc()
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null) return emptyDoc()
@@ -139,10 +119,9 @@ function readDoc(host: HostId): DraftsDoc {
  * address — an older build must not flatten a newer schema's drafts.
  * Unparseable bytes are replaced: they hold nothing this or any build reads.
  */
-function writeDoc(doc: DraftsDoc, host: HostId): void {
+function writeDoc(doc: DraftsDoc): void {
   try {
-    const key = storageKey(host)
-    const raw = localStorage.getItem(key)
+    const raw = localStorage.getItem(DRAFTS_KEY)
     if (raw) {
       let parsed: unknown = null
       try {
@@ -154,16 +133,15 @@ function writeDoc(doc: DraftsDoc, host: HostId): void {
         if ((parsed as Record<string, unknown>).schema !== SCHEMA) return
       }
     }
-    if (doc.drafts.length === 0) localStorage.removeItem(key)
-    else localStorage.setItem(key, JSON.stringify(doc))
+    if (doc.drafts.length === 0) localStorage.removeItem(DRAFTS_KEY)
+    else localStorage.setItem(DRAFTS_KEY, JSON.stringify(doc))
   } catch {
     // Over-quota or unavailable: a draft is a convenience, never a requirement.
   }
 }
 
 function findDraft(kind: StoredDraftKind, issueKey: string): DraftRow | undefined {
-  if (isDemoSession()) return undefined
-  return readDoc(getActiveHostId()).drafts.find((d) => d.kind === kind && d.issueKey === issueKey)
+  return readDoc().drafts.find((d) => d.kind === kind && d.issueKey === issueKey)
 }
 
 /** The saved text for a composer on an issue, or null when there is none. */
@@ -187,14 +165,13 @@ export function saveDraft(
   kind: StoredDraftKind,
   issueKey: string,
   text: string,
-  { base, host = getActiveHostId() }: { base?: string; host?: HostId } = {},
+  base?: string,
 ): void {
-  if (isDemoSession()) return
   if (text.trim() === '') {
-    clearDraft(kind, issueKey, host)
+    clearDraft(kind, issueKey)
     return
   }
-  const doc = readDoc(host)
+  const doc = readDoc()
   const drafts = doc.drafts.filter((d) => !(d.kind === kind && d.issueKey === issueKey))
   const updatedAt = new Date().toISOString()
   drafts.push({ kind, issueKey, text, ...(base !== undefined ? { base } : {}), updatedAt })
@@ -205,26 +182,20 @@ export function saveDraft(
     }
     drafts.splice(oldest, 1)
   }
-  writeDoc({ schema: SCHEMA, drafts }, host)
+  writeDoc({ schema: SCHEMA, drafts })
 }
 
 /** Forgets a composer's draft on an issue. Quiet no-op when there is none. */
-export function clearDraft(
-  kind: StoredDraftKind,
-  issueKey: string,
-  host: HostId = getActiveHostId(),
-): void {
-  if (isDemoSession()) return
-  const doc = readDoc(host)
+export function clearDraft(kind: StoredDraftKind, issueKey: string): void {
+  const doc = readDoc()
   const drafts = doc.drafts.filter((d) => !(d.kind === kind && d.issueKey === issueKey))
   if (drafts.length === doc.drafts.length) return
-  writeDoc({ schema: SCHEMA, drafts }, host)
+  writeDoc({ schema: SCHEMA, drafts })
 }
 
-/** Every draft under the active host, newest first. */
+/** Every draft, newest first. */
 export function listDrafts(): { kind: StoredDraftKind; issueKey: string; updatedAt: string }[] {
-  if (isDemoSession()) return []
-  return readDoc(getActiveHostId())
+  return readDoc()
     .drafts.map(({ kind, issueKey, updatedAt }) => ({ kind, issueKey, updatedAt }))
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
 }

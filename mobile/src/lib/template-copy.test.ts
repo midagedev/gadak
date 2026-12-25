@@ -192,23 +192,7 @@ function copyLiterals(path: string): { kind: 'attr' | 'text'; value: string }[] 
  * never belongs here, it belongs in the catalog.
  */
 const ALLOWED = new Map<string, string>([
-  ['screens/PairGate.svelte :: gadak', 'brand token — the product names itself'],
-  [
-    'screens/PairGate.svelte :: gadak pairing mint',
-    'CLI command shown verbatim in the hint (mono .cmd span)',
-  ],
-  [
-    // GDK-902 2026-09-15: the three keys below moved with the file —
-    // PairingTab.svelte is Settings.svelte, same content.
-    'screens/Settings.svelte :: gadak pairing mint --scope terminal',
-    'CLI command shown verbatim in the hint (mono span)',
-  ],
-  [
-    // GDK-1788 (2026-09-11): the version left the literal — it is now the
-    // tauri.conf.json import, so the footer cannot drift from the build.
-    'screens/Settings.svelte :: gadak mobile',
-    'brand footer, locale-neutral by construction (version from tauri.conf.json)',
-  ],
+  ['screens/Unreachable.svelte :: gadak', 'brand token — the product names itself'],
   [
     'screens/Settings.svelte :: DEV',
     'dev-only viewport probe prefix (import.meta.env.DEV-gated, hidden attr)',

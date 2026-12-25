@@ -185,7 +185,7 @@ func TestOpeningAPageWarmsItsImages(t *testing.T) {
 func TestAnswersMayOnlyBeFramedByThisOrigin(t *testing.T) {
 	h := GuardBrowser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("<html></html>"))
-	}), GuardExempts{}, nil)
+	}), nil, nil)
 	if got := get(t, h, "/", nil).Header().Get("Content-Security-Policy"); got != "frame-ancestors 'self'" {
 		t.Errorf("Content-Security-Policy = %q", got)
 	}

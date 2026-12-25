@@ -777,9 +777,9 @@ export const settings = {
     ja: 'デバイス',
   },
   'settings.devicesIntro': {
-    en: 'Pair a phone or another gadak with this workspace: mint a pairing offer, let the device scan its QR, and revoke any device here once it is gone.',
-    ko: '휴대폰이나 다른 gadak를 이 워크스페이스에 연결합니다: 페어링 오퍼를 발급해 기기가 QR을 스캔하게 하고, 떠난 기기는 여기서 해지하세요.',
-    ja: 'スマホや別のgadakをこのワークスペースに組み込みます：ペアリングオファーを発行して端末にQRをスキャンさせ、いなくなった端末はここで失効させます。',
+    en: 'Another gadak can use this machine\'s built-in tracker: create a pairing code here and paste it there. Revoke a machine once it is gone.',
+    ko: '다른 컴퓨터의 gadak이 이 컴퓨터의 내장 트래커를 쓸 수 있습니다. 여기서 페어링 코드를 만들어 그쪽에 붙여 넣으세요. 더 쓰지 않는 컴퓨터는 해지하세요.',
+    ja: '別のコンピュータのgadakが、このコンピュータの内蔵トラッカーを使えます。ここでペアリングコードを作り、相手側に貼り付けてください。使わなくなったコンピュータは失効させます。',
   },
   // GDK-1966: the phone-open card above the pairing section. ko/ja are
   // lead-written — inserted verbatim, never edited here.
@@ -823,6 +823,11 @@ export const settings = {
     ko: '이 워크스페이스는 다른 머신에 연결되어 있습니다. 기기 발급은 홈 머신에서 합니다.',
     ja: 'このワークスペース自体が別のマシンに組み込まれています。端末の発行はホームマシンで行います。',
   },
+  'settings.devicesUnavailableNotBuiltIn': {
+    en: 'There is nothing to pair for this workspace. Its issues live in Jira or Linear, so set up gadak on the other machine with the same site.',
+    ko: '이 워크스페이스는 페어링할 필요가 없습니다. 이슈가 Jira나 Linear에 있으니, 다른 컴퓨터에서도 같은 사이트로 gadak을 설정하면 됩니다.',
+    ja: 'このワークスペースにペアリングは要りません。課題はJiraやLinearにあるので、別のコンピュータでも同じサイトでgadakを設定してください。',
+  },
   'settings.devicesColLabel': {
     en: 'Device',
     ko: '기기',
@@ -844,9 +849,14 @@ export const settings = {
     ja: '状態',
   },
   'settings.devicesScopeServe': {
-    en: 'Local copy API (phone app)',
-    ko: '로컬 사본 API (휴대폰 앱)',
-    ja: 'ローカルコピーAPI（スマホアプリ）',
+    en: 'Local copy API',
+    ko: '로컬 사본 API',
+    ja: 'ローカルコピーAPI',
+  },
+  'settings.devicesScopeTerminal': {
+    en: 'Terminal on this machine',
+    ko: '이 컴퓨터의 터미널',
+    ja: 'このマシンのターミナル',
   },
   'settings.devicesScopeOrigin': {
     en: 'Tracker passthrough (another gadak)',
@@ -862,11 +872,6 @@ export const settings = {
     en: 'Device name',
     ko: '기기 이름',
     ja: '端末名',
-  },
-  'settings.devicesScopeLabel': {
-    en: 'What the token opens',
-    ko: '토큰이 여는 것',
-    ja: 'トークンが開くもの',
   },
   'settings.devicesEndpointLabel': {
     en: 'Endpoint',
@@ -894,9 +899,9 @@ export const settings = {
     ja: '発行中…',
   },
   'settings.devicesMinted': {
-    en: 'Paired {label}. The offer is reusable until {expires} — scan it with the phone now.',
-    ko: '{label} 연결됨. 오퍼는 {expires}까지 재사용 가능합니다 — 지금 휴대폰으로 스캔하세요.',
-    ja: '{label}を組み込みました。オファーは{expires}まで再利用できます—今すぐスマホでスキャンしてください。',
+    en: 'Pairing code for {label}, good until {expires}. On the other machine, run gadak --workspace {label} init --pairing-code-stdin and paste it.',
+    ko: '{label}의 페어링 코드입니다. {expires}까지 쓸 수 있습니다. 다른 컴퓨터에서 gadak --workspace {label} init --pairing-code-stdin을 실행하고 붙여 넣으세요.',
+    ja: '{label}のペアリングコードです。{expires}まで使えます。相手のコンピュータでgadak --workspace {label} init --pairing-code-stdinを実行し、貼り付けてください。',
   },
   'settings.devicesLoopbackWarning': {
     en: 'This endpoint is loopback — only a device on this machine can reach it. Use the tailnet URL instead (e.g. https://<machine>.<tailnet>.ts.net).',
@@ -923,11 +928,6 @@ export const settings = {
     ko: '오퍼 복사',
     ja: 'オファーをコピー',
   },
-  'settings.devicesQrAlt': {
-    en: 'Pairing QR code',
-    ko: '페어링 QR 코드',
-    ja: 'ペアリングQRコード',
-  },
   'settings.devicesErrLabelRequired': {
     en: 'Name the device first.',
     ko: '먼저 기기 이름을 입력하세요.',
@@ -937,11 +937,6 @@ export const settings = {
     en: 'The name _home is the routing key of this machine — pick another name.',
     ko: '_home는 이 머신의 라우팅 키입니다 — 다른 이름을 쓰세요.',
     ja: '_homeはこのマシンのルーティングキーです—別の名前にしてください。',
-  },
-  'settings.devicesErrBadScope': {
-    en: 'That scope cannot be minted here.',
-    ko: '이곳에서 발급할 수 없는 권한입니다.',
-    ja: 'ここでは発行できないスコープです。',
   },
   'settings.devicesErrBadEndpoint': {
     en: 'The endpoint must be an http(s) URL.',
@@ -1478,21 +1473,6 @@ export const settings = {
     en: 'Terminal',
     ko: '터미널',
     ja: 'ターミナル',
-  },
-  // The terminal pairing refusals the phone's own probe answers (GDK-1945):
-  // terminalProbeCopy authored these two inline until the desk's catalog
-  // took them, the same mapping the roster flow's app.hosts.* above keeps.
-  'settings.termOfferWrongScope': {
-    en: 'This offer is for the issue mirror, not the shell. Mint a terminal-scope offer on the desktop and pair again.',
-    ko: '이 코드는 터미널이 아니라 이슈 캐시용입니다. 데스크톱에서 터미널 범위 코드를 새로 만들어 다시 페어링하세요.',
-    // ja says 課題, the catalog's canon (Japanese Jira Cloud) — the settled-
-    // terms gate in catalog.test.ts pins it.
-    ja: 'このコードはターミナルではなく課題キャッシュ用です。デスクトップでターミナル用のコードを作り直して、もう一度ペアリングしてください。',
-  },
-  'settings.termOfferExpired': {
-    en: 'This code is expired or revoked. Mint a new terminal offer on the desktop and pair again.',
-    ko: '이 코드는 만료됐거나 취소됐습니다. 데스크톱에서 터미널 코드를 새로 만들어 다시 페어링하세요.',
-    ja: 'このコードは期限切れか取り消されています。デスクトップでターミナル用のコードを作り直して、もう一度ペアリングしてください。',
   },
   // ── hosted mode (GDK-1966): the /m/ bundle a serve hands out, opened in
   //    the phone's browser over the tailnet ──

@@ -268,13 +268,6 @@ export interface ViewsResponse {
   source: SourceViewDoc[]
 }
 
-/** Pairing metadata — never the token (that lives in the Keychain). */
-export interface PairMeta {
-  endpoint: string
-  label: string
-  expires_at: string
-}
-
 /**
  * GET `credential/` (GDK-952) — the writability verdict's whole surface.
  * The owner carries more (email, token hint); the phone Picks `configured`

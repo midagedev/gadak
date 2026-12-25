@@ -11,23 +11,16 @@
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "test:rust": "cargo test --locked --manifest-path src-tauri/Cargo.toml -p shell-socket",
-    "lint:ios": "bash scripts/ios-contract.sh",
+    "lint:css": "bash scripts/css-contract.sh",
     "viewport-gate": "bash scripts/viewport-gate.sh",
-    "shots": "../node_modules/.bin/playwright test --config ./shots.config.ts",
-    "tauri": "tauri"
+    "shots": "../node_modules/.bin/playwright test --config ./shots.config.ts"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.0.0",
-    "@tauri-apps/plugin-barcode-scanner": "^2.4.6",
-    "@tauri-apps/plugin-deep-link": "^2.4.10",
-    "@tauri-apps/plugin-http": "^2.6.0",
     "glasskeys": "^0.2.2"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.3",
     "@tailwindcss/vite": "^4.1.11",
-    "@tauri-apps/cli": "^2.0.0",
     "@tsconfig/svelte": "^5.0.4",
     "@types/node": "^22.10.2",
     "fake-indexeddb": "^6.2.9",

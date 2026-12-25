@@ -17,7 +17,7 @@
  *    the serve's refusal lands in single-digit milliseconds.
  *  - `writes` is skipped unless SHOTS_WRITES=1, because it needs a serve that
  *    can write. Point it at a THROWAWAY built-in-tracker workspace (never
- *    `reviewdemo`, which is the App Store review origin):
+ *    one you work in):
  *
  *      GADAK_HOME=$HOME/.gadak <gate binary> --workspace wt1879 \
  *        migrate --from demo --skip-attachments

@@ -15,14 +15,9 @@
  * to "what is this shell named", the way it already shares `protocol` and
  * `resize` (CLAUDE.md). Sharing it is also what keeps the two surfaces
  * saying the same words about the same shell.
- *
- * Every call takes an explicit ApiSession built from the *terminal* token
- * (store.svelte.ts `terminalSession()`), never the configured module
- * session, which holds the serve token — that one is 403 scope_rejected on
- * this whole surface (internal/server/terminal.go terminalGate).
  */
 
-import { ApiError, request, type ApiSession, type FetchLike } from '../api'
+import { ApiError, request, type FetchLike } from '../api'
 import { deleteShellSession, listShellSessions, sessionPath } from './api'
 import type { TerminalSessionInfo } from '../../../../web/src/lib/terminal/strip'
 
@@ -75,15 +70,13 @@ export function inputLineRefusal(text: string): 'invalid_body' | 'input_not_a_li
 }
 
 /**
- * The roster, as the server last described it. One GET, shared with the
- * pairing probe (./api listShellSessions) so the phone has exactly one
- * reader of this path.
+ * The roster, as the server last described it. One GET (./api
+ * listShellSessions), so the phone has exactly one reader of this path.
  */
 export async function listSessions(
-  session: ApiSession,
   fetchFn?: FetchLike,
 ): Promise<TerminalSessionInfo[]> {
-  return listShellSessions(session, fetchFn)
+  return listShellSessions(fetchFn)
 }
 
 /**
@@ -94,10 +87,9 @@ export async function listSessions(
 export async function renameSession(
   id: string,
   name: string,
-  session: ApiSession,
   fetchFn?: FetchLike,
 ): Promise<TerminalSessionInfo> {
-  return post(sessionPath(id, 'name'), { name: name.trim() }, session, fetchFn)
+  return post(sessionPath(id, 'name'), { name: name.trim() }, fetchFn)
 }
 
 /**
@@ -112,10 +104,9 @@ export async function renameSession(
 export async function bindSessionIssue(
   id: string,
   issueKey: string,
-  session: ApiSession,
   fetchFn?: FetchLike,
 ): Promise<TerminalSessionInfo> {
-  return post(sessionPath(id, 'issue'), { issue_key: normalizeIssueKey(issueKey) }, session, fetchFn)
+  return post(sessionPath(id, 'issue'), { issue_key: normalizeIssueKey(issueKey) }, fetchFn)
 }
 
 /** Trim and upper-case; an empty string stays empty (that is the clear). */
@@ -135,7 +126,6 @@ export function normalizeIssueKey(raw: string): string {
 export async function placeSessionInput(
   id: string,
   text: string,
-  session: ApiSession,
   fetchFn?: FetchLike,
 ): Promise<number> {
   const refusal = inputLineRefusal(text)
@@ -143,7 +133,6 @@ export async function placeSessionInput(
   const body = await post<{ placed?: number }>(
     sessionPath(id, 'input'),
     { text },
-    session,
     fetchFn,
   )
   return typeof body.placed === 'number' ? body.placed : 0
@@ -155,20 +144,18 @@ export async function placeSessionInput(
  */
 export async function deleteSession(
   id: string,
-  session: ApiSession,
   fetchFn?: FetchLike,
 ): Promise<void> {
-  return deleteShellSession(id, session, fetchFn)
+  return deleteShellSession(id, fetchFn)
 }
 
 /** The three POSTs' shared shape: JSON in, the updated row (or ack) out. */
 async function post<T>(
   path: string,
   body: unknown,
-  session: ApiSession,
   fetchFn?: FetchLike,
 ): Promise<T> {
-  const env = await request<T>(path, { session, method: 'POST', body, fetchFn })
+  const env = await request<T>(path, { method: 'POST', body, fetchFn })
   if (!env.body) throw new ApiError('bad_response', env.status)
   return env.body
 }

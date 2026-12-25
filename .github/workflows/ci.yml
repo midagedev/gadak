@@ -207,10 +207,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # GDK-1912: subject `mobile` — mobile/, the two web/src slices it
-      # imports, the root lockfile (Playwright), the brand mark, the
-      # pairing vectors, and the Go module gate-serve.sh builds for
-      # `gadak demo`. Fail-open by the ci-filter.sh contract; the log line names the
+      # GDK-1912: subject `mobile` — mobile/, the web/src files it imports,
+      # the root lockfile (Playwright), the brand mark, and the Go module
+      # gate-serve.sh builds for `gadak demo`. Fail-open by the ci-filter.sh contract; the log line names the
       # verdict.
       - name: Did this change touch the mobile inputs?
         id: cifilter
@@ -221,8 +220,8 @@ jobs:
           SHA: ${{ github.sha }}
         run: bash tools/ci-filter.sh mobile
 
-      # The phone icons are generated from docs/media/logo.png, the same
-      # source the desktop resizes at build time. Nothing else notices when
+      # The phone page's icons are generated from docs/media/logo.png, the
+      # same source the desktop resizes at build time. Nothing else notices when
       # the mark changes and this set is not regenerated. Pure shell — it
       # runs before the installs so a drifted icon fails fast.
       - name: Brand icons match the brand source
@@ -255,10 +254,6 @@ jobs:
         if: steps.cifilter.outputs.run == 'true'
         working-directory: mobile
 
-      # The offer decoder is half of a contract whose other half is Go
-      # (internal/pairing). Both suites read internal/pairing/testdata/
-      # offer-vectors.json, so this job is what makes a one-sided change
-      # red — without it the Go side alone would stay green.
       - run: npm test
         if: steps.cifilter.outputs.run == 'true'
         working-directory: mobile
@@ -268,14 +263,7 @@ jobs:
         working-directory: mobile
 
       # GDK-868 layer 1: DESIGN.md §4.1 / §4.2. Cheap, no browser.
-      - run: npm run lint:ios
-        if: steps.cifilter.outputs.run == 'true'
-        working-directory: mobile
-
-      # GDK-2205: the packaged terminal's socket, against a real WebSocket on
-      # loopback. The one Rust crate here that needs neither Tauri nor a
-      # device; the runner image carries the toolchain.
-      - run: npm run test:rust
+      - run: npm run lint:css
         if: steps.cifilter.outputs.run == 'true'
         working-directory: mobile
 

@@ -51,7 +51,7 @@
 #           of examples/ (dashboards/, compose/, plugins/ are read by demo
 #           recordings and Go tests outside this filtered tier).
 #
-#   mobile  mobile/ (own src, e2e, package-lock.json, tauri) plus the web
+#   mobile  mobile/ (own src, e2e, package-lock.json) plus the web
 #           slices it imports — web/src/lib/ WHOLE and web/src/app.css
 #           (GDK-2044). It was two slices (lib/i18n/, lib/terminal/) until a
 #           count showed the phone importing 24 modules out of that
@@ -66,9 +66,8 @@
 #           mobile/src and fails if any of it falls outside this table, so
 #           narrowing the row later is red rather than silent. The root
 #           package.json/package-lock.json (Playwright lives at the root);
-#           docs/media/logo.png (check-brand-icons.sh diffs the phone icons
-#           against the mark); internal/pairing/testdata/ (offer-vectors.json
-#           is half of a contract whose other half is Go); examples/demo.db
+#           docs/media/logo.png (check-brand-icons.sh compares the phone icons'
+#           stamp with the mark); examples/demo.db
 #           (gate-serve.sh's api digest names it — the `gadak demo` it
 #           builds seeds from it); **/*.go, go.mod, go.sum (gate-serve.sh
 #           builds and runs `gadak demo`); tools/ (check-brand-icons.sh +
@@ -200,7 +199,6 @@ dir:mobile/
 dir:web/src/lib/
 exact:web/src/app.css
 exact:docs/media/logo.png
-dir:internal/pairing/testdata/
 exact:examples/demo.db
 dir:tools/
 dir:.github/workflows/

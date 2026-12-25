@@ -16,39 +16,14 @@ import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SERVE_ORIGIN } from '../playwright.config'
-// nav.ts owns the road to each surface (GDK-902); waiting on the Settings
-// heading by its word would break when that word changes.
-import { closeSettings, openSettings } from './nav'
 
 // Capture-only spec (GDK-1570): it runs when a vision round names the
 // directory through A6_SHOT_DIR and is skipped otherwise, like a1/a2/a4.
 const SHOT_DIR = process.env.A6_SHOT_DIR ?? join(dirname(fileURLToPath(import.meta.url)), '.shots')
 
-function makeTerminalOffer(label: string): string {
-  const doc = JSON.stringify({
-    v: 1,
-    endpoint: `${SERVE_ORIGIN}`,
-    token: crypto.randomUUID(),
-    expires_at: '',
-    label,
-  })
-  return Buffer.from(doc).toString('base64url')
-}
-
-async function waitPaired(page: Page): Promise<void> {
+async function waitList(page: Page): Promise<void> {
   await page.locator('h1 button.scope').waitFor()
   await page.locator('.pane:not(.off) button.row').first().waitFor()
-}
-
-// GDK-902 2026-09-15: pairing is the Settings layer behind the gear, and
-// the shell is entered from the palette's Terminal row (DESIGN.md §2/§10).
-async function pairShell(page: Page, label = 'This Mac (dev)'): Promise<void> {
-  await openSettings(page)
-  await page.locator('#term-offer').fill(makeTerminalOffer(label))
-  await page.getByRole('button', { name: 'Pair', exact: true }).click()
-  await expect(page.locator('#term-offer')).toHaveCount(0)
-  await closeSettings(page)
-  await page.locator('h1 button.scope').waitFor()
 }
 
 async function openShell(page: Page): Promise<void> {
@@ -116,8 +91,7 @@ test.describe('A6 captures', () => {
     console.log(`[a6] binding a shell to ${key}`)
 
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await pairShell(page)
+    await waitList(page)
     await openShell(page)
 
     // One shell exists (the pane's own). Add a second through the sheet's +.
@@ -163,8 +137,7 @@ test.describe('A6 captures', () => {
     test.skip(!process.env.A6_SHOT_DIR, 'capture-only; set A6_SHOT_DIR to run')
     mkdirSync(SHOT_DIR, { recursive: true })
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await waitPaired(page)
-    await pairShell(page)
+    await waitList(page)
     await openShell(page)
 
     const ctrl = page.getByRole('button', { name: 'Ctrl' })

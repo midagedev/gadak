@@ -73,18 +73,6 @@ function walkTemplate(node: unknown, visit: (n: AnyNode) => void): void {
   for (const key of CHILD_KEYS) walkTemplate(node[key], visit)
 }
 
-/** `minted.qr_png` for a non-computed member chain; undefined for anything else. */
-function memberPath(node: unknown): string | undefined {
-  if (!isNode(node)) return undefined
-  if (node.type === 'Identifier') return String(node.name)
-  if (node.type === 'MemberExpression' && node.computed === false) {
-    const object = memberPath(node.object)
-    const property = memberPath(node.property)
-    return object && property ? `${object}.${property}` : undefined
-  }
-  return undefined
-}
-
 function attribute(element: AnyNode, name: string): AnyNode | undefined {
   const attrs = element.attributes
   if (!Array.isArray(attrs)) return undefined
@@ -98,13 +86,6 @@ function staticAttribute(element: AnyNode, name: string): string | undefined {
   const parts = value as AnyNode[]
   if (!parts.every((n) => n.type === 'Text')) return undefined
   return parts.map((n) => String(n.data)).join('')
-}
-
-/** `src={minted.qr_png}` — a single ExpressionTag, returned as its member path. */
-function expressionAttribute(element: AnyNode, name: string): string | undefined {
-  const value = attribute(element, name)?.value
-  if (!isNode(value) || value.type !== 'ExpressionTag') return undefined
-  return memberPath(value.expression)
 }
 
 function parseComponent(path: string, filename: string) {
@@ -170,17 +151,12 @@ describe('GDK-1047 devices tab is desktop-only', () => {
 describe('GDK-1047 devices tab render contract', () => {
   const { source: src, elements, script } = parseComponent(DEVICES_TAB, 'DevicesTab.svelte')
 
-  test('the QR is an <img> fed by the server data URI, not a client-side renderer', () => {
-    // GDK-1966: the phone-open card adds a second <img> (its QR is fetched
-    // from the serve route, not client-encoded), so "the only img in the
-    // tab" stopped pinning the pairing QR — it is pinned by its own testid
-    // now. FAIL-first confirmed on the pre-GDK-1966 source: this count
-    // reads 1.
+  test('the only image is the phone address — a pairing offer is pasted, never scanned', () => {
+    // GDK-2267: the phone app was the one thing that scanned an offer. FAIL-first:
+    // two images on the source before it.
     const images = elements.filter((e) => e.name === 'img')
-    expect(images, 'the tab renders the pairing QR and the phone QR').toHaveLength(2)
-    const pairing = images.find((e) => staticAttribute(e, 'data-testid') === 'devices-qr')
-    expect(pairing, 'the pairing QR keeps its devices-qr testid').toBeDefined()
-    expect(expressionAttribute(pairing as AnyNode, 'src')).toBe('minted.qr_png')
+    expect(images.map((e) => staticAttribute(e, 'data-testid'))).toEqual(['phone-open-qr'])
+    expect(src).not.toMatch(/qr_png/)
     // No new npm dependency: nothing imports a QR library.
     expect(src).not.toMatch(/from '[^']*qr/i)
     expect(src).not.toMatch(/import\s+qrcode/)
@@ -204,15 +180,15 @@ describe('GDK-1047 devices tab render contract', () => {
     expect(src).not.toMatch(/indexedDB/)
   })
 
-  test('the scope select offers serve and origin only — terminal is not minted from a form', () => {
-    // TODO(GDK-1474): the better home for this is an exported const in
-    // DevicesTab.svelte (`export const MINTABLE_SCOPES = ['serve','origin']`)
-    // that the markup maps over and this file imports — the shape
-    // SETTINGS_TABS already has above. That needs an edit to the component,
-    // which this round does not own; until then the list is read off the AST,
-    // which at least survives reformatting.
-    const options = elements.filter((e) => e.name === 'option')
-    expect(options.map((o) => staticAttribute(o, 'value'))).toEqual(['serve', 'origin'])
+  test('the form offers no scope — serve and terminal tokens are not minted from it', () => {
+    expect(elements.filter((e) => e.name === 'select')).toHaveLength(0)
+    expect(src).toMatch(/JSON\.stringify\(\{ label: label\.trim\(\), ttl:/)
+  })
+
+  test('every reason there is no form has its own sentence', () => {
+    for (const code of ['not_configured', 'paired_away', 'not_built_in']) {
+      expect(src).toMatch(new RegExp(`${code}: 'settings\\.devicesUnavailable`))
+    }
   })
 
   test('the local-routing row (_home) carries no revoke button', () => {
@@ -290,15 +266,16 @@ describe('GDK-1047 devices copy is complete in every locale', () => {
     'settings.devicesEmpty',
     'settings.devicesUnavailableNotConfigured',
     'settings.devicesUnavailablePairedAway',
+    'settings.devicesUnavailableNotBuiltIn',
     'settings.devicesColLabel',
     'settings.devicesColScope',
     'settings.devicesColExpires',
     'settings.devicesColState',
     'settings.devicesScopeServe',
     'settings.devicesScopeOrigin',
+    'settings.devicesScopeTerminal',
     'settings.devicesScopeLocalRouting',
     'settings.devicesLabelLabel',
-    'settings.devicesScopeLabel',
     'settings.devicesEndpointLabel',
     'settings.devicesEndpointHint',
     'settings.devicesTtlLabel',
@@ -310,10 +287,8 @@ describe('GDK-1047 devices copy is complete in every locale', () => {
     'settings.devicesOfferShow',
     'settings.devicesOfferHide',
     'settings.devicesCopyOffer',
-    'settings.devicesQrAlt',
     'settings.devicesErrLabelRequired',
     'settings.devicesErrReservedLabel',
-    'settings.devicesErrBadScope',
     'settings.devicesErrBadEndpoint',
     'settings.devicesErrBadTtl',
     'settings.devicesErrNoServe',
@@ -340,7 +315,8 @@ describe('GDK-1047 devices copy is complete in every locale', () => {
 
   test('every devices entry carries all three locales', () => {
     const src = readFileSync(join(MESSAGES, 'settings.ts'), 'utf8')
-    const blocks = src.match(/'settings\.devices[A-Za-z]*':\s*\{[\s\S]*?\},/g) ?? []
+    // An entry ends at a line's end: `{label},` inside a sentence does not close it.
+    const blocks = src.match(/'settings\.devices[A-Za-z]*':\s*\{[\s\S]*?\},$/gm) ?? []
     const tab = src.match(/'settings\.tabDevices':\s*\{[\s\S]*?\},/)?.[0] ?? ''
     for (const block of [...blocks, tab]) {
       expect(block, `${block.slice(0, 40)}… misses a locale`).toMatch(/en:/)

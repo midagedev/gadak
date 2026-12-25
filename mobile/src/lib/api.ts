@@ -1,41 +1,13 @@
-// The one transport module (DESIGN.md §5). Two branches, split here and
-// nowhere else:
-//   dev      — the vite dev server proxies /api to the serve on
-//              127.0.0.1:7899 (same origin, browser fetch). The endpoint in
-//              the pairing meta is ignored; loopback needs no bearer but we
-//              attach one when present, which the gate tolerates.
-//   packaged — @tauri-apps/plugin-http (native reqwest: no Origin header,
-//              no CORS) against the paired endpoint with the Keychain token.
+// The one transport module (DESIGN.md §5). The page comes from the serve it
+// talks to, so every request is a same-origin fetch: no address to choose and no
+// token to carry. In dev, vite's proxy stands in for that serve.
 //
 // Error bodies are `{"error": code}`. errorMessage() maps the code to copy;
 // the one text it passes on is the origin's own reason for refusing a write.
-// The token never appears in an error, a log line, or a URL.
 
-import { demoRequest, isDemoSession } from './demo'
-import { inDialScope, loopbackAllowedHere } from './dial-scope'
-import { runtimeMode } from './runtime'
 import { t, writeRejectionMessage } from './i18n'
 import { classifyRefusal, REFUSAL_KEYS } from './terminal/refusal'
 import type { ApiError as WebApiError } from '../../../web/src/lib/api'
-
-const IS_DEV = import.meta.env.DEV
-
-export interface ApiSession {
-  endpoint: string
-  token: string | null
-}
-
-let session: ApiSession = { endpoint: '', token: null }
-
-/** The session as it is now, for a flow of several requests that must all go
- *  to the serve the first one went to (GDK-2204). */
-export function apiSession(): ApiSession {
-  return session
-}
-
-export function configureApi(s: ApiSession): void {
-  session = s
-}
 
 /**
  * The declared name (GDK-1973) rides every request once set — pushed here by
@@ -90,37 +62,18 @@ export class ApiError extends Error implements Pick<WebApiError, 'code' | 'statu
  */
 export const API_V1 = '/api/v1/'
 
-/** Joins the API base with a relative path — exported for tests. */
-export function apiUrl(endpoint: string, path: string, dev: boolean = IS_DEV): string {
-  const base = dev ? '' : endpoint.replace(/\/+$/, '')
-  return `${base}${API_V1}${path}`
+/** The path a request goes to. */
+export function apiUrl(path: string): string {
+  return `${API_V1}${path}`
+}
+
+/** The same with its host, for a link that is pasted somewhere else (GDK-1503). */
+export function absoluteApiUrl(path: string): string {
+  return `${location.origin}${apiUrl(path)}`
 }
 
 /**
- * The same join, resolved so the result still means something outside this
- * WebView (GDK-1503). apiUrl() answers "what do I dial", and in dev that is
- * a bare path because the vite proxy is same-origin — but a *copied* link is
- * pasted somewhere else, where a path resolves against the wrong host or
- * nothing at all. Dev resolves it against the page origin (the proxy is the
- * serve), packaged against the paired endpoint apiUrl already joined.
- *
- * The session is module-private, which is why this lives here and not in the
- * one caller; endpoint/dev/origin are test seams, same as apiUrl's `dev`.
- */
-export function absoluteApiUrl(
-  path: string,
-  opts: { endpoint?: string; dev?: boolean; origin?: string } = {},
-): string {
-  const dev = opts.dev ?? IS_DEV
-  const url = apiUrl(opts.endpoint ?? session.endpoint, path, dev)
-  if (!url.startsWith('/')) return url
-  const origin = opts.origin ?? (typeof location === 'undefined' ? '' : location.origin)
-  return `${origin.replace(/\/+$/, '')}${url}`
-}
-
-/**
- * Builds request headers — exported for tests. Bearer only when a token
- * exists. The flag is about a *JSON* body on purpose (GDK-1872): a multipart
+ * Builds request headers — exported for tests. The flag is about a *JSON* body on purpose (GDK-1872): a multipart
  * upload rides `RequestOpts.form`, and its Content-Type cannot be written
  * here because only the runtime knows the boundary it generated.
  *
@@ -131,12 +84,10 @@ export function absoluteApiUrl(
  * workspace-default attribution stands.
  */
 export function apiHeaders(
-  token: string | null,
   hasJsonBody: boolean,
   actorName?: string | null,
 ): Record<string, string> {
   const h: Record<string, string> = {}
-  if (token) h['Authorization'] = `Bearer ${token}`
   if (hasJsonBody) h['Content-Type'] = 'application/json'
   const name = actorName?.trim() ?? ''
   if (name !== '') h[ACTOR_NAME_HEADER] = encodeURIComponent(name)
@@ -148,28 +99,9 @@ export const ACTOR_NAME_HEADER = 'X-Gadak-Actor-Name'
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>
 
-/**
- * What the packaged transport is told beside the request (plugin-http's
- * ClientOptions; window.fetch ignores both). It has no limits of its own: a
- * host that is down would hold a request for the OS's own minute, and a
- * redirect would be followed with the token to wherever it points. Only the
- * connect is limited. A write that got through has no limit, because giving
- * up on it would not undo it (GDK-2207).
- */
-const NATIVE_LIMITS = { connectTimeout: 10_000, maxRedirections: 0 }
-
 /** A request that changes something, so "no answer" is not "not done". */
 function isWrite(opts: RequestOpts): boolean {
   return (opts.method ?? 'GET') !== 'GET'
-}
-
-async function pickFetch(): Promise<FetchLike> {
-  // Dev rides the page's own fetch through the vite proxy; hosted does the
-  // same against the serve origin it was loaded from (GDK-1966) — the
-  // plugin would be the one native dial a hosted page must never make.
-  if (IS_DEV || runtimeMode() === 'hosted') return (url, init) => window.fetch(url, init)
-  const mod = await import('@tauri-apps/plugin-http')
-  return mod.fetch as FetchLike
 }
 
 /**
@@ -178,8 +110,7 @@ async function pickFetch(): Promise<FetchLike> {
  * body is exactly what a conditional GET does not get: a phone that already
  * holds the issue set sends If-None-Match, receives a bodiless 304, and used
  * to learn nothing — so the strip went missing on the one morning nothing had
- * changed. Absent (undefined/null) on a demo bundle and on a serve older than
- * 0.21.
+ * changed. Absent (undefined/null) on a serve older than 0.21.
  */
 export const SESSION_BOUNDARY_HEADER = 'X-Gadak-Session-Boundary'
 
@@ -187,31 +118,21 @@ export interface Envelope<T> {
   status: number
   etag: string | null
   body: T | null
-  /** SESSION_BOUNDARY_HEADER, when the answer carried one. Optional: the
-   *  demo branch synthesizes envelopes with no headers to read. */
-  sessionBoundary?: string | null
+  /** SESSION_BOUNDARY_HEADER, when the answer carried one. */
+  sessionBoundary: string | null
 }
 
 interface RequestOpts {
   method?: string
   body?: unknown
   etag?: string | null
-  /** Overrides the configured session — the pairing probe uses this. */
-  session?: ApiSession
   /**
    * A multipart body, the one kind that is not JSON (GDK-1872: attach a photo
    * from the field). Mutually exclusive with `body`. It is handed to the
-   * runtime untouched and NO Content-Type is set, because the boundary is
-   * generated by whichever fetch answers: the WebView's own, or
-   * plugin-http's, which builds a `new Request(input, init)` and copies the
-   * header that Request stamped only when the caller declared none
-   * (@tauri-apps/plugin-http/dist-js/index.js:66-75). Declaring one here
-   * would send a boundary-less multipart type and the server's FormFile
-   * would refuse it.
+   * browser untouched and NO Content-Type is set, because only the browser knows
+   * the boundary it generated.
    */
   form?: FormData
-  /** Test seam: same role as apiUrl's `dev` parameter. */
-  dev?: boolean
   /** Test seam. */
   fetchFn?: FetchLike
   /** Caller-initiated abort (the assignee search's debounced keystrokes). */
@@ -219,40 +140,24 @@ interface RequestOpts {
 }
 
 /**
- * Shared transport core: URL, scope refusal, headers, dial, error mapping.
+ * Shared transport core: URL, headers, dial, error mapping.
  * Everything except the body parse, which differs by kind — request() reads
  * JSON, requestBlob() reads bytes. Throwing is the same in both: see request.
  */
 async function dial(path: string, opts: RequestOpts): Promise<Response> {
   // Two bodies is a programming error, not a server verdict: refused here,
-  // before the scope check and before a fetch is even chosen, so no caller
+  // so no caller
   // can ship a request whose Content-Type contradicts its bytes.
   if (opts.body !== undefined && opts.form !== undefined) {
     throw new ApiError('bad_request', 0)
   }
-  const s = opts.session ?? session
-  const dev = opts.dev ?? IS_DEV
-  const url = apiUrl(s.endpoint, path, dev)
-  // The scope check is the Tauri capability list's shadow (dial-scope.ts),
-  // platform arm included (GDK-2009): on iOS the shadow is default.json
-  // alone, so a loopback pairing is refused HERE — named below — instead of
-  // passing the check and folding the plugin's own refusal into 'network'.
-  // A hosted page's URL is the bare same-origin path `/api/v1/…`, which
-  // `new URL` cannot parse — there is no Tauri scope in a browser tab, so
-  // hosted skips the check rather than fail on its own address book
-  // (GDK-1966). Dev already skips it (the proxy is the boundary).
-  if (!dev && runtimeMode() !== 'hosted' && !inDialScope(url, loopbackAllowedHere())) {
-    throw new ApiError('endpoint_out_of_scope', 0)
-  }
-  const doFetch = opts.fetchFn ?? (await pickFetch())
-  const headers = apiHeaders(s.token, opts.body !== undefined, actorName)
+  const headers = apiHeaders(opts.body !== undefined, actorName)
   if (opts.etag) headers['If-None-Match'] = opts.etag
   // Known before the tap: such a request never leaves the phone.
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false
   let res: Response
   try {
-    const init: RequestInit & typeof NATIVE_LIMITS = {
-      ...NATIVE_LIMITS,
+    const init: RequestInit = {
       method: opts.method ?? 'GET',
       headers,
       // The FormData goes through untouched — serializing it is the
@@ -260,16 +165,13 @@ async function dial(path: string, opts: RequestOpts): Promise<Response> {
       body: opts.form ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
       signal: opts.signal,
     }
-    res = await doFetch(url, init)
+    const url = apiUrl(path)
+    res = await (opts.fetchFn ? opts.fetchFn(url, init) : window.fetch(url, init))
   } catch (err) {
     // A caller-initiated abort is not a network verdict; the caller already
     // knows (it aborted) and drops the result by sequence, not by error.
     if (opts.signal?.aborted) throw err
     throw new ApiError(isWrite(opts) && !offline ? 'write_unanswered' : 'network', 0)
-  }
-  // No route of the server answers one: this is not the server talking.
-  if (res.status >= 300 && res.status < 400 && res.status !== 304) {
-    throw new ApiError('bad_response', res.status)
   }
   if (res.status !== 304 && !res.ok) {
     // A 5xx without the server's own document is a proxy's: the write behind
@@ -291,17 +193,11 @@ async function dial(path: string, opts: RequestOpts): Promise<Response> {
 }
 
 /**
- * Core request. Throws ApiError('endpoint_out_of_scope') before dialing
- * when the packaged session endpoint sits outside the `http:default`
- * capability scope — the refusal the plugin would make anyway, named
- * instead of swallowed (GDK-1048: this used to surface as 'network', with
- * zero requests in the serve log to tell the two apart). ApiError('network')
- * when the server is unreachable, ApiError(code) for `{"error": code}`
+ * Core request. Throws ApiError('network') when the server is unreachable (for
+ * a write 'write_unanswered'), ApiError(code) for `{"error": code}`
  * bodies; returns the envelope otherwise (304 comes back with body null).
  */
 export async function request<T>(path: string, opts: RequestOpts = {}): Promise<Envelope<T>> {
-  // The demo session's whole transport branch (GDK-1051): demo.ts owns it.
-  if (isDemoSession()) return demoRequest<T>(path, opts)
   const res = await dial(path, opts)
   const sessionBoundary = res.headers.get(SESSION_BOUNDARY_HEADER)
   if (res.status === 304) {
@@ -319,12 +215,9 @@ export async function request<T>(path: string, opts: RequestOpts = {}): Promise<
 
 /**
  * Attachment bytes through the same road as JSON (GDK-1497): one dial, so
- * scope refusals and error codes are identical for both kinds. The demo
- * session has no attachment bytes — its bundle is JSON only — so it refuses
- * rather than pretending.
+ * the error codes are identical for both kinds.
  */
 export async function requestBlob(path: string, opts: RequestOpts = {}): Promise<Blob> {
-  if (isDemoSession()) throw new ApiError('not_found', 404)
   const res = await dial(path, opts)
   try {
     return await res.blob()
@@ -333,7 +226,7 @@ export async function requestBlob(path: string, opts: RequestOpts = {}): Promise
   }
 }
 
-/** Server codes → copy. Never the raw code, and never the token. */
+/** Server codes → copy. Never the raw code. */
 export function errorMessage(err: unknown): string {
   if (!(err instanceof ApiError)) return t('app.errorNetwork')
   const { code, status, body, serverMessage } = err
@@ -351,10 +244,6 @@ export function errorMessage(err: unknown): string {
   switch (code) {
     case 'network':
       return t('app.errorNetwork')
-    case 'endpoint_out_of_scope':
-      // Names a cause the generic 'network' line cannot ("the server is
-      // down" vs "this app never sent the request") — GDK-1048.
-      return t('app.endpointScope')
     case 'not_found':
       return t('app.errorNotFound')
     case 'credential_required':
@@ -370,8 +259,8 @@ export function errorMessage(err: unknown): string {
   }
 }
 
-/** True when the failure means the pairing itself is dead (re-pair needed). */
-export function isPairingDead(err: unknown): boolean {
+/** True when the serve does not let this browser in at all. */
+export function isShutOut(err: unknown): boolean {
   return (
     err instanceof ApiError &&
     (err.code === 'pairing_rejected' || err.code === 'scope_rejected' || err.code === 'forbidden_host')

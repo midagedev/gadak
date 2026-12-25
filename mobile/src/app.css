@@ -84,14 +84,11 @@ body {
 :root {
   /*
     The app always honors env() (DESIGN.md §4.1). App.svelte does not
-    collapse these. When a shell lays the webview out inside the safe
-    area while still reporting env(), the inset is paid twice — cosmetic,
-    and the native fix is contentInsetAdjustmentBehavior = .never, not a
-    second owner in JS.
+    collapse these.
   */
   --safe-top: env(safe-area-inset-top);
   --safe-bottom: env(safe-area-inset-bottom);
-  /* Read-only telemetry for the dev viewport probe (PairingTab). */
+  /* Read-only telemetry for the dev viewport probe (Settings). */
   --probe-safe-top: env(safe-area-inset-top);
   --probe-safe-bottom: env(safe-area-inset-bottom);
   /*

@@ -19,7 +19,7 @@
   import KeyBar from '../ui/KeyBar.svelte'
   import Sheet from '../ui/Sheet.svelte'
   import { t } from '../lib/i18n'
-  import { app, setOwner, terminalSession } from '../lib/store.svelte'
+  import { app, setOwner } from '../lib/store.svelte'
   import {
     createShellSession,
     shellSessionGone,
@@ -105,7 +105,7 @@
     mods = stickySlots(sticky)
   }
 
-  const heading = $derived(machineName())
+  const heading = location.host
 
   /* ── The roster (GDK-1497 A6) ────────────────────────────────────────────
    *
@@ -170,25 +170,13 @@
 
   async function refreshRoster(): Promise<void> {
     try {
-      roster = await listSessions(terminalSession())
+      roster = await listSessions()
       rosterLoaded = true
       rosterAt = Date.now()
     } catch {
       // Keep the last roster. The pane's own socket is the authority on
       // whether the host is reachable; a list that lost one race must not
       // blank the sheet under a thumb.
-    }
-  }
-
-  function machineName(): string {
-    const label = app.terminal?.label?.trim()
-    if (label) return label
-    const endpoint = app.terminal?.endpoint || app.meta?.endpoint || ''
-    if (endpoint === '') return app.meta?.label || 'this machine (dev proxy)'
-    try {
-      return new URL(endpoint).host
-    } catch {
-      return endpoint
     }
   }
 
@@ -221,20 +209,14 @@
    * The socket skeleton — generation guard, backoff ladder, grace, open
    * timeout, resize cache — is the web pane's own skeleton, shared since
    * GDK-1767 through web/src/lib/terminal/driver (imported here the way
-   * ./protocol already is). This screen supplies the transport (the
-   * paired-home dial, reading the session per call), the measurements, and
+   * ./protocol already is). This screen supplies the transport,
+   * the measurements, and
    * the phone-owned reactions: which kept id to drop, what a recreate
    * starts, and that a backgrounded pane waits for visibility rather than
    * burning a timer ladder nobody can see (the `hidden` hook below).
    */
   const driver: TerminalDriver = createTerminalDriver({
-    open(id, handlers) {
-      const session = terminalSession()
-      return openShellSocket(id, handlers, {
-        endpoint: session.endpoint,
-        token: session.token,
-      })
-    },
+    open: (id, handlers) => openShellSocket(id, handlers),
     fittedSize,
     measurable: () => renderer !== null && paneLaidOut(),
     onAttached: () => renderer?.reset(),
@@ -255,7 +237,7 @@
       keptSessionId = null
       void startNew().catch(onCreateFail)
     },
-    sessionGone: (id) => shellSessionGone(id, terminalSession()),
+    sessionGone: (id) => shellSessionGone(id),
     onStatus: (s) => {
       status = s
     },
@@ -435,7 +417,7 @@
 
   async function startNew(): Promise<void> {
     const { cols, rows } = driver.measureForCreate()
-    const doc = await createShellSession(cols, rows, terminalSession())
+    const doc = await createShellSession(cols, rows)
     // The create response is the one road terminal behavior reaches the
     // pane on (GDK-896 R3, the web pane does the same): apply before
     // attaching, so the ring replay lands in a buffer already sized to
@@ -537,7 +519,7 @@
       driver.clearTimers()
       driver.detach()
     }
-    const ended = await run(id, () => deleteSession(id, terminalSession()))
+    const ended = await run(id, () => deleteSession(id))
     await refreshRoster()
     // A refusal keeps the drawer open on its own line: closing it here would
     // wipe the only thing that says the shell is still running.
@@ -551,14 +533,14 @@
 
   async function renameRow(id: string): Promise<void> {
     const name = draft
-    if (await run(id, () => renameSession(id, name, terminalSession()))) {
+    if (await run(id, () => renameSession(id, name))) {
       await refreshRoster()
       closeRow()
     }
   }
 
   async function bindRow(id: string, key: string): Promise<void> {
-    if (await run(id, () => bindSessionIssue(id, key, terminalSession()))) {
+    if (await run(id, () => bindSessionIssue(id, key))) {
       await refreshRoster()
       closeRow()
     }
@@ -575,7 +557,7 @@
    */
   async function sendRow(id: string, name: string): Promise<void> {
     const text = draft
-    if (await run(id, () => placeSessionInput(id, text, terminalSession()))) {
+    if (await run(id, () => placeSessionInput(id, text))) {
       draft = ''
       rowNotice = t('terminal.strip.sendPlaced', { name })
       await refreshRoster()
@@ -1119,15 +1101,7 @@
           {/if}
         {:else}
           {#if status.refusal}
-            {#if app.hosted && (status.refusal === 'pairing' || status.refusal === 'scope')}
-              <!-- A hosted page has no pairing road: the desktop-mint
-                   sentence sends the reader looking for an offer this
-                   surface cannot accept. The way in is the owner's account
-                   through tailscale serve (GDK-1972). -->
-              {t('terminal.refusal.hosted')}
-            {:else}
-              {t(REFUSAL_KEYS[status.refusal])}
-            {/if}
+            {t(REFUSAL_KEYS[status.refusal])}
           {:else if status.cause === 'failed'}
             {t('terminal.unavailable.failed', { message: status.detail ?? '' })}
           {:else}

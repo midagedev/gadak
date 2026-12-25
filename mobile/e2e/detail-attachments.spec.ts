@@ -24,7 +24,7 @@ import { type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from './helpers'
-import { openPalette, waitPaired } from './nav'
+import { openPalette, waitList } from './nav'
 
 const ISSUE = 'NMB-110'
 
@@ -112,7 +112,7 @@ async function withSyntheticArtifact(page: Page, key: string): Promise<void> {
  */
 async function openIssue(page: Page, key: string): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
-  await waitPaired(page)
+  await waitList(page)
   await openPalette(page)
   await page.locator('.palette-field input').fill(key)
   const row = page.locator('.pane:not(.off) button.row', { hasText: key }).first()

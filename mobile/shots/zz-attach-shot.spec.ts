@@ -14,7 +14,7 @@
  *    can only refuse, and a refusal photographs no chip.
  *  - `writes` is skipped unless SHOTS_WRITES=1, because it needs a serve that
  *    can actually write. Point it at a THROWAWAY built-in-tracker workspace
- *    (never `reviewdemo`, which is the App Store review origin):
+ *    (never one you work in):
  *
  *      GADAK_HOME=$HOME/.gadak <gate binary> --workspace wt1872 \
  *        migrate --from demo --skip-attachments

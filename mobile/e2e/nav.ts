@@ -7,7 +7,7 @@
  * of twenty-five times across e2e/ and shots/ — the next navigation change
  * is one edit, not a grep.
  *
- * `waitPaired` is the single "the app is showing its owner" signal: the
+ * `waitList` is the single "the app is showing its owner" signal: the
  * heading control exists (the owner's name, always present on the list) and
  * the first row is painted.
  *
@@ -18,7 +18,7 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
 /** The list is up and has rows. Replaces every `nav.safe-bottom` wait. */
-export async function waitPaired(page: Page): Promise<void> {
+export async function waitList(page: Page): Promise<void> {
   await page.locator('h1 button.scope').waitFor()
   await page.locator('.pane:not(.off) button.row').first().waitFor()
 }

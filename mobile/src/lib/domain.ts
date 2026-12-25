@@ -1271,19 +1271,6 @@ export function relTime(
 }
 
 /**
- * Offer-expiry line on the pairing tab: `Sep 9, 2026` in `localeTag`
- * (GDK-1704 — PairingTab used to hardcode 'en-US', so ko/ja phones read
- * an English date). '' for missing or malformed input; the caller renders
- * nothing then.
- */
-export function offerExpiry(iso: string, localeTag: string = locale()): string {
-  if (!iso) return ''
-  const ts = new Date(iso)
-  if (isNaN(ts.getTime())) return ''
-  return ts.toLocaleDateString(localeTag, { month: 'short', day: 'numeric', year: 'numeric' })
-}
-
-/**
  * Due-date label (GDK-875). duedate is a *date* kind — YYYY-MM-DD stored as
  * written — and this must never `new Date(ymd)` it: that reads UTC midnight,
  * which a western zone renders as the previous calendar day. The desk's

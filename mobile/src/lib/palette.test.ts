@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import {
   CAP,
   matchScopes,
-  offersTerminal,
   paletteMode,
   QUERY_MIN,
   recentIssueRows,
@@ -90,18 +89,6 @@ describe('GDK-902 the owner list is the desk\'s sections, in the desk\'s order',
 
     const expanded = scopeGroups(many, new Set<ScopeSection>(['views']))
     expect(expanded.find((g) => g.section === 'views')!.rows).toHaveLength(11)
-  })
-})
-
-describe('GDK-902 the Terminal row exists only with a stored terminal pairing', () => {
-  it('is absence, not a disabled row (DESIGN.md §10)', () => {
-    // The contract the tab bar's count used to assert: a default install
-    // offers no shell at all, the same stance PairGate takes toward an
-    // unpaired app. A greyed-out row would promise a capability the phone
-    // cannot reach.
-    expect(offersTerminal(null)).toBe(false)
-    expect(offersTerminal(undefined)).toBe(false)
-    expect(offersTerminal({ endpoint: 'http://127.0.0.1:7899', label: 'This Mac' })).toBe(true)
   })
 })
 

@@ -1,23 +1,22 @@
 <script lang="ts">
   /*
-   * Devices (desktop only) — GDK-1047, the UI half of phone pairing.
+   * Devices (desktop only) — where a phone opens this serve, and the pairing
+   * of another gadak with this machine's built-in tracker (GDK-1047).
    *
-   * Mint a pairing offer, show it as the same QR the terminal draws, and
-   * revoke devices that are gone. The mint and revoke run through
-   * /desktop/pairing — the desktop app's route over internal/pairflow —
-   * so this tab and `gadak pairing` operate the identical token store.
+   * A phone needs no pairing: it opens the address in its browser (GDK-1966,
+   * GDK-2267). The mint and revoke run through /desktop/pairing — the desktop
+   * app's route over internal/pairflow — so this tab and `gadak pairing`
+   * operate the identical token store.
    *
-   * The offer is a credential, and this screen is credential UI: the QR is
-   * the intended transport (scan with the phone), the offer STRING stays
-   * masked behind an explicit reveal for the paste-into-terminal case, and
-   * none of it is persisted — component state only, gone when the dialog
-   * closes. The mask is not security theater around the QR: a QR and its
-   * plaintext are the same bytes; the reveal exists so a shoulder-surfing
-   * thumbnail or a screenshot of the tab does not carry the credential.
+   * The offer is a credential, and this screen is credential UI: it is pasted
+   * into `gadak init --pairing-code-stdin` on the other machine, stays masked
+   * behind an explicit reveal so a screenshot of the tab does not carry it,
+   * and is never persisted — component state only, gone when the dialog
+   * closes.
    *
-   * Scope is deliberately two choices. A terminal token opens a shell on
-   * this machine and is minted from the terminal, not from a form; the
-   * server refuses it too (bad_scope), and this select never offers it.
+   * There is no scope to choose: the form mints an origin token. Serve and
+   * terminal tokens are minted from the terminal, and the server refuses them
+   * here too (bad_scope).
    */
   import { onMount } from 'svelte'
   import { t, type MessageKey } from '../../lib/i18n'
@@ -25,7 +24,7 @@
   import { config } from '../../lib/config'
   import LoadingState from '../ui/LoadingState.svelte'
   import { createSkeletonGrace } from '../../lib/skeleton-grace.svelte'
-  import { ADD_BTN, COPY_BTN, INPUT, SELECT, SELECT_CHEVRON } from './controls'
+  import { ADD_BTN, COPY_BTN, INPUT } from './controls'
 
   interface DeviceRow {
     label: string
@@ -43,12 +42,11 @@
     expires_at: string
     hash_prefix: string
     loopback_warning: boolean
-    qr_png: string
   }
 
   let devices = $state<DeviceRow[]>([])
   let advertised = $state('')
-  /** not_configured | paired_away | null — why the mint form is disabled. */
+  /** not_configured | paired_away | not_built_in | null — why there is no form. */
   let unavailable = $state<string | null>(null)
   let loading = $state(true)
   /** Device list reads the local app over loopback; inside the grace this
@@ -57,7 +55,6 @@
   let loadError = $state<string | null>(null)
 
   let label = $state('')
-  let scope = $state<'serve' | 'origin'>('serve')
   let endpoint = $state('')
   let ttl = $state('')
   let minting = $state(false)
@@ -92,6 +89,7 @@
   function scopeLabel(scope: string): string {
     if (scope === 'local-routing') return t('settings.devicesScopeLocalRouting')
     if (scope === 'origin') return t('settings.devicesScopeOrigin')
+    if (scope === 'terminal') return t('settings.devicesScopeTerminal')
     return t('settings.devicesScopeServe')
   }
 
@@ -105,13 +103,13 @@
   const MINT_ERROR: Record<string, MessageKey> = {
     label_required: 'settings.devicesErrLabelRequired',
     reserved_label: 'settings.devicesErrReservedLabel',
-    bad_scope: 'settings.devicesErrBadScope',
     bad_endpoint: 'settings.devicesErrBadEndpoint',
     bad_ttl: 'settings.devicesErrBadTtl',
     no_serve: 'settings.devicesErrNoServe',
     label_exists: 'settings.devicesErrLabelExists',
     not_configured: 'settings.devicesUnavailableNotConfigured',
     paired_away: 'settings.devicesUnavailablePairedAway',
+    not_built_in: 'settings.devicesUnavailableNotBuiltIn',
     mint_failed: 'settings.devicesErrFailed',
   }
 
@@ -128,8 +126,8 @@
       devices = doc.devices ?? []
       advertised = doc.advertised_endpoint ?? ''
       unavailable = doc.unavailable ?? null
-      // Prefill once: the advertised endpoint is what the phone would
-      // reach; the user edits it when a tailnet URL is the better answer.
+      // Prefill once: the advertised endpoint is what the other machine
+      // would reach; the user edits it when a tailnet URL is the better answer.
       if (endpoint === '' && advertised !== '') endpoint = advertised
       loadError = null
     } catch {
@@ -152,7 +150,7 @@
       const res = await fetch('/desktop/pairing/mint', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ label: label.trim(), scope, ttl: ttl.trim(), endpoint: endpoint.trim() }),
+        body: JSON.stringify({ label: label.trim(), ttl: ttl.trim(), endpoint: endpoint.trim() }),
       })
       if (!res.ok) {
         const doc = (await res.json().catch(() => ({}))) as { error?: string }
@@ -228,11 +226,7 @@
 </script>
 
 <div class="flex flex-col gap-2.5" data-testid="devices-tab">
-  <p class="text-micro leading-relaxed text-text-muted">{t('settings.devicesIntro')}</p>
-
-  <!-- The no-pairing door (GDK-1966): a tailnet device opens the serve in
-       its browser. Above the pairing section on purpose — it is the answer
-       for the phone this intro is about to sell a pairing to. -->
+  <!-- GDK-1966: a tailnet device opens the serve in its browser. -->
   <section
     class="rounded-md border border-border-subtle bg-bg-base/60 px-3 py-2.5"
     data-testid="phone-open"
@@ -283,6 +277,8 @@
     {/if}
   </section>
 
+  <p class="text-micro leading-relaxed text-text-muted">{t('settings.devicesIntro')}</p>
+
   {#if loadError}
     <div
       class="flex flex-wrap items-center gap-2 rounded border border-border-subtle bg-bg-elevated px-2 py-1.5"
@@ -300,9 +296,7 @@
       class="rounded border border-border-subtle bg-bg-elevated px-2 py-1.5 text-micro leading-relaxed text-text-secondary"
       data-testid="devices-unavailable"
     >
-      {t(unavailable === 'paired_away'
-        ? 'settings.devicesUnavailablePairedAway'
-        : 'settings.devicesUnavailableNotConfigured')}
+      {t(MINT_ERROR[unavailable] ?? 'settings.devicesUnavailableNotConfigured')}
     </p>
   {/if}
 
@@ -371,9 +365,9 @@
   {/if}
 
   {#if minted}
-    <!-- The mint result: QR first (the intended transport), offer string
-         masked behind an explicit reveal, everything in component state —
-         closing the dialog drops the credential from memory. -->
+    <!-- The mint result: the offer string masked behind an explicit reveal,
+         everything in component state — closing the dialog drops the
+         credential from memory. -->
     <section
       class="rounded-md border border-border-subtle bg-bg-base/60 px-3 py-2.5"
       data-testid="devices-minted"
@@ -386,44 +380,36 @@
           {t('settings.devicesLoopbackWarning')}
         </p>
       {/if}
-      <div class="mt-2 flex flex-col items-center gap-2">
-        <img
-          src={minted.qr_png}
-          alt={t('settings.devicesQrAlt')}
-          class="h-56 w-56 rounded border border-border-subtle bg-white p-1"
-          data-testid="devices-qr"
-        />
-        <div
-          class="flex w-full max-w-md items-center gap-1.5 rounded border border-border-subtle bg-bg-base px-2 py-1"
-          data-testid="devices-offer"
+      <div
+        class="mt-2 flex w-full max-w-md items-center gap-1.5 rounded border border-border-subtle bg-bg-base px-2 py-1"
+        data-testid="devices-offer"
+      >
+        <span class="sr-only">{t('settings.devicesOfferLabel')}</span>
+        <code
+          class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-micro text-text-secondary"
+          >{revealed ? minted.offer : `${minted.offer.slice(0, 6)}…${minted.offer.slice(-4)}`}</code
         >
-          <span class="sr-only">{t('settings.devicesOfferLabel')}</span>
-          <code
-            class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-micro text-text-secondary"
-            >{revealed ? minted.offer : `${minted.offer.slice(0, 6)}…${minted.offer.slice(-4)}`}</code
-          >
-          <button
-            type="button"
-            class="{COPY_BTN} flex-none"
-            onclick={() => {
-              revealed = !revealed
-              offerCopied = false
-            }}
-            aria-pressed={revealed}
-            data-testid="devices-offer-reveal"
-          >
-            {t(revealed ? 'settings.devicesOfferHide' : 'settings.devicesOfferShow')}
-          </button>
-          <button
-            type="button"
-            class="{COPY_BTN} flex-none"
-            onclick={() => void copyOffer()}
-            aria-label={t('settings.devicesCopyOffer')}
-            data-testid="devices-offer-copy"
-          >
-            {offerCopied ? t('detail.linkCopied') : t('settings.copy')}
-          </button>
-        </div>
+        <button
+          type="button"
+          class="{COPY_BTN} flex-none"
+          onclick={() => {
+            revealed = !revealed
+            offerCopied = false
+          }}
+          aria-pressed={revealed}
+          data-testid="devices-offer-reveal"
+        >
+          {t(revealed ? 'settings.devicesOfferHide' : 'settings.devicesOfferShow')}
+        </button>
+        <button
+          type="button"
+          class="{COPY_BTN} flex-none"
+          onclick={() => void copyOffer()}
+          aria-label={t('settings.devicesCopyOffer')}
+          data-testid="devices-offer-copy"
+        >
+          {offerCopied ? t('detail.linkCopied') : t('settings.copy')}
+        </button>
       </div>
     </section>
   {/if}
@@ -446,17 +432,6 @@
           autocomplete="off"
           spellcheck="false"
         />
-      </label>
-      <label class="flex flex-col gap-1">
-        <span class="text-micro text-text-muted">{t('settings.devicesScopeLabel')}</span>
-        <select
-          class="{SELECT} {SELECT_CHEVRON}"
-          bind:value={scope}
-          data-testid="devices-scope-select"
-        >
-          <option value="serve">{t('settings.devicesScopeServe')}</option>
-          <option value="origin">{t('settings.devicesScopeOrigin')}</option>
-        </select>
       </label>
       <label class="flex flex-col gap-1">
         <span class="text-micro text-text-muted">{t('settings.devicesEndpointLabel')}</span>

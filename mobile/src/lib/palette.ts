@@ -113,16 +113,6 @@ export function recentIssueRows(
     .slice(0, cap)
 }
 
-/**
- * Whether the palette offers the shell (DESIGN.md §10). Absence, not a
- * greyed-out row — the same stance PairGate takes toward an unpaired app.
- * A one-line rule with a name, because it is the contract the tab bar's
- * count used to assert.
- */
-export function offersTerminal(terminal: unknown): boolean {
-  return terminal !== null && terminal !== undefined
-}
-
 /* ── the typed query ── */
 
 /**

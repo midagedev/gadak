@@ -12,10 +12,7 @@
  * App.svelte) reads `toastHost.toasts`, and every write goes through
  * showToast/dismissToast — the timers live next to the state they arm.
  *
- * Deliberately NOT in resetSessionState(): a toast is a ≤6s surface, not
- * session data. Resetting would kill the very feedback an unpair would
- * want to show, and auto-dismiss already bounds any cross-workspace leak
- * at one toast's lifetime.
+ * A toast is a ≤6s surface, not session data.
  */
 
 export type ToastKind = 'error' | 'info' | 'success'

@@ -1,9 +1,9 @@
 // Package pairing owns the device tokens that gate a serve's origin
 // passthrough once it is exposed beyond loopback (GDK-433), and — since
-// GDK-797/GDK-883 — the mirror REST a paired phone companion reads.
+// GDK-797/GDK-883 — its mirror REST for a client that is not a page of it.
 //
 // Model: each paired device — a remote gadak binding this serve as its
-// workspace origin, or a phone app reading this serve's mirror — gets an
+// workspace origin, or a script reading this serve's mirror — gets an
 // opaque random token, presented as `Authorization: Bearer <token>` (the
 // Jira DC PAT shape; the Cloud email:token Basic shape is deliberately
 // not reused). The server stores only the SHA-256 hash plus metadata, in

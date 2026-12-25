@@ -12,7 +12,7 @@
   import AdfBody from '../ui/AdfBody.svelte'
   import AttachmentGrid from '../ui/AttachmentGrid.svelte'
   import DeskRow from '../ui/DeskRow.svelte'
-  import { app, closeIssue, landIssue, openIssue, sessionNumber, sync } from '../lib/store.svelte'
+  import { app, closeIssue, landIssue, openIssue, sync } from '../lib/store.svelte'
   import {
     dueDateLabel,
     overlayComments,
@@ -63,9 +63,6 @@
   } from '../lib/types'
 
   let { issueKey }: { issueKey: string } = $props()
-
-  /** The session this screen was opened in: a write can outlive it. */
-  const session = sessionNumber()
 
   /** The last issue a write on this screen brought back (GDK-1497 A2). */
   let written = $state<IssueLite | null>(null)
@@ -172,12 +169,10 @@
 
   /*
    * Share the key (GDK-877): "<KEY> <summary>" plus the origin's page when
-   * the row has an absolute one. navigator.share when this webview exposes
-   * it (unverified in WKWebView on device as of 2026-09-11 — the fallback
-   * is the road until a device says otherwise), else a clipboard copy
+   * the row has an absolute one. navigator.share when this browser has it,
+   * else a clipboard copy
    * announced with the same toast a link tap uses. lib/share.ts owns the
-   * payload and refuses anything offer-shaped (DESIGN.md §5): a refusal
-   * here is a bug, not a user error, so it says nothing and shares nothing.
+   * payload.
    */
   async function share(): Promise<void> {
     if (!lite) return
@@ -596,7 +591,7 @@
     const next = landed.res?.issue
     if (next) {
       written = next
-      landIssue(next, session)
+      landIssue(next)
     }
     sheetOpen = false
     assigneeOpen = false
@@ -1029,8 +1024,8 @@
             onclick={() => void send()}
           >
             <!-- State in the pressed control, not a spinner (DESIGN.md §3.5).
-                 There is no percentage to show: plugin-http reports nothing
-                 until the response head comes back (lib/attach.ts UploadOpts). -->
+                 There is no percentage to show: fetch reports nothing until
+                 the response head comes back (lib/attach.ts UploadOpts). -->
             {#if sending}{t('write.commentPosting')}{:else if uploading > 0}{t('write.uploading', { n: uploading })}{:else}{t('write.commentButton')}{/if}
           </button>
           {#if sendError && !writesOff}

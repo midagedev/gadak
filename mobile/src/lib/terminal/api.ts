@@ -1,13 +1,7 @@
-// Terminal REST (GDK-865). Every call takes an explicit session built from
-// the terminal token — never the configured module session in lib/api.ts,
-// which holds the serve token. A serve-scope Bearer is 403 scope_rejected
-// on this surface (internal/server/terminal.go terminalGate).
-//
-// The probe is GET terminal/sessions/: the cheapest call the gate answers
-// truthfully for every failure mode. A phone that scanned a serve QR into
-// the terminal slot must learn that here, not from a shell that never opens.
+// Terminal REST (GDK-865). Who may open a shell is the serve's decision
+// (internal/server/terminal.go terminalGate); a refusal arrives as an ApiError.
 
-import { request, ApiError, type ApiSession, type FetchLike } from '../api'
+import { request, ApiError, type FetchLike } from '../api'
 import type { TerminalSessionInfo } from '../../../../web/src/lib/terminal/strip'
 
 /**
@@ -83,11 +77,9 @@ function pathFor(id?: string): string {
 export async function createShellSession(
   cols: number,
   rows: number,
-  session: ApiSession,
   fetchFn?: FetchLike,
 ): Promise<SessionDoc> {
   const env = await request<RawSessionDoc>(pathFor(), {
-    session,
     method: 'POST',
     body: { cols, rows },
     fetchFn,
@@ -97,29 +89,17 @@ export async function createShellSession(
 }
 
 export async function listShellSessions(
-  session: ApiSession,
   fetchFn?: FetchLike,
 ): Promise<ListedSessionDoc[]> {
-  const env = await request<{ sessions?: ListedSessionDoc[] }>(pathFor(), { session, fetchFn })
+  const env = await request<{ sessions?: ListedSessionDoc[] }>(pathFor(), { fetchFn })
   return env.body?.sessions ?? []
 }
 
 export async function deleteShellSession(
   id: string,
-  session: ApiSession,
   fetchFn?: FetchLike,
 ): Promise<void> {
-  await request(pathFor(id), { session, method: 'DELETE', fetchFn })
-}
-
-/** Resolves when this token may open a shell on this endpoint; throws
- *  ApiError('scope_rejected') when it is the wrong kind of token. */
-export async function probeShellPairing(
-  endpoint: string,
-  token: string,
-  fetchFn?: FetchLike,
-): Promise<void> {
-  await listShellSessions({ endpoint, token }, fetchFn)
+  await request(pathFor(id), { method: 'DELETE', fetchFn })
 }
 
 /**
@@ -129,11 +109,10 @@ export async function probeShellPairing(
  */
 export async function shellSessionGone(
   id: string,
-  session: ApiSession,
   fetchFn?: FetchLike,
 ): Promise<boolean> {
   try {
-    return !(await listShellSessions(session, fetchFn)).some((s) => s.id === id)
+    return !(await listShellSessions(fetchFn)).some((s) => s.id === id)
   } catch (err) {
     if (err instanceof ApiError && (err.status === 401 || err.status === 403)) return true
     throw err
