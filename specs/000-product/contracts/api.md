@@ -50,7 +50,8 @@ Request header: `If-None-Match: "sv-<version>"` (optional).
 
 - `ETag: "sv-<sync_version>"` must be set on 200. The 304 path also accepts the
   client's `"in-<sync_version>"` tag, which its cache-hydration path invents when
-  it has a stored version but no stored ETag.
+  it has a stored version but no stored ETag. `sync_version` covers every issue
+  source of the workspace (Jira, Linear), so a change in any of them moves it.
 - `server_time` is the cursor the client passes to `delta/`. It must come from
   the same clock that writes `items.synced_at`. That cursor bound is inclusive,
   so a poll in the same millisecond as a write legitimately re-sends the row.
@@ -80,6 +81,9 @@ Request header: `If-None-Match: "sv-<version>"` (optional).
   dropped in 0.22 (GDK-1548). Being a header makes it inspectable on its own:
   `curl -sI <base>/api/v1/issues/bootstrap/` answers "what boundary would
   this serve send?" without fetching the mirror.
+- `sync_health.sources` lists every issue source the workspace has (`jira`,
+  `linear`), then `confluence` once it has synced; there is no `jira` entry in a
+  workspace that only has Linear.
 - `sync_health.status` is one of `healthy` / `stale` / `failed` / `missing`, and
   `message` is `"ok"` when nothing is wrong (the client suppresses that line).
   It is server text in one language; the client localizes only the status label.

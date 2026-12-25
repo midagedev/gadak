@@ -327,10 +327,9 @@ you do not type ATTACH): `local.saved_views` (`gadak views save`),
 It survives deleting `gadak.db`.
 
 **"Mine" is already in the database — do not substitute an identity.**
-`local.me` holds this workspace's own three keys (`account_id`, `email`,
-`actor_slug`), refreshed from the credential every time a command opens the
-mirror, and two views join it to the issues so you never have to know who you
-are:
+Each connection carries the identity of your own session in the table `me`
+(`account_id`, `email`, `actor_slug`), and two views join it to the issues so
+you never have to know who you are:
 
 ```sql
 SELECT key, status, priority, summary FROM my_open ORDER BY priority_rank;

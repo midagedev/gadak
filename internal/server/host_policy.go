@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/url"
@@ -19,10 +21,10 @@ import (
 // name this list carries is a Host the serve answers on purpose, the way
 // `tailscale serve` and --public-url forward it.
 //
-// The policy is built once at serve start (NewHostPolicy) and installed via
-// Handler.SetHostPolicy; both guard layers (the top-level mux's and the
-// Handler's own) and the mirror gate read the same live pointer, so nothing
-// else can widen between them. Membership admits the Host — it does not
+// HostNames owns the sources for the life of a serve and answers the policy of
+// the moment; both guard layers (the top-level mux's and the Handler's own)
+// and the mirror gate read that one answer (Handler.SetHostPolicyFn), so
+// nothing else can widen between them. Membership admits the Host — it does not
 // mint a token or anything else the pairing gates own. The owner login is
 // the one identity half it also carries (GDK-1972): the terminal gate
 // compares a viewer the tailscale daemon verified against it, and nothing
@@ -163,9 +165,7 @@ func (p *HostPolicy) OwnerLogin() string {
 
 // WithTailscaleOwner records the node owner's login, from the same probe
 // call that contributed the MagicDNS name so one `tailscale status` feeds
-// both halves of the policy. Builder form: the one construction site
-// (cmd/gadak serve) chains it after NewHostPolicy, before SetHostPolicy
-// installs the pointer the guards read.
+// both halves of the policy.
 func (p *HostPolicy) WithTailscaleOwner(login string) *HostPolicy {
 	if p == nil {
 		return p
@@ -199,11 +199,13 @@ func (p *HostPolicy) Describe() string {
 // names no account, and a User map without Self.UserID's entry resolves to
 // nobody — each answers "" for the owner with the DNS name intact.
 func TailscaleSelf() (dnsName, ownerLogin string) {
-	return tailscaleSelf(2 * time.Second)
+	return tailscaleSelf(tailscaleProbeTimeout)
 }
 
+const tailscaleProbeTimeout = 2 * time.Second
+
 // TailscaleDNSName keeps the DNS-name-only surface the policy was first
-// built on; the serve reads both halves from one TailscaleSelf call.
+// built on; the serve reads both halves from one probe (HostNames).
 func TailscaleDNSName() string {
 	dns, _ := TailscaleSelf()
 	return dns
@@ -229,10 +231,20 @@ func TailscalePath() (string, bool) {
 }
 
 func tailscaleSelf(timeout time.Duration) (dnsName, ownerLogin string) {
+	self, err := probeTailscale(timeout)
+	if err != nil {
+		log.Printf("serve: %v — MagicDNS name not added to allowed hosts, tailnet owner not learned", err)
+	}
+	return self.name, self.owner
+}
+
+// tailscaleNode is one answer of the probe.
+type tailscaleNode struct{ name, owner string }
+
+func probeTailscale(timeout time.Duration) (tailscaleNode, error) {
 	path, ok := TailscalePath()
 	if !ok {
-		log.Printf("serve: no tailscale binary found — MagicDNS name not added to allowed hosts, tailnet owner not learned")
-		return "", ""
+		return tailscaleNode{}, errors.New("no tailscale binary found")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -244,8 +256,7 @@ func tailscaleSelf(timeout time.Duration) (dnsName, ownerLogin string) {
 	cmd.WaitDelay = timeout
 	out, err := cmd.Output()
 	if err != nil {
-		log.Printf("serve: tailscale status --json failed (%v) — MagicDNS name not added to allowed hosts, tailnet owner not learned", err)
-		return "", ""
+		return tailscaleNode{}, fmt.Errorf("tailscale status --json failed (%w)", err)
 	}
 	var st struct {
 		Self struct {
@@ -258,8 +269,7 @@ func tailscaleSelf(timeout time.Duration) (dnsName, ownerLogin string) {
 		} `json:"User"`
 	}
 	if err := json.Unmarshal(out, &st); err != nil {
-		log.Printf("serve: tailscale status --json: %v — MagicDNS name not added to allowed hosts, tailnet owner not learned", err)
-		return "", ""
+		return tailscaleNode{}, fmt.Errorf("tailscale status --json: %w", err)
 	}
 	var owner string
 	if len(st.Self.Tags) == 0 && st.Self.UserID != 0 {
@@ -267,5 +277,5 @@ func tailscaleSelf(timeout time.Duration) (dnsName, ownerLogin string) {
 			owner = strings.TrimSpace(u.LoginName)
 		}
 	}
-	return strings.TrimSuffix(strings.TrimSpace(st.Self.DNSName), "."), owner
+	return tailscaleNode{name: strings.TrimSuffix(strings.TrimSpace(st.Self.DNSName), "."), owner: owner}, nil
 }

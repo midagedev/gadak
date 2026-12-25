@@ -200,3 +200,31 @@ func TestAttachGetUnknownNameListsWhatThereIs(t *testing.T) {
 		t.Errorf("the error must name what the issue does have: %v", err)
 	}
 }
+
+// GDK-2198: the name comes from the tracker, and whoever attached the file
+// chose it. It names a file in the destination directory and never a path.
+func TestAttachGetNameStaysInTheDestinationDirectory(t *testing.T) {
+	for name, want := range map[string]string{
+		"trace.har":           "trace.har",
+		"../../escape.txt":    ".._.._escape.txt",
+		"/etc/hosts":          "_etc_hosts",
+		`..\..\Start\run.bat`: ".._.._Start_run.bat",
+		`C:run.bat`:           "C_run.bat",
+		"..":                  "attachment-10021",
+		".":                   "attachment-10021",
+		"":                    "attachment-10021",
+		"zero\x00byte.txt":    "zero_byte.txt",
+		"보고서 (최종).pdf":        "보고서 (최종).pdf",
+	} {
+		dir := t.TempDir()
+		dest, w, err := attachDest(dir, localName(name, "10021"), false)
+		if err != nil {
+			t.Errorf("%q: %v", name, err)
+			continue
+		}
+		w.Close()
+		if dest != filepath.Join(dir, want) {
+			t.Errorf("%q went to %q, want %q inside the directory", name, dest, want)
+		}
+	}
+}

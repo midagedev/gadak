@@ -15,15 +15,16 @@ var testBeforeOriginAcquire func(name string)
 // loop. Local CLI writes embed the same WAL file directly (GDK-936) —
 // this no longer advertises a loopback listener.
 func (r *Registry) ensureOrigin(name string, e *Entry) {
-	if r == nil || e == nil || e.Cfg == nil || !e.Cfg.HasBuiltInOrigin() {
+	if r == nil || e == nil {
 		return
 	}
-	if origin.IsInProcess(e.Cfg) {
+	cfg := e.Handler.Config()
+	if cfg == nil || !cfg.HasBuiltInOrigin() || origin.IsInProcess(cfg) {
 		return
 	}
 
 	r.mu.Lock()
-	if r.closed || e.ownsOrigin {
+	if r.closed || e.ownedOrigin != nil {
 		r.mu.Unlock()
 		return
 	}
@@ -52,7 +53,6 @@ func (r *Registry) ensureOrigin(name string, e *Entry) {
 		testBeforeOriginAcquire(name)
 	}
 
-	cfg := e.Cfg
 	h, err := origin.BuiltInHandler(cfg)
 	if err != nil {
 		if logf != nil {
@@ -71,7 +71,7 @@ func (r *Registry) ensureOrigin(name string, e *Entry) {
 		origin.SetInProcess(cfg, false)
 		return
 	}
-	e.ownsOrigin = true
+	e.ownedOrigin = cfg
 	r.mu.Unlock()
 }
 

@@ -147,7 +147,7 @@ survives `rm gadak.db` and is never sent to Jira. Do not write search-query
 text into logs or tickets.
 
 ```bash
-gadak sql "…"              # header row plus TSV, read-only
+gadak sql "…"              # header row plus TSV, read-only, one statement
 gadak sql --no-header "…"  # TSV/CSV without the header row
 gadak sql --json "…"       # one JSON object per row
 gadak sql --csv "…"        # header row plus CSV

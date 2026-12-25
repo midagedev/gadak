@@ -389,6 +389,8 @@ gadak install-service -- --addr 0.0.0.0:7777 --allow-remote   # non-loopback sti
 gadak install-service --uninstall   # ignores extras; the unit is named by profile alone
 ```
 
+If `GADAK_HOME` is set when you install, the unit keeps it.
+
 **A slow Jira** can fail a sync with `Client.Timeout`: gadak gives each request
 60 seconds. A page of 100 issues that takes longer is asked for again as 25,
 then 5. If that is still too slow, allow more time, in seconds. The desktop app

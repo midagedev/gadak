@@ -42,6 +42,7 @@ import (
 	"time"
 
 	"github.com/midagedev/gadak/internal/atomicfile"
+	"github.com/midagedev/gadak/internal/filelock"
 )
 
 // ScopeOrigin is full origin passthrough — the device-token scope.
@@ -624,22 +625,29 @@ func readStore(dir string) (*storeDoc, error) {
 }
 
 // mutateStore applies fn to a freshly read store and writes it back
-// atomically (temp + rename, 0600, like config.Save). Read-modify-write
-// under a per-path lock so two local mutators cannot interleave.
+// atomically (temp + rename, 0600, like config.json). The read, the change and
+// the write happen under a lock that also covers other processes: a serve
+// recording last_used_at must not put back a token the CLI has just revoked.
 func mutateStore(dir string, fn func(*storeDoc) error) error {
 	p := StorePath(dir)
 	if p == "" {
 		return errors.New("pairing: no profile directory")
 	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("pairing: profile dir: %w", err)
+	}
+	unlock, err := filelock.Lock(p)
+	if err != nil {
+		return fmt.Errorf("pairing: %w", err)
+	}
+	defer unlock()
 	cacheMu.Lock()
 	entry := cache[dir]
-	cacheMu.Unlock()
 	if entry == nil {
 		entry = &cacheEntry{lastPersisted: map[string]time.Time{}}
-		cacheMu.Lock()
 		cache[dir] = entry
-		cacheMu.Unlock()
 	}
+	cacheMu.Unlock()
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
 	doc, err := readStore(dir)
@@ -651,9 +659,6 @@ func mutateStore(dir string, fn func(*storeDoc) error) error {
 	}
 	if err := fn(doc); err != nil {
 		return err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("pairing: profile dir: %w", err)
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {

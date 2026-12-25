@@ -343,3 +343,36 @@ func TestFillStillReportsTooLarge(t *testing.T) {
 		t.Fatalf("err = %v, want TooLarge", err)
 	}
 }
+
+// A ceiling that is switched off must keep the whole file (one more than
+// MaxInt64 is negative, and stored nothing), and an open cache takes new limits.
+func TestLimitsOffAndChangedWhileOpen(t *testing.T) {
+	c, err := New(t.TempDir(), 0, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(id string) string {
+		t.Helper()
+		f, _, err := c.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		b, _ := io.ReadAll(f)
+		return string(b)
+	}
+	if err := c.Fill("1", fetcher("PNGBYTES", "image/png")); err != nil {
+		t.Fatal(err)
+	}
+	if got := read("1"); got != "PNGBYTES" {
+		t.Fatalf("no ceiling: stored %q", got)
+	}
+	c.SetLimits(0, 4)
+	if err := c.Fill("2", fetcher("PNGBYTES", "image/png")); !TooLarge(err) {
+		t.Fatalf("over the new ceiling: %v", err)
+	}
+	c.SetLimits(0, 100)
+	if err := c.Fill("2", fetcher("PNGBYTES", "image/png")); err != nil {
+		t.Fatalf("under the raised ceiling: %v", err)
+	}
+}

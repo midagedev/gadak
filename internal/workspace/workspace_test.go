@@ -370,8 +370,8 @@ func watchingNames(r *Registry) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make([]string, 0, len(r.watching))
-	for name, on := range r.watching {
-		if on {
+	for name, loop := range r.watching {
+		if loop != nil {
 			out = append(out, name)
 		}
 	}

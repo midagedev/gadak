@@ -45,16 +45,14 @@ func openStore() (*store.DB, error) {
 	return db, nil
 }
 
-// recordWhoAmI refreshes local.me from this workspace's config (GDK-1438) —
-// the row `my_open` and `handed_off` match against, so an agent asks "what is
-// mine?" in plain SQL with no :me substitution to get wrong.
+// recordWhoAmI refreshes local.me from this workspace's config (GDK-1438), the
+// row a person or a program can read to learn who this workspace answers as.
+// my_open and handed_off do not read it: they use the identity of the
+// connection that asks (openReadOnly).
 //
 // Here rather than in the sync command because identity is a property of the
-// credential, not of a pass over the origin: `gadak sql` on a workspace that
-// has never synced still deserves a correct answer, and a credential swapped
-// between syncs must not leave the previous person's rows looking like mine.
-// A config that cannot be loaded is not an error worth failing a read for —
-// the views then match nothing, which is the honest answer.
+// credential, not of a pass over the origin. A config that cannot be loaded is
+// not an error worth failing a command for.
 func recordWhoAmI(db *store.DB) {
 	cfg, err := config.Load()
 	if err != nil {

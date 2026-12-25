@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/midagedev/gadak/internal/config"
+	"github.com/midagedev/gadak/internal/store"
 )
 
 // The agent-facing contract is the JSON wire shape, so these tests assert on
@@ -17,7 +20,7 @@ import (
 // queryJSON runs q and returns the marshaled result alongside the struct.
 func queryJSON(t *testing.T, dbPath, q string) (string, *queryResult) {
 	t.Helper()
-	res, err := runQuery(dbPath, q, 0)
+	res, err := runQuery(dbPath, config.WhoAmI{}, q, 0)
 	if err != nil {
 		t.Fatalf("runQuery(%q): %v", q, err)
 	}
@@ -103,12 +106,11 @@ func TestQueryNoWarningWhenRowsExist(t *testing.T) {
 	}
 }
 
-// TestOpenReadOnlySetsBusyTimeout is FAIL-first for GDK-757: sqlguard's
-// mode=ro DSN had no busy_timeout, so PRAGMA busy_timeout was 0 while
-// store.Open / OpenReadOnly / EnsureLocal all pin 5000.
+// TestOpenReadOnlySetsBusyTimeout is FAIL-first for GDK-757: the tool's own
+// mode=ro DSN had no busy_timeout. It opens through the store now.
 func TestOpenReadOnlySetsBusyTimeout(t *testing.T) {
 	path := demoDB(t)
-	db, err := openReadOnly(path)
+	db, err := store.OpenReadOnlyAs(path, config.WhoAmI{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +162,7 @@ func TestRunQueryWaitsForWriterThenSucceeds(t *testing.T) {
 	}()
 
 	start := time.Now()
-	res, err := runQuery(path, `SELECT key FROM issues`, 10)
+	res, err := runQuery(path, config.WhoAmI{}, `SELECT key FROM issues`, 10)
 	elapsed := time.Since(start)
 	if cerr := <-committed; cerr != nil {
 		t.Fatalf("holder commit: %v", cerr)
@@ -191,5 +193,40 @@ func TestRejectNonSelectMessages(t *testing.T) {
 		if err == nil || err.Error() != c.want {
 			t.Errorf("rejectNonSelect(%q) = %v, want %q", c.q, err, c.want)
 		}
+	}
+}
+
+// GDK-2176: the tool answers for the session it serves. It used to read the
+// row the last `gadak` command had left in local.db.
+func TestQueryAnswersMyOpenForThisSession(t *testing.T) {
+	path := demoDB(t)
+	home := filepath.Dir(path)
+	t.Setenv("GADAK_HOME", home)
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mine, others string
+	if err := db.QueryRow(`SELECT min(assignee_id), max(assignee_id) FROM issues_raw WHERE status_category <> 'done' AND assignee_id <> ''`).Scan(&mine, &others); err != nil || mine == others {
+		t.Fatalf("fixture premise: two people with open work, got %q and %q (%v)", mine, others, err)
+	}
+	if _, err := db.Exec(`UPDATE local.me SET account_id = ?`, others); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	cfg, err := config.LoadFor("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Update(func(c *config.Config) error { c.AccountID = mine; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{DBPath: path}
+	items, err := s.toolQuery(map[string]any{"sql": `SELECT DISTINCT assignee_id FROM my_open`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := items[0].Text; !strings.Contains(text, mine) || strings.Contains(text, others) {
+		t.Errorf("my_open answered %s, want the work of %q", text, mine)
 	}
 }

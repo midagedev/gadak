@@ -718,6 +718,10 @@ func TestPersonalStateRoundtrip(t *testing.T) {
 	if got := decode[struct{ Views []savedView }](t, get(t, h, apiBase+"views/", nil)); len(got.Views) != 0 {
 		t.Fatalf("view survived deletion: %+v", got.Views)
 	}
+	h.ServeHTTP(httptest.NewRecorder(), testRequest(http.MethodDelete, apiBase+"watches/NMB-1/", nil))
+	if got := decode[struct{ Keys []string }](t, get(t, h, apiBase+"watches/", nil)); len(got.Keys) != 0 {
+		t.Fatalf("watch survived deletion: %+v", got.Keys)
+	}
 }
 
 // TestFavoritesRoundtrip covers PUT → GET → DELETE → GET empty, and that the
@@ -1100,14 +1104,14 @@ func TestSyncHealth(t *testing.T) {
 		got.Sources[0].Status != "missing" {
 		t.Fatalf("never-synced mirror: %+v", got)
 	}
-	if err := db.RecordSync(context.Background(), sourceID, store.SyncResult{Watermark: "2026-08-04T00:00:00.000Z"}); err != nil {
+	if err := db.RecordSync(context.Background(), "jira", store.SyncResult{Watermark: "2026-08-04T00:00:00.000Z"}); err != nil {
 		t.Fatalf("record: %v", err)
 	}
 	if got := decode[bootstrapResponse](t, get(t, h, apiBase+"bootstrap/", nil)).SyncHealth; got.Overall != "healthy" ||
 		got.Sources[0].Message != "ok" || got.Sources[0].SyncedAt == nil {
 		t.Fatalf("after a good run: %+v", got)
 	}
-	if err := db.RecordSync(context.Background(), sourceID, store.SyncResult{Err: errors.New("401 from jira")}); err != nil {
+	if err := db.RecordSync(context.Background(), "jira", store.SyncResult{Err: errors.New("401 from jira")}); err != nil {
 		t.Fatalf("record: %v", err)
 	}
 	got := decode[bootstrapResponse](t, get(t, h, apiBase+"bootstrap/", nil)).SyncHealth
@@ -1124,11 +1128,14 @@ func TestSyncHealth(t *testing.T) {
 	if !s.stale(&old) || s.stale(&now) || s.stale(nil) {
 		t.Fatal("staleness window wrong")
 	}
+	if got := s.sourceHealth("jira", "Jira", store.SyncState{SyncedAt: &old}); got.Status != "stale" || got.Message == "ok" {
+		t.Fatalf("a sync loop that died reads %+v", got)
+	}
 }
 
 func TestSyncHealthTokenExpiry(t *testing.T) {
 	db, cfg := fixture(t)
-	if err := db.RecordSync(context.Background(), sourceID, store.SyncResult{Watermark: "2026-08-04T00:00:00.000Z"}); err != nil {
+	if err := db.RecordSync(context.Background(), "jira", store.SyncResult{Watermark: "2026-08-04T00:00:00.000Z"}); err != nil {
 		t.Fatal(err)
 	}
 	cfg.TokenExpiresAt = time.Now().UTC().Add(5*24*time.Hour + time.Hour).Format(config.TokenTimeFormat)

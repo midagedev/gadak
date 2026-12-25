@@ -256,6 +256,9 @@ func dashboardsSave(args []string) error {
 	if _, err := dashboards.ParseConfig(body); err != nil {
 		return err
 	}
+	if err := cfg.CheckSQL(); err != nil {
+		return err
+	}
 	// Declared libs must already be cached (GDK-808) — same rule the server
 	// enforces on POST, so a config cannot pin an id the cache never held.
 	if len(libIDs) > 0 {

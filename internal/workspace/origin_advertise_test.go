@@ -48,7 +48,7 @@ func TestSTD3MountedStandaloneBindsOrigin(t *testing.T) {
 	if e == nil {
 		t.Fatal("mounted built-in entry is nil")
 	}
-	if !e.ownsOrigin {
+	if e.ownedOrigin == nil {
 		t.Fatal("mounted built-in did not bind its origin")
 	}
 	if _, err := os.Stat(cfg.Directory() + "/serve-origin.json"); !os.IsNotExist(err) {
@@ -109,7 +109,7 @@ func TestMountedConnectedDoesNotOwnOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if entry.ownsOrigin {
+	if entry.ownedOrigin != nil {
 		t.Fatal("connected mount claimed an origin")
 	}
 }
@@ -128,7 +128,7 @@ func TestMountedBuiltInCloseReleasesOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !entry.ownsOrigin {
+	if entry.ownedOrigin == nil {
 		t.Fatal("mounted built-in did not claim its origin")
 	}
 
@@ -242,7 +242,7 @@ func TestMountedBuiltInSkipsDoorAOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if entry.ownsOrigin {
+	if entry.ownedOrigin != nil {
 		t.Fatal("mounted entry claimed the primary's origin")
 	}
 }
@@ -272,7 +272,7 @@ func TestZeroValueRegistryOpensAndBindsOrigin(t *testing.T) {
 	if e == nil {
 		t.Fatal("zero-value registry returned a nil entry")
 	}
-	if !e.ownsOrigin {
+	if e.ownedOrigin == nil {
 		t.Fatal("zero-value registry did not bind the mounted origin")
 	}
 }

@@ -9,10 +9,11 @@
 // the row shape must have one owner, not a CLI copy and an API copy that
 // drift.
 //
-// SQL datasources run only on a read-only connection handed in by the caller
-// (store.DB.ReadOnly). That is not a convenience choice: arbitrary SQL is
-// allowed precisely because it can never take a write path — the mirror is a
-// cache of the origin, and this package is where that stays true.
+// SQL datasources run only as one reading statement on a read-only connection
+// that can open no further file (ExecuteSQL). That is not a convenience choice:
+// arbitrary SQL is allowed precisely because it can never take a write path —
+// the mirror is a cache of the origin, and this package is where that stays
+// true.
 package dashboards
 
 import (
@@ -21,7 +22,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -256,13 +259,37 @@ func (s *rowSink) result(warning string) Result {
 	return s.res
 }
 
+// CheckSQL refuses a datasource that `gadak sql` would refuse. The save paths
+// call it; ParseConfig does not, because it also reads dashboards that were
+// saved before this rule, and those say so on the card that runs the query.
+func (c Config) CheckSQL() error {
+	for _, name := range slices.Sorted(maps.Keys(c.Datasources)) {
+		if q := c.Datasources[name].SQL; q != "" {
+			if err := sqlhint.CheckRead(q); err != nil {
+				return fmt.Errorf("datasource %q: %w", name, err)
+			}
+		}
+	}
+	return nil
+}
+
 // ExecuteSQL runs one datasource SQL statement on ro, which callers must
-// open through store.DB.ReadOnly — the read-only connection is what makes
-// arbitrary SQL safe to allow. Zero rows plus a display-name comparison
-// yields the sqlhint warning verbatim (the locale trap, surfaced where the
-// agent will see it instead of as a mystery empty card).
-func ExecuteSQL(ro *sql.DB, query string) (Result, error) {
-	rows, err := ro.Query(query)
+// open through store.DB.ReadOnly. A dashboard may come from somebody else,
+// and it runs when it is opened: CheckRead, the read-only handle and
+// store.QueryConn together keep it to this workspace's data (GDK-2191). Zero
+// rows plus a display-name comparison yields the sqlhint warning verbatim (the
+// locale trap, surfaced where the agent will see it instead of as a mystery
+// empty card).
+func ExecuteSQL(ctx context.Context, ro *sql.DB, query string) (Result, error) {
+	if err := sqlhint.CheckRead(query); err != nil {
+		return Result{}, err
+	}
+	conn, err := store.QueryConn(ctx, ro)
+	if err != nil {
+		return Result{}, err
+	}
+	defer conn.Close()
+	rows, err := conn.QueryContext(ctx, query)
 	if err != nil {
 		return Result{}, err
 	}

@@ -9,7 +9,8 @@ package main
 // (GDK-863) opens a shell on this machine — the terminal pane — and
 // nothing else; it is never a default, and revoking it closes the shells
 // it opened. While any active token exists, all three surfaces require
-// their Bearer.
+// their Bearer, except that the mirror REST is open to whoever reaches a name
+// the serve answers by (decision 0003, GDK-1966).
 //
 // GDK-1047 moved the flow itself (validation, endpoint resolution, the
 // mint, the offer encode, the _home routing-token guard, list row
@@ -26,8 +27,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -409,7 +413,56 @@ func pairingRevoke(args []string) error {
 	if line := pairingGateOpenLine(dir); line != "" {
 		fmt.Fprintln(os.Stderr, line)
 	}
+	if line := pairingNameStaysOpenLine(); line != "" {
+		fmt.Fprintln(os.Stderr, line)
+	}
 	return nil
+}
+
+// pairingNameStaysOpenLine is what a revoke does not do (GDK-2197): reaching a
+// name the serve answers by is the credential there, so a lost phone on the
+// tailnet still reads and writes. "" when there is no such name.
+func pairingNameStaysOpenLine() string {
+	cfg, err := config.Load()
+	if err != nil {
+		return ""
+	}
+	names := server.NamesNow(cfg.ServePublicURLs())
+	if rec, ok := origin.LiveServeFor(cfg.ProfileName()); ok {
+		for _, n := range liveServeNames(rec.Port) { // --public-url is known only there
+			if !slices.Contains(names, n) {
+				names = append(names, n)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return "a token is not needed at " + strings.Join(names, ", ") +
+		" — a lost device that still reaches that name can read and write there; remove it from your tailnet as well"
+}
+
+// liveServeNames are the names among a running serve's phone addresses.
+func liveServeNames(port string) []string {
+	c := http.Client{Timeout: time.Second}
+	res, err := c.Get(fmt.Sprintf("http://127.0.0.1:%s/config.json", port))
+	if err != nil {
+		return nil
+	}
+	defer res.Body.Close()
+	var doc struct {
+		PhoneURLs []string `json:"phone_urls"`
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&doc) != nil {
+		return nil
+	}
+	var hosts []string
+	for _, raw := range doc.PhoneURLs {
+		if u, err := url.Parse(raw); err == nil {
+			hosts = append(hosts, u.Hostname())
+		}
+	}
+	return server.NewHostPolicy(hosts, nil, "").Names() // drops IP addresses
 }
 
 // initPaired is cmdInit's --pairing-code path: decode the offer, prove it
@@ -482,9 +535,11 @@ func initPaired(cfg *config.Config, code string, fromStdin bool, jsonOut bool) e
 	// A renewal replaces the credential and nothing else: whose workspace
 	// this is and what it syncs were settled when it was first paired.
 	if previous == nil {
-		cfg.ApplyVerifiedIdentity(me.ID(), me.DisplayName, store.Now())
-		cfg.Confluence = origin.PairedConfluenceConfig()
-		if err := cfg.Save(); err != nil {
+		if err := cfg.Update(func(c *config.Config) error {
+			c.ApplyVerifiedIdentity(me.ID(), me.DisplayName, store.Now())
+			c.Confluence = origin.PairedConfluenceConfig()
+			return nil
+		}); err != nil {
 			return err
 		}
 	}

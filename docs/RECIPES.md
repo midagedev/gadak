@@ -79,10 +79,12 @@ order by created_at asc limit 20
 
 ## Mine
 
-Identity lives in the mirror's sibling `local.db` as `local.me` (account id,
-email, actor slug), so "what is mine?" is a plain query with nothing to
-substitute. `my_open` and `handed_off` are views over `issues_full` joined to
-that row; both are empty on a workspace with no identity at all.
+Every connection gadak opens knows who is asking: the one-row table `me`
+(account id, email, actor slug), so "what is mine?" is a plain query with
+nothing to substitute. `my_open` and `handed_off` are views over `issues_full`
+joined to that row. Two agents on one machine each get their own answer, and
+both views are empty for a session with no identity at all. (`local.me` keeps
+the identity of the last command that opened the store for writing.)
 
 ```sql
 -- Assigned to me, not finished. status_category, never a status name.
@@ -100,7 +102,7 @@ ORDER BY updated_at DESC;
 
 ```sql
 -- Who does this workspace think I am?
-SELECT account_id, email, actor_slug, resolved_at FROM local.me;
+SELECT account_id, email, actor_slug FROM me;
 ```
 
 Every read stamps what it saw: `local.visits.seen_updated_at` is the issue's

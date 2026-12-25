@@ -787,7 +787,7 @@ prefix:
 | `local.recents` | `id` PK, `kind`, `value`, `used_at` | Picker-ranking history (assignee, transition, create-type, …), newest-first, unique per `(kind, value)` |
 | `local.recipes` | `name` PK, `sql`, `created_at`, `updated_at` | Named read-only SQL (GDK-503) — a name for a mirror SELECT; distinct from `saved_views`, which store ViewConfig JSON |
 | `local.dashboards` | `id` PK, `name`, `config` (JSON), `created_at`, `updated_at` | Agent-authored dashboards (GDK-780/781); config validated at every writer, open tabs poll the change counter in `local_meta` |
-| `local.me` | `id` PK (CHECK `id = 1`), `account_id`, `email`, `actor_slug`, `resolved_at` | The workspace's own identity (GDK-1438) — the three keys "is this mine?" is answered with. One row by CHECK; lives here because identity is resolved from this machine's config, not origin data a resync reproduces. Blank strings, not NULL: a blank means "this workspace cannot answer that key" |
+| `local.me` | `id` PK (CHECK `id = 1`), `account_id`, `email`, `actor_slug`, `resolved_at` | The identity (GDK-1438) of the last command that opened the store for writing. `my_open` and `handed_off` do not read it: they answer for the connection that asks, from the temporary table `me` with the same columns (GDK-2176). One row by CHECK; lives here because identity is resolved from this machine's config, not origin data a resync reproduces. Blank strings, not NULL: a blank means "this workspace cannot answer that key" |
 | `local.local_meta` | `k` PK, `v` | Small KV: the `origin_epoch` counter (which generation of the origin the history rows name) and the `dashboards_version` change counter |
 
 `origin_epoch` (GDK-418): replacing a workspace's origin leaves visit and

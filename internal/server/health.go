@@ -6,6 +6,7 @@ import (
 
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/store"
+	"github.com/midagedev/gadak/internal/sync"
 )
 
 type syncSource struct {
@@ -35,14 +36,18 @@ type syncHealth struct {
 // from the watermark: a quiet project leaves its watermark in the past forever
 // and would read as permanently delayed.
 //
-// st is the Jira sync_state (bootstrap/delta still pass only that). Confluence
-// is appended when a sources row exists — bootstrap/delta payloads stay issue-
-// only and their ETags stay jira-version-only.
-func (s *server) health(ctx context.Context, st store.SyncState) syncHealth {
-	sources := []syncSource{s.sourceHealth("jira", "Jira", st)}
-	if ok, err := s.db.HasSource(ctx, "confluence"); err == nil && ok {
-		if cst, err := s.db.SyncState(ctx, "confluence"); err == nil {
-			sources = append(sources, s.sourceHealth("confluence", "Confluence", cst))
+// Every issue source of the workspace is listed (issueSources), then Confluence
+// when a sources row exists — bootstrap/delta payloads stay issue-only and the
+// wiki does not move their ETags.
+func (s *server) health(ctx context.Context) syncHealth {
+	ids := s.issueSources(ctx)
+	if ok, err := s.db.HasSource(ctx, sync.ConfluenceSourceID); err == nil && ok {
+		ids = append(ids, sync.ConfluenceSourceID)
+	}
+	sources := []syncSource{}
+	for _, id := range ids {
+		if st, err := s.db.SyncState(ctx, id); err == nil {
+			sources = append(sources, s.sourceHealth(id, sourceLabel(id), st))
 		}
 	}
 	overall := "healthy"
@@ -71,6 +76,43 @@ func (s *server) health(ctx context.Context, st store.SyncState) syncHealth {
 		Sources:     sources,
 		TokenExpiry: s.config().TokenExpiryAt(time.Now().UTC()),
 	}
+}
+
+// issueSources is where this workspace's issues come from, the main one first:
+// what the config names, a broken Jira credential included. A config that names
+// nothing (a demo, a bare mirror) leaves it to the rows that are there, and Jira
+// is the answer when there are none either.
+func (s *server) issueSources(ctx context.Context) []string {
+	cfg := s.config()
+	var ids []string
+	if cfg.HasAtlassianCredential() || cfg.Site != "" {
+		ids = append(ids, sync.SourceID)
+	}
+	if cfg.Linear != nil {
+		ids = append(ids, sync.LinearSourceID)
+	}
+	if len(ids) > 0 {
+		return ids
+	}
+	for _, id := range []string{sync.SourceID, sync.LinearSourceID} {
+		if ok, err := s.db.HasSource(ctx, id); err == nil && ok {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		ids = []string{sync.SourceID}
+	}
+	return ids
+}
+
+func sourceLabel(id string) string {
+	switch id {
+	case sync.LinearSourceID:
+		return "Linear"
+	case sync.ConfluenceSourceID:
+		return "Confluence"
+	}
+	return "Jira"
 }
 
 // HealthzClock is the /healthz "clock" member (GDK-1975): which clock the

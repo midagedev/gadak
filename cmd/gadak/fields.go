@@ -446,10 +446,13 @@ func cmdFieldsApply(asJSON bool) error {
 		return err
 	}
 
-	specs := jirafields.Discover(catalog, fill, cfg.Fields)
-	cfg.Fields = specs
-	cfg.FieldsAppliedAt = time.Now().UTC().Format(config.ISOMilli)
-	if err := cfg.Save(); err != nil {
+	var specs []config.FieldSpec
+	if err := cfg.Update(func(c *config.Config) error {
+		specs = jirafields.Discover(catalog, fill, c.Fields)
+		c.Fields = specs
+		c.FieldsAppliedAt = time.Now().UTC().Format(config.ISOMilli)
+		return nil
+	}); err != nil {
 		return err
 	}
 	bodyIDs := fields.BodyFieldIDs(cfg.BodyFields, specs)

@@ -44,9 +44,11 @@ func TestTeamImportSaveFailureLeavesViewsUnwritten(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	saved := saveConfig
-	t.Cleanup(func() { saveConfig = saved })
-	saveConfig = func(*config.Config) error { return errors.New("injected save failure") }
+	saved := updateConfig
+	t.Cleanup(func() { updateConfig = saved })
+	updateConfig = func(*config.Config, func(*config.Config) error) error {
+		return errors.New("injected save failure")
+	}
 
 	in := teamImportFile(t, home, "team.json")
 	_, err = capture(t, func() error {

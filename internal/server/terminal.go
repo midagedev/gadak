@@ -201,7 +201,7 @@ func (s *server) terminalGate(w http.ResponseWriter, r *http.Request) (string, b
 	// node) falls through to the token rules untouched.
 	if bearerToken(r) == "" {
 		if v := viewerFrom(r); v.Source == viewerSourceTailscale {
-			if p := s.hostPolicy.Load(); p != nil && p.OwnerLogin() != "" {
+			if p := s.hostPolicyFn()(); p != nil && p.OwnerLogin() != "" {
 				login := strings.TrimSpace(v.Login)
 				if strings.EqualFold(login, p.OwnerLogin()) {
 					return tailnetTokenPrefix + strings.ToLower(login), true

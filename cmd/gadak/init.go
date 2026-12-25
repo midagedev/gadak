@@ -427,7 +427,19 @@ func cmdInit(args []string) error {
 	if err := cfg.ApplyTokenExpiryIfNeeded(userExpires, cfg.TokenVerifiedAt, token != prevToken); err != nil {
 		return fmt.Errorf("token expiry: %w", err)
 	}
-	if err := cfg.Save(); err != nil {
+	// Settled above, over prompts and network calls; now written over the
+	// document as it is at this moment, so nothing else in it is undone.
+	settled := *cfg
+	if err := cfg.Update(func(c *config.Config) error {
+		c.Site, c.Email, c.Token = settled.Site, settled.Email, settled.Token
+		c.Kind, c.Projects = settled.Kind, settled.Projects
+		if wasBuiltIn || *spacesFlag != "" {
+			c.Confluence = settled.Confluence
+		}
+		c.AccountID, c.TokenOwner, c.TokenVerifiedAt = settled.AccountID, settled.TokenOwner, settled.TokenVerifiedAt
+		c.TokenExpiresAt, c.TokenExpirySource = settled.TokenExpiresAt, settled.TokenExpirySource
+		return nil
+	}); err != nil {
 		return err
 	}
 	p, _ := config.Path()

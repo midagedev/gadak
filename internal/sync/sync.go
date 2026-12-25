@@ -712,11 +712,19 @@ func runDiscovery(ctx context.Context, c *jira.Client, cfg *config.Config, db *s
 		opts.logf("fields: discovery skipped: %v", err)
 		return nil
 	}
-	specs := jirafields.Discover(catalog, fill, cfg.Fields)
-	cfg.Fields = specs
-	if err := cfg.Save(); err != nil {
+	// cfg was read before the sync, which takes hours on a large site: only the
+	// specs are this pass's to write, over the ones a person has set meanwhile.
+	// The rest of the pass keeps the cfg it began with.
+	var specs []config.FieldSpec
+	stored := *cfg
+	if err := stored.Update(func(c *config.Config) error {
+		specs = jirafields.Discover(catalog, fill, c.Fields)
+		c.Fields = specs
+		return nil
+	}); err != nil {
 		return fmt.Errorf("fields: save discovered specs: %w", err)
 	}
+	cfg.Fields = specs
 	n, err := reingestFromConfig(ctx, db, cfg)
 	if err != nil {
 		opts.logf("fields: discovery skipped: %v", err)

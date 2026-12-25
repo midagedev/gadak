@@ -523,3 +523,61 @@ func TestXMLEscape(t *testing.T) {
 		t.Errorf("xmlEscape = %q", got)
 	}
 }
+
+// GDK-2200: a service starts without the shell's environment, so the data
+// directory the user chose has to be in the unit, or it serves ~/.gadak.
+func TestServiceUnitCarriesGadakHome(t *testing.T) {
+	units := []struct {
+		name    string
+		install func([]string) error
+		path    []string
+		line    func(dir string) string
+	}{
+		{"launchd", installLaunchd, []string{"Library", "LaunchAgents", serviceLabel + ".plist"}, func(dir string) string {
+			return "<key>GADAK_HOME</key>\n    <string>" + strings.ReplaceAll(dir, "&", "&amp;") + "</string>"
+		}},
+		{"systemd", installSystemd, []string{".config", "systemd", "user", "gadak.service"}, func(dir string) string {
+			return `Environment="GADAK_HOME=` + strings.ReplaceAll(dir, "%", "%%") + `"`
+		}},
+	}
+	for _, u := range units {
+		t.Run(u.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Cleanup(func() { config.SetProfile("") })
+			config.SetProfile("")
+			mockServiceCmds(t)
+			read := func() string {
+				t.Helper()
+				if err := u.install(nil); err != nil {
+					t.Fatal(err)
+				}
+				raw, err := os.ReadFile(filepath.Join(append([]string{home}, u.path...)...))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(raw)
+			}
+			t.Setenv("GADAK_HOME", "")
+			if unit := read(); strings.Contains(unit, "GADAK_HOME") {
+				t.Errorf("no GADAK_HOME was set, the unit names one:\n%s", unit)
+			}
+			data := filepath.Join(home, "R&D 100%")
+			t.Setenv("GADAK_HOME", data)
+			if unit := read(); !strings.Contains(unit, u.line(data)) {
+				t.Errorf("the unit does not carry GADAK_HOME:\n%s", unit)
+			}
+			// A service has another working directory.
+			t.Chdir(home)
+			t.Setenv("GADAK_HOME", "R&D 100%")
+			abs, err := filepath.Abs("R&D 100%")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if unit := read(); !strings.Contains(unit, u.line(abs)) {
+				t.Errorf("a relative GADAK_HOME was not made absolute:\n%s", unit)
+			}
+		})
+	}
+}

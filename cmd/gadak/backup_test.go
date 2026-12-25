@@ -299,3 +299,22 @@ func TestBackupRefusalKeepsTheExistingFile(t *testing.T) {
 		t.Fatalf("the existing backup was destroyed by the refusal that exists to protect it: %q %v", got, err)
 	}
 }
+
+// GDK-2170: pairing any device leaves the home's own routing token in
+// remote-origin.json. That made the home look like the paired side, and the
+// only copy of the record could no longer be taken.
+func TestBackupAndExportStillWorkAfterADeviceIsPaired(t *testing.T) {
+	builtInTrackerHome(t)
+	if out, err := capture(t, func() error {
+		return cmdPairing([]string{"mint", "--label", "phone", "--scope", "serve", "--endpoint", "https://home.example.com"})
+	}); err != nil {
+		t.Fatalf("mint: %v\n%s", err, out)
+	}
+	if out, err := capture(t, func() error { return cmdBackup([]string{"--to", t.TempDir()}) }); err != nil {
+		t.Errorf("backup: %v\n%s", err, out)
+	}
+	file := filepath.Join(t.TempDir(), "seed.yaml")
+	if out, err := capture(t, func() error { return cmdWorkspace([]string{"export", "--out", file}) }); err != nil {
+		t.Errorf("workspace export: %v\n%s", err, out)
+	}
+}

@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -73,8 +74,8 @@ func Key(site, profile, issue, id string) string {
 // use; a miss for the same id collapses into a single fetch.
 type Cache struct {
 	dir      string
-	maxBytes int64
-	maxEntry int64
+	maxBytes atomic.Int64
+	maxEntry atomic.Int64
 
 	mu     sync.Mutex
 	flight map[string]*fill
@@ -95,22 +96,12 @@ func New(dir string, maxBytes, maxEntry int64) (*Cache, error) {
 	if dir == "" {
 		return nil, errors.New("attachcache: empty directory")
 	}
-	if maxBytes <= 0 {
-		maxBytes = defaultMaxBytes
-	}
-	switch {
-	case maxEntry < 0:
-		// Negative means the user turned the ceiling off — the same shape
-		// the origin's own upload cap uses. MaxInt64 rather than a branch
-		// at each of the three places the limit is applied.
-		maxEntry = math.MaxInt64
-	case maxEntry == 0:
-		maxEntry = defaultMaxEntryBytes
-	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return &Cache{dir: dir, maxBytes: maxBytes, maxEntry: maxEntry, flight: map[string]*fill{}}, nil
+	c := &Cache{dir: dir, flight: map[string]*fill{}}
+	c.SetLimits(maxBytes, maxEntry)
+	return c, nil
 }
 
 // Dir is the directory the cache owns.
@@ -134,7 +125,26 @@ func Tag(key string) string {
 // with a recorded size can ask before fetching whether an object could ever
 // be cached — which is how a ranged request decides between filling the
 // cache and streaming past it (GDK-1616).
-func (c *Cache) MaxEntry() int64 { return c.maxEntry }
+func (c *Cache) MaxEntry() int64 { return c.maxEntry.Load() }
+
+// SetLimits changes both bounds of an open cache, with New's defaults.
+func (c *Cache) SetLimits(maxBytes, maxEntry int64) {
+	if maxBytes <= 0 {
+		maxBytes = defaultMaxBytes
+	}
+	switch {
+	case maxEntry < 0:
+		// Negative means the user turned the ceiling off — the same shape
+		// the origin's own upload cap uses. A huge number rather than a branch
+		// at each of the three places the limit is applied; minus one because
+		// fill reads one byte past it to notice an excess.
+		maxEntry = math.MaxInt64 - 1
+	case maxEntry == 0:
+		maxEntry = defaultMaxEntryBytes
+	}
+	c.maxBytes.Store(maxBytes)
+	c.maxEntry.Store(maxEntry)
+}
 
 func (c *Cache) path(id string) string {
 	sum := sha256.Sum256([]byte(id))
@@ -265,7 +275,7 @@ func (c *Cache) fill(id string, fetch func() (io.ReadCloser, Meta, error)) (io.R
 	if err != nil {
 		return nil, Meta{}, err
 	}
-	if meta.Size > c.maxEntry {
+	if meta.Size > c.MaxEntry() {
 		// Known too large before a byte is read: hand the untouched body
 		// back rather than making the caller ask the origin again.
 		return body, meta, nil
@@ -299,11 +309,12 @@ func (c *Cache) fill(id string, fetch func() (io.ReadCloser, Meta, error)) (io.R
 		os.Remove(tmpName)
 	}()
 
-	written, err := io.Copy(tmp, io.LimitReader(body, c.maxEntry+1))
+	limit := c.MaxEntry()
+	written, err := io.Copy(tmp, io.LimitReader(body, limit+1))
 	if err != nil {
 		return nil, Meta{}, err
 	}
-	if written > c.maxEntry {
+	if written > limit {
 		// The size the origin stated was wrong (or absent) and the entry
 		// overran mid-copy. The bytes already read are in tmp, so the
 		// caller gets tmp followed by the rest of the body — one fetch,
@@ -377,12 +388,12 @@ func (c *Cache) evict() {
 		total += info.Size()
 		return nil
 	})
-	if err != nil || total <= c.maxBytes {
+	if err != nil || total <= c.maxBytes.Load() {
 		return
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].mod.Before(entries[j].mod) })
 	for _, e := range entries {
-		if total <= c.maxBytes {
+		if total <= c.maxBytes.Load() {
 			return
 		}
 		if os.Remove(e.path) == nil {

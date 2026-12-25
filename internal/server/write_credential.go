@@ -56,16 +56,15 @@ func (s *server) handlePutCredential(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "email_and_token_required")
 		return
 	}
-	next := *cur
-	if next.Site == "" {
+	if cur.Site == "" {
 		// Nothing to verify against: the site comes from settings, not from here.
 		fail(w, http.StatusBadRequest, "site_required")
 		return
 	}
 	// Verify before storing, so a typo never becomes the stored credential.
-	client := origin.Connected(next.Site, body.JiraEmail, body.APIToken)
+	client := origin.Connected(cur.Site, body.JiraEmail, body.APIToken)
 	if selfHosted {
-		client = origin.ConnectedServer(next.Site, body.APIToken)
+		client = origin.ConnectedServer(cur.Site, body.APIToken)
 	}
 	me, err := client.Myself(r.Context())
 	if err != nil {
@@ -76,33 +75,39 @@ func (s *server) handlePutCredential(w http.ResponseWriter, r *http.Request) {
 		failJira(w, r, s.config(), err)
 		return
 	}
-	next.Email, next.Token = body.JiraEmail, body.APIToken
-	next.TokenOwner, next.TokenVerifiedAt = me.DisplayName, store.Now()
-	next.AccountID = me.ID()
-	if err := next.ApplyTokenExpiryIfNeeded(body.TokenExpiresAt, next.TokenVerifiedAt, tokenReplaced); err != nil {
+	var badExpiry error
+	next, err := s.cfg.Update(func(next *config.Config) error {
+		next.Email = body.JiraEmail
+		if tokenReplaced {
+			next.Token = body.APIToken
+		}
+		next.TokenOwner, next.TokenVerifiedAt = me.DisplayName, store.Now()
+		next.AccountID = me.ID()
+		badExpiry = next.ApplyTokenExpiryIfNeeded(body.TokenExpiresAt, next.TokenVerifiedAt, tokenReplaced)
+		return badExpiry
+	})
+	if badExpiry != nil {
 		fail(w, http.StatusBadRequest, "invalid_token_expires")
 		return
 	}
-	if err := next.Save(); err != nil {
+	if err != nil {
 		serverError(w, r, err)
 		return
 	}
-	s.cfg.Store(&next)
-	s.gen.Add(1)
-	writeJSON(w, http.StatusOK, credential(&next))
+	writeJSON(w, http.StatusOK, credential(next))
 }
 
 func (s *server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) {
-	next := *s.config()
-	next.Email, next.Token, next.TokenOwner, next.TokenVerifiedAt, next.AccountID = "", "", "", "", ""
-	next.ClearTokenExpiry()
-	if err := next.Save(); err != nil {
+	next, err := s.cfg.Update(func(next *config.Config) error {
+		next.Email, next.Token, next.TokenOwner, next.TokenVerifiedAt, next.AccountID = "", "", "", "", ""
+		next.ClearTokenExpiry()
+		return nil
+	})
+	if err != nil {
 		serverError(w, r, err)
 		return
 	}
-	s.cfg.Store(&next)
-	s.gen.Add(1)
-	writeJSON(w, http.StatusOK, credential(&next))
+	writeJSON(w, http.StatusOK, credential(next))
 }
 
 // handleResync re-fetches one issue from Jira into the mirror and answers with

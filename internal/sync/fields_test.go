@@ -50,6 +50,42 @@ func TestFieldListDiscoveryMode(t *testing.T) {
 	}
 }
 
+// GDK-2190: discovery saved the whole document it was handed when the sync
+// began, so hours of `gadak config set` were undone when it finished.
+func TestDiscoverySavesOnlyTheFields(t *testing.T) {
+	t.Setenv("GADAK_HOME", t.TempDir())
+	cfg, err := config.LoadFor("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Token, cfg.Projects = "tok", []string{"ALPHA"}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	meanwhile, err := config.LoadFor("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meanwhile.Token, meanwhile.StaleThresholdHours = "replaced", 12
+	if err := meanwhile.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	site := &fakeSite{t: t, lang: "en", pageSize: 10, failOffset: -1, fieldCatalog: []map[string]any{}}
+	db := newMirror(t)
+	if err := runDiscovery(context.Background(), site.start(), cfg, db.DB, Options{Log: func(string) {}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := config.LoadFor("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Token != "replaced" || got.StaleThresholdHours != 12 {
+		t.Fatalf("discovery wrote back what it had read before: replaced token kept=%v staleThresholdHours=%d",
+			got.Token == "replaced", got.StaleThresholdHours)
+	}
+}
+
 func TestDiscoveryE2ETwoProjectsCoalesce(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("GADAK_HOME", home)

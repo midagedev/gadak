@@ -99,22 +99,25 @@ func makeDemoWritable(home string, haveBytes bool, accountID string) error {
 	if err != nil {
 		return err
 	}
-	cfg.Email = demoUserEmail
 	// A copied id that matches nothing is worse than no id: the resume row
 	// would be a dash either way, but the config would claim otherwise. So
 	// the id is only kept when the migrated mirror actually carries it.
+	known := false
 	if accountID != "" {
-		known, err := demoAccountIDPresent(dbPath, accountID)
-		if err != nil {
+		if known, err = demoAccountIDPresent(dbPath, accountID); err != nil {
 			return err
 		}
-		if known {
-			cfg.AccountID = accountID
-		} else {
+		if !known {
 			fmt.Fprintf(os.Stderr, "demo: the snapshot's account id %q is not in the migrated mirror — the writable demo has no \"mine\"\n", accountID)
 		}
 	}
-	if err := cfg.Save(); err != nil {
+	if err := cfg.Update(func(c *config.Config) error {
+		c.Email = demoUserEmail
+		if known {
+			c.AccountID = accountID
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	// Then the clock, for the same reason the read-only demo freshens its

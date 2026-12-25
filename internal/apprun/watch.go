@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"strings"
+	"sync"
 
 	"github.com/midagedev/gadak/internal/config"
 	syncer "github.com/midagedev/gadak/internal/sync"
@@ -27,27 +28,35 @@ func (rt *Runtime) StartWatch(ctx context.Context, noSync bool) {
 		return
 	}
 
+	ctx, cancel := context.WithCancel(ctx)
+	var loop sync.WaitGroup
+	rt.stopWatch = func() {
+		cancel()
+		rt.API.SetSyncStarter(nil)
+		loop.Wait()
+	}
+	api, db := rt.API, rt.DB
 	startWatch := func() {
-		go func() {
+		loop.Go(func() {
 			// Reload so a late setup does not capture a stale empty config.
 			cur, err := config.Load()
 			if err != nil {
 				log.Printf("sync loop: load config: %v", err)
 				return
 			}
-			phase, progress := rt.API.SyncActivityHooks()
-			syncer.WatchLoop(ctx, cur, rt.DB, syncer.Options{
+			phase, progress := api.SyncActivityHooks()
+			syncer.WatchLoop(ctx, cur, db, syncer.Options{
 				Log:      rt.log,
 				Reload:   config.Load,
 				Phase:    phase,
 				Progress: progress,
 			})
-		}()
+		})
 	}
-	if rt.Cfg != nil && rt.Cfg.HasCredential() {
+	if cfg := api.Config(); cfg != nil && cfg.HasCredential() {
 		startWatch()
 	} else {
-		rt.API.SetSyncStarter(startWatch)
+		api.SetSyncStarter(startWatch)
 	}
 	if rt.Reg != nil {
 		watched := rt.Reg.WatchAll(ctx, config.Profile(), rt.log)

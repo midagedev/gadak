@@ -140,9 +140,10 @@ membership is the credential), then open:
   (step 4). `/m/` is the phone UI; `/` is the desktop web UI.
 - `http://<tailnet-ip>:7777/m/` — the `--allow-remote` variant (step 3).
 
-The serve admits exactly the names it was pointed at: the MagicDNS name it
-found at startup, plus any `--public-url` origin passed to `serve` or stored
-as `serve.publicUrls`. The pairing in steps 5–6 is for other `gadak`
+The serve admits exactly the names it was pointed at: this machine's MagicDNS
+name (a serve that starts before Tailscale keeps asking for it), plus any
+`--public-url` origin passed to `serve` or stored as `serve.publicUrls`, for
+every workspace it shows. The pairing in steps 5–6 is for other `gadak`
 machines, not the phone's browser.
 
 Who the phone is: `tailscale serve` proxies from the host itself (loopback, or
@@ -169,5 +170,9 @@ built without the phone bundle — `make phone` from a source checkout.
   serve can ask for API the host does not have yet (the agile endpoints,
   GDK-1691). Replace the binary in `~/.local/bin`, then
   `systemctl --user restart` the unit `install-service` created.
-- **Revoke a lost device** with `gadak pairing revoke <label>` on the host;
-  `pairing list` shows what is active.
+- **A lost device: remove it from the tailnet**, in the Tailscale admin
+  console, and run `gadak pairing revoke <label>` on the host. The revoke alone
+  closes the device's token, not the MagicDNS name: reaching that name is the
+  credential for the web UI and the phone, with a token or without one.
+  `pairing revoke` prints the names that stay open; `pairing list` shows what
+  is active.

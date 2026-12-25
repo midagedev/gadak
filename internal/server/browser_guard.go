@@ -32,6 +32,21 @@ type GuardExempts struct {
 	Origin []func(*http.Request) bool
 }
 
+// PairedExempts are the exemptions pairing tokens buy: every surface a token
+// opens on a DNS-named Host, each with its own gate behind the guard. Both
+// guards a serve runs (the top-level mux's and the Handler's own) take this
+// one list; a surface only one of them knows is refused by the other
+// (GDK-443, GDK-797, GDK-2196). dir is the profile directory whose
+// pairing.json decides, asked per request.
+func PairedExempts(dir func() string) GuardExempts {
+	return GuardExempts{
+		Host: []func(*http.Request) bool{
+			PairedOriginHostExempt(dir), PairedMirrorHostExempt(dir), PairedTerminalHostExempt(dir),
+		},
+		Origin: []func(*http.Request) bool{PairedAppOriginExempt(dir)},
+	}
+}
+
 // GuardBrowser wraps next so Host/Origin checks run before any route.
 // Mount this on the top-level serve mux so routes registered outside Handler
 // (/config.json, /healthz, /api/v1/workspaces, /w/) cannot skip the guard.
@@ -81,8 +96,17 @@ func browserGuard(w http.ResponseWriter, r *http.Request, ex GuardExempts, hosts
 		fail(w, http.StatusForbidden, "forbidden_origin")
 		return false
 	}
+	// The framed page's own requests carry this server's Origin, so the check
+	// above does not see another site that shows gadak in a frame and leads
+	// the user's clicks into it (GDK-2199). A route with a policy of its own
+	// replaces this one.
+	w.Header().Set("Content-Security-Policy", frameAncestorsCSP)
 	return true
 }
+
+// frameAncestorsCSP lets only gadak itself put its pages in a frame: the app
+// frames dashboards and HTML attachments.
+const frameAncestorsCSP = "frame-ancestors 'self'"
 
 func anyExempt(exempts []func(*http.Request) bool, r *http.Request) bool {
 	for _, ok := range exempts {

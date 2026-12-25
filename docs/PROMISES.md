@@ -116,7 +116,8 @@ go test ./internal/server/ -run TestBrowserGuard -count=1
 
 **6. The paths an agent reads through cannot write.**
 `gadak sql` and the MCP `gadak_query` tool open the mirror with SQLite `mode=ro`,
-and MCP additionally refuses anything that is not a single SELECT or WITH.
+run one statement at a time and can open no other file. MCP additionally
+refuses anything that is not a SELECT or WITH.
 
 ```bash
 go test ./internal/mcp/ -run 'TestWriteSQLRejected|TestRejectNonSelectUnit' -count=1

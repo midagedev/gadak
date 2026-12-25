@@ -188,16 +188,16 @@ func (s *server) setSessionBoundary(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
-	st, err := s.db.SyncState(r.Context(), sourceID)
+	version, err := s.db.IssueVersion(r.Context())
 	if err != nil {
 		serverError(w, r, err)
 		return
 	}
-	w.Header().Set("ETag", etag(st.Version))
+	w.Header().Set("ETag", etag(version))
 	// Before the conditional branch on purpose (GDK-1537): a 304 has no body,
 	// and the boundary is not part of what the ETag validates.
 	s.setSessionBoundary(w, r)
-	if etagMatches(r.Header.Get("If-None-Match"), st.Version) {
+	if etagMatches(r.Header.Get("If-None-Match"), version) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -206,21 +206,21 @@ func (s *server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, err)
 		return
 	}
-	view, err := s.derived(r.Context(), st.Version, lites)
+	view, err := s.derived(r.Context(), version, lites)
 	if err != nil {
 		serverError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, bootstrapResponse{
 		ServerTime:     store.Now(),
-		SyncVersion:    st.Version,
+		SyncVersion:    version,
 		Members:        view.members,
 		MembersVersion: view.membersVersion,
 		Issues:         view.issues(lites),
-		SyncHealth:     s.health(r.Context(), st),
+		SyncHealth:     s.health(r.Context()),
 		FieldSpecs:     s.fieldSpecsOut(),
 		FieldUsage:     s.fieldUsageOut(r.Context()),
-		Flow:           s.flowFields(r.Context(), st.Version),
+		Flow:           s.flowFields(r.Context(), version),
 	})
 }
 
@@ -328,7 +328,7 @@ func (s *server) fieldUsageOut(ctx context.Context) map[string]map[string]int {
 }
 
 func (s *server) handleDelta(w http.ResponseWriter, r *http.Request) {
-	st, err := s.db.SyncState(r.Context(), sourceID)
+	version, err := s.db.IssueVersion(r.Context())
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -344,7 +344,7 @@ func (s *server) handleDelta(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, err)
 		return
 	}
-	view, err := s.derived(r.Context(), st.Version, nil)
+	view, err := s.derived(r.Context(), version, nil)
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -361,10 +361,10 @@ func (s *server) handleDelta(w http.ResponseWriter, r *http.Request) {
 		Upserted:       view.issues(upserted),
 		DeletedKeys:    deleted,
 		MembersVersion: view.membersVersion,
-		SyncHealth:     s.health(r.Context(), st),
+		SyncHealth:     s.health(r.Context()),
 		FieldSpecs:     s.fieldSpecsOut(),
 		FieldUsage:     s.fieldUsageOut(r.Context()),
-		Flow:           s.flowFields(r.Context(), st.Version),
+		Flow:           s.flowFields(r.Context(), version),
 	}
 	// members ride along only when the client's hash is stale.
 	if r.URL.Query().Get("mv") != view.membersVersion {
@@ -630,12 +630,12 @@ func (s *server) handleDetail(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, err)
 		return
 	}
-	st, err := s.db.SyncState(r.Context(), sourceID)
+	version, err := s.db.IssueVersion(r.Context())
 	if err != nil {
 		serverError(w, r, err)
 		return
 	}
-	view, err := s.derived(r.Context(), st.Version, nil)
+	view, err := s.derived(r.Context(), version, nil)
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -930,7 +930,7 @@ func (s *server) handlePageDetailKey(w http.ResponseWriter, r *http.Request, key
 		*store.PageDetail
 		Attachments []detailAttachment `json:"attachments"`
 	}{d, atts}
-	s.warmAttachments(s.config(), pageOwner(key), atts, true)
+	s.warmAttachments(s.config(), key, atts, true)
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -1226,7 +1226,7 @@ func (s *server) buildView(ctx context.Context, key string, lites []store.IssueL
 		// to reach the settings dialog that would fix the query. Falling
 		// through costs the classification and nothing else; groupRules and the
 		// assignee's member group are the same fallbacks a missing key gets.
-		hits, err := s.db.GroupQueryHits(ctx, q)
+		hits, err := s.db.GroupQueryHits(ctx, config.ResolveWhoAmI(cfg), q)
 		if err != nil {
 			log.Printf("server: groupQuery: %v", err)
 		} else {

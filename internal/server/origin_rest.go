@@ -96,6 +96,10 @@ func (s *server) handleOriginREST(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadGateway, "origin_unavailable")
 		return
 	}
+	// Attachment bytes come back here with the type their uploader stated, on
+	// the app's own origin (GDK-2192). REST clients ignore the policy.
+	w.Header().Set("Content-Security-Policy", foreignBytesCSP)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.StripPrefix(origin.RESTPrefix, h).ServeHTTP(w, r)
 }
 

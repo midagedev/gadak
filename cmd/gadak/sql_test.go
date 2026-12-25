@@ -684,3 +684,74 @@ func TestSyncFailedWarningRejectedCredential(t *testing.T) {
 		t.Errorf("plain error changed: %q", got)
 	}
 }
+
+// GDK-2179, GDK-2191: the driver runs every statement in the string and hands
+// back the last one's rows, and an ATTACH among them opens any other file.
+func TestSQLRunsOneReadingStatement(t *testing.T) {
+	builtInTrackerHome(t)
+	made := filepath.Join(t.TempDir(), "made.db")
+	for q, want := range map[string]string{
+		`select count(*) from issues; select 2`:                    "one statement at a time",
+		`ATTACH '` + made + `' AS other; CREATE TABLE other.t (x)`: "one statement at a time",
+		`ATTACH '` + made + `' AS other`:                           "not ATTACH",
+		`VACUUM INTO '` + made + `'`:                               "not VACUUM",
+		`PRAGMA journal_mode = DELETE`:                             "with a value",
+	} {
+		for name, run := range map[string]func() error{
+			"sql":          func() error { return cmdSQL([]string{q}) },
+			"recipes save": func() error { return cmdRecipes([]string{"save", "bad", "-m", q}) },
+		} {
+			out, err := capture(t, run)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s %s\n printed %q, error %v; want a refusal with %q", name, q, out, err, want)
+			}
+		}
+	}
+	if _, err := os.Stat(made); err == nil {
+		t.Error("a read-only command created a file")
+	}
+	for q, want := range map[string]string{
+		`select group_concat(summary, '; ') as s from (select summary from issues order by key);`: "backup one; backup two",
+		`PRAGMA table_info(sprints)`:                  "name",
+		`EXPLAIN QUERY PLAN SELECT * FROM issues`:     "detail",
+		`select count(*) as visits from local.visits`: "visits",
+	} {
+		out, err := capture(t, func() error { return cmdSQL([]string{q}) })
+		if err != nil || !strings.Contains(out, want) {
+			t.Errorf("%s: %v\n%s", q, err, out)
+		}
+	}
+}
+
+// GDK-2176: two sessions on one machine, each asking what is its own. The
+// answer used to be the work of whoever had run the last command that opens
+// the store.
+func TestMyOpenAnswersForTheSessionThatAsks(t *testing.T) {
+	builtInTrackerHome(t)
+	const one, two = "STD-1", "STD-2"
+	path, err := config.DBPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE issues_raw SET assignee_id = CASE key WHEN 'STD-1' THEN 'grok:one' ELSE 'grok:two' END;
+		UPDATE local.me SET actor_slug = 'grok:one'`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	for _, c := range []struct{ actor, want string }{
+		{"grok:one|Grok one", one}, {"grok:two|Grok two", two}, {"grok:one|Grok one", one}, {"grok:none|Nobody", ""},
+	} {
+		t.Setenv("GADAK_ACTOR", c.actor)
+		out, err := capture(t, func() error { return cmdSQL([]string{"--no-header", "select key from my_open"}) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(out); got != c.want {
+			t.Errorf("%s: my_open = %q, want %q", c.actor, got, c.want)
+		}
+	}
+}

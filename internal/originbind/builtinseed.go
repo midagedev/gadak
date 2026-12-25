@@ -68,31 +68,33 @@ type MirrorOpener func() (db *store.DB, release func() error, err error)
 // origin does not have it, so the wiki pass would 404 that one key and mirror
 // zero pages on every run (GDK-1484).
 func SeedBuiltIn(cfg *config.Config, projectsCSV string, wiki *config.ConfluenceConfig, openMirror MirrorOpener) (fillErr error, err error) {
-	cfg.Kind = config.KindStandalone
-	cfg.Site = ""
-	cfg.Email = ""
-	cfg.Token = ""
-	cfg.TokenVerifiedAt = ""
-	cfg.TokenOwner = ""
-	cfg.TokenExpiresAt = ""
-	cfg.TokenExpirySource = ""
-	cfg.AccountID = ""
-	if wiki != nil {
-		cfg.Confluence = &config.ConfluenceConfig{Spaces: append([]string{}, wiki.Spaces...)}
-	} else {
-		cfg.Confluence = origin.DefaultConfluenceConfig()
-	}
-	if projectsCSV != "" {
-		cfg.Projects = ParseProjectKeys(projectsCSV)
-	}
-	if strings.TrimSpace(cfg.DefaultProject) == "" {
-		if len(cfg.Projects) > 0 {
-			cfg.DefaultProject = cfg.Projects[0]
+	if err := cfg.Update(func(c *config.Config) error {
+		c.Kind = config.KindStandalone
+		c.Site = ""
+		c.Email = ""
+		c.Token = ""
+		c.TokenVerifiedAt = ""
+		c.TokenOwner = ""
+		c.TokenExpiresAt = ""
+		c.TokenExpirySource = ""
+		c.AccountID = ""
+		if wiki != nil {
+			c.Confluence = &config.ConfluenceConfig{Spaces: append([]string{}, wiki.Spaces...)}
 		} else {
-			cfg.DefaultProject = origin.DefaultProjectKey
+			c.Confluence = origin.DefaultConfluenceConfig()
 		}
-	}
-	if err := cfg.Save(); err != nil {
+		if projectsCSV != "" {
+			c.Projects = ParseProjectKeys(projectsCSV)
+		}
+		if strings.TrimSpace(c.DefaultProject) == "" {
+			if len(c.Projects) > 0 {
+				c.DefaultProject = c.Projects[0]
+			} else {
+				c.DefaultProject = origin.DefaultProjectKey
+			}
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	// The seeded project offers five issue types, so "the project's only
@@ -106,9 +108,11 @@ func SeedBuiltIn(cfg *config.Config, projectsCSV string, wiki *config.Confluence
 		return nil, err
 	}
 	if typeID != "" {
-		cfg.DefaultIssueTypeID = typeID
-		cfg.DefaultIssueType = typeName
-		if err := cfg.Save(); err != nil {
+		if err := cfg.Update(func(c *config.Config) error {
+			c.DefaultIssueTypeID = typeID
+			c.DefaultIssueType = typeName
+			return nil
+		}); err != nil {
 			return nil, err
 		}
 	}

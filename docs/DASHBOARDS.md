@@ -158,8 +158,9 @@ same throttles.
 SQL datasources run against the mirror's `issues_full` view with **arbitrary
 SQL and a read-only connection**. Read-only is an integrity boundary, not a
 restriction on expressiveness: anything a SELECT can ask, you can ask — CTEs,
-window functions, `json_each` over labels. What you cannot do is mutate:
-writes are refused at the connection, and even if they were not, the mirror
+window functions, `json_each` over labels. Each datasource is one statement
+that reads this workspace; several statements or an `ATTACH` are refused on
+save. What you cannot do is mutate: writes are refused at the connection, and even if they were not, the mirror
 is a cache — the next sync would roll your edit back. Writes go through the
 origin (Jira) or not at all.
 

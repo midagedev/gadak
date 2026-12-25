@@ -2,27 +2,22 @@ package server
 
 // Delayed background-sync start for first-run onboarding: when `gadak serve`
 // starts without a credential, cmdServe registers a starter; the first
-// successful PUT onboarding/connect/ fires it exactly once (sync.Once).
+// credential, from onboarding or from `gadak init` in a shell, fires it exactly
+// once (sync.Once).
 
 // SetSyncStarter registers a function that starts the background sync loop
-// after the first credential is saved via onboarding connect. Fired at most
-// once. cmdServe registers this when serve starts without a credential.
+// when the first credential arrives. Fired at most once. cmdServe registers this when serve starts without a credential.
 func (h *Handler) SetSyncStarter(f func()) {
 	if h == nil || h.s == nil {
 		return
 	}
-	h.s.syncStarter = f
+	h.s.syncStarter.Store(&f)
 }
 
-// fireSyncStarterIfNeeded runs the registered starter exactly once when this
-// is the first credential (hadCredential false). No-op if none is registered.
-func (s *server) fireSyncStarterIfNeeded(hadCredential bool) {
-	if hadCredential {
-		return
+// fireSyncStarter runs the registered starter, exactly once. No-op if none is
+// registered.
+func (s *server) fireSyncStarter() {
+	if f := s.syncStarter.Load(); f != nil && *f != nil {
+		s.syncStarterOnce.Do(*f)
 	}
-	f := s.syncStarter
-	if f == nil {
-		return
-	}
-	s.syncStarterOnce.Do(f)
 }

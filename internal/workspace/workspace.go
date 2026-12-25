@@ -22,6 +22,10 @@ import (
 	syncer "github.com/midagedev/gadak/internal/sync"
 )
 
+// errRemoving is Get for a workspace whose directory is about to go. Opening it
+// again would leave a mount on deleted files.
+var errRemoving = errors.New("workspace: being removed")
+
 // errRegistryClosed is Get after Close. Close is process-exit; a late
 // constructor must not publish into a registry that has already snapped.
 var errRegistryClosed = errors.New("workspace: registry closed")
@@ -35,24 +39,38 @@ const watchRescanInterval = 30 * time.Second
 // workspaceNameRe is the only allowed shape for /w/<name>/ segments.
 var workspaceNameRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-// Entry is one opened workspace mirror (handler + DB + config).
+// Entry is one opened workspace mirror (handler + DB).
 type Entry struct {
 	// Handler is the concrete server handler, not http.Handler: this entry
 	// owns its lifetime, and Close has to be able to stop the background sync
 	// before the mirror it writes to is closed (GDK-270).
 	Handler *server.Handler
 	DB      *store.DB
-	Cfg     *config.Config
-	// ownsOrigin: closeEntry must release the persist session and the
+	// ownedOrigin is the configuration whose persist session this entry holds,
+	// nil when it holds none: closeEntry must release the session and the
 	// in-process mark on the way out.
-	ownsOrigin bool
+	ownedOrigin *config.Config
+	// loop is this entry's background sync, nil when it has none.
+	loop *watchLoop
+}
+
+// watchLoop is one running sync loop. It writes to its entry's DB, so it ends
+// before that DB is closed.
+type watchLoop struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func (l *watchLoop) stop() {
+	l.cancel()
+	<-l.done
 }
 
 // Registry lazy-opens profile mirrors on first /w/<name>/ request and closes
 // them when the process exits.
 type Registry struct {
-	// mu guards entries, flights, owningOrigin, watching, closed, and the
-	// watch-owner fields, as well as Entry.ownsOrigin.
+	// mu guards entries, flights, owningOrigin, removing, watching, closed, and
+	// the watch-owner fields, as well as Entry.ownedOrigin and Entry.loop.
 	// Contract: no IO under this lock. The critical section is a map lookup
 	// or insert; construction (config.LoadFor, store.Open, attachcache.New,
 	// server.NewWorkspace) and Close of discarded or snapshotted entries run
@@ -68,6 +86,14 @@ type Registry struct {
 	// an advertise file or listener behind after shutdown returns.
 	owningOrigin map[string]*originFlight
 
+	// removing holds the names whose directory is being deleted: open refuses
+	// them, so a polling tab cannot bring the mount back half way through.
+	removing map[string]bool
+
+	// hosts is the serve's DNS-name policy, for every mounted handler
+	// (SetHostPolicyFn). nil refuses every DNS name.
+	hosts func() *server.HostPolicy
+
 	// Workspaces whose cache is being reorganised for this version, and the
 	// ones a page load started that failed and have not been reported yet.
 	// See serveUpgradeNotice.
@@ -77,7 +103,7 @@ type Registry struct {
 	// Watch ownership (D8): one loop per credentialed non-primary profile.
 	// WatchAll arms these; ensureWatch / the rescan ticker start loops when
 	// a credential appears later. watching prevents a double start.
-	watching      map[string]bool
+	watching      map[string]*watchLoop
 	watchCtx      context.Context
 	watchLogf     func(string)
 	watchPrimary  string
@@ -109,6 +135,14 @@ func New() *Registry {
 		flights:      make(map[string]*openFlight),
 		owningOrigin: make(map[string]*originFlight),
 	}
+}
+
+// SetHostPolicyFn gives every mounted workspace the names the primary handler
+// answers by. Call it before the first request.
+func (r *Registry) SetHostPolicyFn(hosts func() *server.HostPolicy) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.hosts = hosts
 }
 
 // testBeforeConstruct, if set, runs at the start of construction. Tests use
@@ -149,6 +183,9 @@ func closeEntry(e *Entry) {
 	if e == nil {
 		return
 	}
+	if e.loop != nil {
+		e.loop.stop()
+	}
 	// Stop this workspace's background sync before closing the mirror
 	// it writes to; a job that outlives the DB holds a WAL connection
 	// (GDK-270).
@@ -160,19 +197,49 @@ func closeEntry(e *Entry) {
 	}
 	// Release the persist session and the ownership mark last: the sync
 	// loop above may have been mid-write through the embedded session.
-	if e.ownsOrigin {
-		_ = origin.CloseBuiltIn(e.Cfg)
-		origin.SetInProcess(e.Cfg, false)
+	if e.ownedOrigin != nil {
+		_ = origin.CloseBuiltIn(e.ownedOrigin)
+		origin.SetInProcess(e.ownedOrigin, false)
 	}
 }
 
-// Evict closes one opened workspace entry and forgets it, so a removal
-// (DELETE /api/v1/workspaces/{name}) does not delete a profile directory
-// out from under an open SQLite handle — the /w/<name>/ mount would keep
-// serving a zombie mirror of files that no longer exist. No-op when the
-// entry is not open. The next Get for the name reconstructs it lazily, so a
-// refused removal costs one reopen, nothing else. Lock discipline matches
-// Close: the map mutation is under mu, closeEntry (IO) runs after release.
+// holdForRemoval closes name's entry and refuses to open it again until
+// release is called.
+func (r *Registry) holdForRemoval(name string) (release func()) {
+	if r == nil {
+		return func() {}
+	}
+	r.mu.Lock()
+	if r.removing == nil {
+		r.removing = map[string]bool{}
+	}
+	r.removing[name] = true
+	var wait []chan struct{}
+	if f := r.flights[name]; f != nil {
+		wait = append(wait, f.done)
+	}
+	if f := r.owningOrigin[name]; f != nil {
+		wait = append(wait, f.done)
+	}
+	r.mu.Unlock()
+	for _, done := range wait {
+		<-done
+	}
+	r.Evict(name)
+	return func() {
+		r.mu.Lock()
+		delete(r.removing, name)
+		r.mu.Unlock()
+	}
+}
+
+// Evict closes one opened workspace entry, its sync loop included, and forgets
+// it, so a removal (DELETE /api/v1/workspaces/{name}) does not delete a profile
+// directory out from under an open SQLite handle — the /w/<name>/ mount would
+// keep serving a zombie mirror of files that no longer exist. No-op when the
+// entry is not open. The next Get for the name reconstructs it lazily. Lock
+// discipline matches Close: the map mutation is under mu, closeEntry (IO) runs
+// after release.
 func (r *Registry) Evict(name string) {
 	if r == nil {
 		return
@@ -230,6 +297,10 @@ func (r *Registry) open(name string) (*Entry, error) {
 		r.mu.Unlock()
 		r.ensureOrigin(name, e)
 		return e, nil
+	}
+	if r.removing[name] {
+		r.mu.Unlock()
+		return nil, errRemoving
 	}
 	if f, ok := r.flights[name]; ok {
 		r.mu.Unlock()
@@ -313,11 +384,15 @@ func (r *Registry) construct(name string) (*Entry, error) {
 		}
 	}
 	h := server.NewWorkspace(db, cfg, cache, name)
+	r.mu.Lock()
+	hosts := r.hosts
+	r.mu.Unlock()
+	h.SetHostPolicyFn(hosts)
 	profileName := name
 	// Same seam as the primary serve handler: first successful onboarding
 	// connect starts this profile's Watch exactly once (server-side Once).
 	h.SetSyncStarter(func() { r.ensureWatch(profileName) })
-	return &Entry{Handler: h, DB: db, Cfg: cfg}, nil
+	return &Entry{Handler: h, DB: db}, nil
 }
 
 // ProfileExists reports whether name is a directory under profiles/ (disk is
@@ -474,7 +549,7 @@ func (r *Registry) WatchAll(ctx context.Context, primary string, logf func(strin
 	r.watchLogf = logf
 	r.watchPrimary = primary
 	if r.watching == nil {
-		r.watching = map[string]bool{}
+		r.watching = map[string]*watchLoop{}
 	}
 	startRescan := !r.rescanStarted && ctx != nil
 	if startRescan {
@@ -558,20 +633,27 @@ func (r *Registry) ensureWatch(name string) bool {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.watchReadyLocked(name) {
+	// The entry may have been closed since open returned it.
+	if !r.watchReadyLocked(name) || r.entries[name] != e {
 		return false
 	}
 	if r.watching == nil {
-		r.watching = map[string]bool{}
+		r.watching = map[string]*watchLoop{}
 	}
-	r.watching[name] = true
-	ctx, logf, db := r.watchCtx, r.watchLogf, e.DB
+	ctx, cancel := context.WithCancel(r.watchCtx)
+	loop := &watchLoop{cancel: cancel, done: make(chan struct{})}
+	r.watching[name], e.loop = loop, loop
+	logf, db := r.watchLogf, e.DB
 	profileName := name
 	go func() {
 		defer func() {
+			cancel()
 			r.mu.Lock()
-			delete(r.watching, profileName)
+			if r.watching[profileName] == loop {
+				delete(r.watching, profileName)
+			}
 			r.mu.Unlock()
+			close(loop.done)
 		}()
 		opts := syncer.Options{
 			Reload: func() (*config.Config, error) {
@@ -622,7 +704,7 @@ func (r *Registry) watchReadyLocked(name string) bool {
 	if sameProfile(name, r.watchPrimary) {
 		return false
 	}
-	if r.watching[name] {
+	if r.watching[name] != nil {
 		return false
 	}
 	return true

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -1679,5 +1680,43 @@ func TestInitPairingCodeRecordsServeVersion(t *testing.T) {
 	}
 	if doc["serverVersion"] != "0.19.1" {
 		t.Fatalf("pairing credential serverVersion = %v, want 0.19.1 (raw %s)", doc["serverVersion"], raw)
+	}
+}
+
+// GDK-2197: a revoke closes the token, not the name.
+func TestPairingRevokeSaysWhatStaysOpen(t *testing.T) {
+	pairingHome(t)
+	bin := t.TempDir()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake tailscale is a shell script")
+	}
+	fake := func(answer string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(bin, "tailscale"), []byte("#!/bin/sh\necho '"+answer+"'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	revoke := func(label string) string {
+		t.Helper()
+		if _, _, err := captureErr(t, func() error {
+			return cmdPairing([]string{"mint", "--label", label, "--scope", "serve", "--endpoint", "https://vps.example.ts.net"})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		_, stderr, err := captureErr(t, func() error { return cmdPairing([]string{"revoke", label}) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stderr
+	}
+	fake(`{}`)
+	if got := revoke("one"); strings.Contains(got, "tailnet") {
+		t.Errorf("no name is open, but revoke says %q", got)
+	}
+	fake(`{"Self":{"DNSName":"vps.example.ts.net."}}`)
+	got := revoke("two")
+	if !strings.Contains(got, "a token is not needed at vps.example.ts.net") || !strings.Contains(got, "remove it from your tailnet as well") {
+		t.Errorf("revoke says %q", got)
 	}
 }

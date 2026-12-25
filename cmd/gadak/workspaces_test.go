@@ -11,6 +11,7 @@ import (
 
 	gadak "github.com/midagedev/gadak"
 	"github.com/midagedev/gadak/internal/config"
+	"github.com/midagedev/gadak/internal/pairing"
 	"github.com/midagedev/gadak/internal/server"
 	"github.com/midagedev/gadak/internal/skillinstall"
 	"github.com/midagedev/gadak/internal/store"
@@ -467,7 +468,9 @@ func TestServeMuxWorkspacesManageGuardBoundary(t *testing.T) {
 func TestServeMuxPhoneQR(t *testing.T) {
 	mux := buildServeMux(http.NotFoundHandler(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("<html>spa</html>"))
-	}), nil, serveSites{phoneURLs: []string{"http://192.0.2.9:7777/m/"}})
+	}), nil, serveSites{
+		phoneURLs: func() []string { return []string{"http://192.0.2.9:7777/m/"} },
+	})
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, loopbackGet("/phone-qr.png"))
@@ -482,6 +485,61 @@ func TestServeMuxPhoneQR(t *testing.T) {
 		mux.ServeHTTP(rec, loopbackGet("/phone-qr.png"+q))
 		if rec.Code != http.StatusNotFound && rec.Code != http.StatusBadRequest {
 			t.Fatalf("/phone-qr.png%s status %d, want 404 or 400", q, rec.Code)
+		}
+	}
+}
+
+// GDK-2196: SECURITY.md names three surfaces a token opens on a DNS name. The
+// outer guard knew two of them, so a terminal token never reached its gate.
+func TestOuterGuardLetsEachTokenReachItsGate(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("GADAK_HOME", home)
+	config.SetProfile("")
+	if err := (&config.Config{}).Save(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ scope, path string }{
+		{pairing.ScopeOrigin, "/api/v1/origin/rest/api/3/myself"},
+		{pairing.ScopeServe, "/api/v1/issues/bootstrap/"},
+		{pairing.ScopeTerminal, "/api/v1/terminal/sessions/"},
+	} {
+		tok, _, err := pairing.MintScoped(home, "phone-"+c.scope, c.scope, time.Hour, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		reached := false
+		api := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true })
+		req := httptest.NewRequest(http.MethodGet, c.path, nil)
+		req.Host = "home.example.ts.net"
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		buildServeMux(api, http.NotFoundHandler(), nil, serveSites{}).ServeHTTP(rec, req)
+		if !reached {
+			t.Errorf("%s token: refused before its gate: %d %s", c.scope, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// GDK-2194: the names a serve answers by were installed on the primary handler
+// only, so every other workspace was forbidden_host through the same address.
+func TestMountedWorkspaceAnswersByTheServesNames(t *testing.T) {
+	_, reg := testServeMux(t)
+	hosts := func() *server.HostPolicy {
+		return server.NewHostPolicy([]string{"https://home.example.ts.net"}, nil, "")
+	}
+	reg.SetHostPolicyFn(hosts)
+	mux := buildServeMux(http.NotFoundHandler(), http.NotFoundHandler(), reg, serveSites{hosts: hosts})
+	names, err := config.Profiles()
+	if err != nil || len(names) == 0 {
+		t.Fatalf("profiles: %v %v", names, err)
+	}
+	for host, want := range map[string]int{"home.example.ts.net": http.StatusOK, "evil.example.com": http.StatusForbidden} {
+		req := loopbackGet("/w/" + names[0] + "/api/v1/issues/bootstrap/")
+		req.Host = host
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("Host %s: %d, want %d: %.120s", host, rec.Code, want, rec.Body.String())
 		}
 	}
 }

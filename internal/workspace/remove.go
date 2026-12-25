@@ -157,6 +157,13 @@ func (res RemoveResult) Advisories() []string {
 // cmdHint is the command spelling the "to proceed" lines name ("workspaces"
 // or "profiles" for the CLI aliases, "workspaces" for HTTP).
 func Remove(name string, yes, destroyOrigin bool, cmdHint string) (RemoveResult, error) {
+	return remove(name, yes, destroyOrigin, cmdHint, func() (release func()) { return func() {} })
+}
+
+// remove is Remove with hold: called once nothing is left to refuse and before
+// the first file goes, for a process that has the workspace open. Its release
+// runs when the deletion is over.
+func remove(name string, yes, destroyOrigin bool, cmdHint string, hold func() (release func())) (RemoveResult, error) {
 	// The unnamed workspace is the home directory itself — see
 	// RootRefusalError. Offboarding the whole home stays a manual step.
 	if name == "" || name == "default" {
@@ -212,6 +219,7 @@ func Remove(name string, yes, destroyOrigin bool, cmdHint string) (RemoveResult,
 			}
 		}
 	}
+	defer hold()()
 	// os.RemoveAll failing mid-removal (permissions, open handles on
 	// Windows) can leave the directory half gone — name the directory.
 	// Nothing distinguishes this from other failures (the GDK-1239 census

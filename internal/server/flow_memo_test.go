@@ -80,7 +80,7 @@ func TestFlowMemoInvalidatesOnSyncVersion(t *testing.T) {
 	var calls int32
 	pinCycleP85(t, h, &calls, 10, 60, nil)
 
-	st, err := db.SyncState(context.Background(), sourceID)
+	st, err := db.SyncState(context.Background(), "jira")
 	if err != nil {
 		t.Fatalf("sync state: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestFlowMemoSurvivesThresholdSet(t *testing.T) {
 	var calls int32
 	pinCycleP85(t, h, &calls, 10, 60, nil)
 
-	st, err := db.SyncState(context.Background(), sourceID)
+	st, err := db.SyncState(context.Background(), "jira")
 	if err != nil {
 		t.Fatalf("sync state: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestFlowMemoErrorNotCached(t *testing.T) {
 	var calls int32
 	pinCycleP85(t, h, &calls, 0, 0, context.DeadlineExceeded)
 
-	st, err := db.SyncState(context.Background(), sourceID)
+	st, err := db.SyncState(context.Background(), "jira")
 	if err != nil {
 		t.Fatalf("sync state: %v", err)
 	}

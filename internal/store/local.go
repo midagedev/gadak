@@ -366,7 +366,7 @@ func attachLocalHook(conn sqlite.ExecQuerierContext, dsn string) error {
 		// are logged — same bias as before.
 		if schemaAttached(conn, "local") {
 			localAttachReuses.Add(1)
-			createIdentityViews(conn)
+			createIdentityViews(conn, dsnIdentity(dsn))
 			return nil
 		}
 		if sqliteBusy(err) {
@@ -380,12 +380,9 @@ func attachLocalHook(conn sqlite.ExecQuerierContext, dsn string) error {
 		log.Printf("store: ATTACH local.db: %v", err)
 		return nil
 	}
-	// The identity views (GDK-1438) join the mirror to local.me, so they can
-	// only exist where both are on one connection — here, the single ATTACH
-	// owner, and as TEMP views because SQLite forbids a stored view from
-	// crossing databases. Every connection the driver opens therefore answers
-	// `select * from my_open`: gadak sql, MCP gadak_query, store.Open.
-	createIdentityViews(conn)
+	// Here, because every connection the driver opens passes here: gadak sql,
+	// MCP gadak_query and the server all answer `select * from my_open`.
+	createIdentityViews(conn, dsnIdentity(dsn))
 	return nil
 }
 
@@ -412,7 +409,7 @@ func attachMemoryLocal(conn sqlite.ExecQuerierContext) error {
 		// can run twice on one *conn) — the file branch's classification.
 		if schemaAttached(conn, "local") {
 			localAttachReuses.Add(1)
-			createIdentityViews(conn)
+			createIdentityViews(conn, config.WhoAmI{})
 			return nil
 		}
 		log.Printf("store: ATTACH memory local: %v", err)
@@ -434,9 +431,8 @@ func attachMemoryLocal(conn sqlite.ExecQuerierContext) error {
 		log.Printf("store: memory local user_version: %v", err)
 		return nil
 	}
-	// The file branch's trailing step: the identity views join local.me,
-	// which exists from here on.
-	createIdentityViews(conn)
+	// The file branch's trailing step.
+	createIdentityViews(conn, config.WhoAmI{})
 	return nil
 }
 
@@ -806,13 +802,20 @@ func migrateLocal(sqlDB *sql.DB, path string, opts OpenOptions) error {
 // OpenReadOnly opens the mirror with SQLite mode=ro and ATTACHes local.db
 // (created empty if missing so SELECT local.visits never fails the connection).
 func OpenReadOnly(path string) (*sql.DB, error) {
+	return OpenReadOnlyAs(path, config.WhoAmI{})
+}
+
+// OpenReadOnlyAs is OpenReadOnly for queries that may ask what is mine: the
+// views my_open and handed_off answer for me on every connection of this
+// handle (GDK-2176).
+func OpenReadOnlyAs(path string, me config.WhoAmI) (*sql.DB, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, err
 	}
 	if err := EnsureLocal(path); err != nil {
 		log.Printf("store: local.db: %v", err)
 	}
-	return sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
+	return sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)&"+encodeIdentity(me))
 }
 
 // VisitKind is visits.kind / searches.opened_kind: "issue" or "page".
@@ -2070,13 +2073,13 @@ func (db *DB) DeleteRecipe(ctx context.Context, name string) error {
 	})
 }
 
-// ReadOnly opens this DB's mirror with OpenReadOnly — mode=ro, local.db
-// attached — for executing untrusted SQL (dashboard datasources). The single
+// ReadOnly opens this DB's mirror with OpenReadOnlyAs — mode=ro, local.db
+// attached, me as the one who asks — for executing untrusted SQL (dashboard datasources). The single
 // purpose is that a datasource statement cannot take the mirror's write lock
 // or mutate a row no matter what the config contains: the "writes pass
 // through origin" invariant's integrity axis for arbitrary SQL.
-func (db *DB) ReadOnly() (*sql.DB, error) {
-	return OpenReadOnly(db.path)
+func (db *DB) ReadOnly(me config.WhoAmI) (*sql.DB, error) {
+	return OpenReadOnlyAs(db.path, me)
 }
 
 // Dashboard is one row of local.dashboards (GDK-781). Config is the

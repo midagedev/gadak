@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -422,10 +423,10 @@ func (s *server) attachmentIsHTML(ctx context.Context, key, id string, page bool
 
 // warmAttachments pre-downloads the inline-renderable attachments of an item the
 // user just opened, so the images are local before the browser asks for them.
-// owner is the cache owner ("KEY" or "pages/KEY"); page says which fetch path
-// a miss takes. Bounded and fire-and-forget: a failure only means the proxy
+// key is the issue key, or the page key when page is set, as in
+// serveAttachment. Bounded and fire-and-forget: a failure only means the proxy
 // path handles it.
-func (s *server) warmAttachments(cfg *config.Config, owner string, atts []detailAttachment, page bool) {
+func (s *server) warmAttachments(cfg *config.Config, key string, atts []detailAttachment, page bool) {
 	if s.cache == nil || !cfg.HasCredential() {
 		return
 	}
@@ -434,6 +435,10 @@ func (s *server) warmAttachments(cfg *config.Config, owner string, atts []detail
 	// and outside jobsWG's count (GDK-2000).
 	if s.jobsCtx != nil && s.jobsCtx.Err() != nil {
 		return
+	}
+	owner := key
+	if page {
+		owner = pageOwner(key)
 	}
 	var pending []detailAttachment
 	for _, a := range atts {
@@ -478,7 +483,7 @@ func (s *server) warmAttachments(cfg *config.Config, owner string, atts []detail
 				ck := s.attachmentCacheKey(owner, id)
 				log.Printf("server: attachment warm miss id=%s item=%s: %s", id, owner, s.cache.MissReason(ck, id))
 				if err := s.cache.Fill(ck, func() (io.ReadCloser, attachcache.Meta, error) {
-					res, err := s.fetchAttachmentFor(ctx, cfg, owner, id, nil, page)
+					res, err := s.fetchAttachmentFor(ctx, cfg, key, id, nil, page)
 					if err != nil {
 						return nil, attachcache.Meta{}, err
 					}
@@ -537,9 +542,12 @@ func writeOriginDenied(w http.ResponseWriter, e *originDeniedError) {
 	if e.body != nil {
 		defer e.body.Close()
 	}
-	if e.ct != "" {
-		w.Header().Set("Content-Type", e.ct)
+	ct := e.ct
+	if ct == "" {
+		ct = "application/octet-stream" // or net/http would guess one
 	}
+	w.Header().Set("Content-Type", ct)
+	setAttachmentGuards(w, ct)
 	w.WriteHeader(e.code)
 	if e.body != nil {
 		_, _ = io.Copy(w, e.body)
@@ -731,24 +739,40 @@ func contentTypeOf(res *http.Response) string {
 	return "application/octet-stream"
 }
 
-// setAttachmentGuards keeps attacker-controlled bytes from executing on this
-// origin: nothing scriptable renders inline.
-func setAttachmentGuards(w http.ResponseWriter, contentType string) {
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if !inlineSafe(contentType) {
-		w.Header().Set("Content-Disposition", "attachment")
-	}
+// foreignBytesCSP is for a document this server did not write: opened by
+// itself it gets an opaque origin and runs no script.
+const foreignBytesCSP = "sandbox; " + frameAncestorsCSP
+
+// inlineTypes are the media types that may be shown on this origin. A list and
+// not "image/*": SVG is an image that runs script (GDK-2192). <img> and <video>
+// play the other types all the same; only opening one by itself downloads it.
+var inlineTypes = map[string]bool{
+	"image/png": true, "image/jpeg": true, "image/jpg": true, "image/gif": true,
+	"image/webp": true, "image/avif": true, "image/bmp": true,
+	"video/mp4": true, "video/webm": true, "video/ogg": true,
+	"video/quicktime": true, "video/x-m4v": true, "video/mpeg": true,
+	"audio/mpeg": true, "audio/mp4": true, "audio/x-m4a": true, "audio/aac": true,
+	"audio/ogg": true, "audio/wav": true, "audio/x-wav": true, "audio/webm": true, "audio/flac": true,
+	pdfType: true,
 }
 
-// inlineSafe reports whether a type may render in the page. SVG is an image that
-// executes script, so it is deliberately excluded.
-func inlineSafe(contentType string) bool {
-	mime := strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0])
-	if mime == "image/svg+xml" {
-		return false
+const pdfType = "application/pdf"
+
+// setAttachmentGuards keeps attacker-controlled bytes from executing on this
+// origin: only listed types render inline, and those in a sandbox. The type is
+// the uploader's word, so one that does not parse is not on the list.
+func setAttachmentGuards(w http.ResponseWriter, contentType string) {
+	media, _, err := mime.ParseMediaType(contentType)
+	inline := err == nil && inlineTypes[media]
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if !inline {
+		w.Header().Set("Content-Disposition", "attachment")
 	}
-	return strings.HasPrefix(mime, "image/") || strings.HasPrefix(mime, "video/") ||
-		strings.HasPrefix(mime, "audio/") || mime == "application/pdf"
+	// Chromium does not open its PDF viewer in a sandboxed document. The
+	// viewer runs outside this origin.
+	if !inline || media != pdfType {
+		w.Header().Set("Content-Security-Policy", foreignBytesCSP)
+	}
 }
 
 // isHTMLMediaType reports whether a mirror mime_type names HTML — the one

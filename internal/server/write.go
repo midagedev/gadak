@@ -330,7 +330,7 @@ func (s *server) respondIssue(w http.ResponseWriter, r *http.Request, key string
 // respondIssue answers it with 200; the assign route's 409 carries it too
 // (GDK-2073).
 func (s *server) issueView(ctx context.Context, key string) (any, bool, error) {
-	st, err := s.db.SyncState(ctx, sourceID)
+	version, err := s.db.IssueVersion(ctx)
 	if err != nil {
 		return nil, false, err
 	}
@@ -338,7 +338,7 @@ func (s *server) issueView(ctx context.Context, key string) (any, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	view, err := s.derived(ctx, st.Version, lites)
+	view, err := s.derived(ctx, version, lites)
 	if err != nil {
 		return nil, false, err
 	}

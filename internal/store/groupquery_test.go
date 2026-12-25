@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"testing"
+
+	"github.com/midagedev/gadak/internal/config"
 )
 
 func TestGroupQueryHits(t *testing.T) {
@@ -24,7 +26,7 @@ func TestGroupQueryHits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hits, err := db.GroupQueryHits(ctx, `
+	hits, err := db.GroupQueryHits(ctx, config.WhoAmI{}, `
 		SELECT i.key,
 			CASE
 				WHEN EXISTS (SELECT 1 FROM json_each(i.labels) e WHERE e.value = 'skip-triage') THEN ''
@@ -50,7 +52,7 @@ func TestGroupQueryHits(t *testing.T) {
 
 func TestGroupQueryHits_RejectsWrite(t *testing.T) {
 	db := openTemp(t)
-	if _, err := db.GroupQueryHits(context.Background(), "DELETE FROM issues"); err == nil {
+	if _, err := db.GroupQueryHits(context.Background(), config.WhoAmI{}, "DELETE FROM issues"); err == nil {
 		t.Fatal("want error")
 	}
 }

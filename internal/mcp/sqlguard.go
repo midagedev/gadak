@@ -1,11 +1,13 @@
 package mcp
 
 import (
-	"database/sql"
+	"context"
 	"errors"
 	"fmt"
 
+	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/sqlhint"
+	"github.com/midagedev/gadak/internal/store"
 )
 
 // Row and response caps protect agent context windows. limit defaults and hard
@@ -61,20 +63,26 @@ type queryResult struct {
 	Warning string `json:"warning,omitempty"`
 }
 
-// runQuery opens the mirror read-only, enforces SELECT/WITH, and caps rows.
-func runQuery(dbPath string, query string, limit int) (*queryResult, error) {
+// runQuery opens the mirror read-only for me, enforces SELECT/WITH, and caps
+// rows.
+func runQuery(dbPath string, me config.WhoAmI, query string, limit int) (*queryResult, error) {
 	if err := rejectNonSelect(query); err != nil {
 		return nil, err
 	}
 	limit = clampLimit(limit)
 
-	db, err := openReadOnly(dbPath)
+	db, err := store.OpenReadOnlyAs(dbPath, me)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
+	conn, err := store.QueryConn(context.Background(), db)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
 
-	rows, err := db.Query(query)
+	rows, err := conn.QueryContext(context.Background(), query)
 	if err != nil {
 		return nil, sqlhint.WithColumnSuggestion(db, query, err)
 	}
@@ -117,14 +125,6 @@ func runQuery(dbPath string, query string, limit int) (*queryResult, error) {
 	out.Count = len(out.Rows)
 	out.Warning = sqlhint.ZeroRowDisplayNameWarning(query, out.Count)
 	return out, nil
-}
-
-// openReadOnly is the single DSN for agent-facing mirror reads. busy_timeout
-// matches store.Open / OpenReadOnly (5000ms) so a writer that drops the lock
-// inside that window does not fail gadak_query with SQLITE_BUSY (GDK-757).
-// Callers must not copy this string; countQuery and runQuery share it.
-func openReadOnly(dbPath string) (*sql.DB, error) {
-	return sql.Open("sqlite", "file:"+dbPath+"?mode=ro&_pragma=busy_timeout(5000)")
 }
 
 func cellValue(v any) any {

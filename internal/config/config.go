@@ -281,6 +281,9 @@ type Config struct {
 	// profile is the profile name this Config was loaded for ("" = root).
 	// Unexported so it never appears in JSON; set by LoadFor (GDK-677).
 	profile string
+	// stamp is the file as it was when this Config was read or saved, nil when
+	// there was none. Live compares it with the disk.
+	stamp os.FileInfo
 }
 
 // Workspace kinds. Empty Kind on disk is connected — existing configs keep
@@ -886,7 +889,7 @@ func Path() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(d, "config.json"), nil
+	return filepath.Join(d, documentName), nil
 }
 
 // LoadFor reads config.json for the named profile. Missing file returns an empty
@@ -908,28 +911,55 @@ func LoadFor(profile string) (*Config, error) {
 		// the root everywhere Profile() and the serve probe answer it).
 		profile = ""
 	}
-	p := filepath.Join(d, "config.json")
-	data, err := os.ReadFile(p)
-	if os.IsNotExist(err) {
-		return &Config{dir: d, profile: profile}, nil
-	}
+	c, shape, err := readDocument(d, profile)
 	if err != nil {
 		return nil, err
 	}
-	var c Config
-	if err := json.Unmarshal(data, &c); err != nil {
-		return nil, fmt.Errorf("%s: %w", p, err)
-	}
-	c.dir = d
-	c.profile = profile
-	if changed, shape := c.NormalizeLegacyFields(); changed {
-		if err := c.Save(); err != nil {
+	if shape != "" {
+		p := filepath.Join(d, documentName)
+		// Under the lock and from a fresh read, like every other change: the
+		// file may have been edited or already migrated since the read above.
+		if err := c.Update(func(*Config) error { return nil }); err != nil {
 			fmt.Fprintf(os.Stderr, "gadak: %s: migrate field mapping: %v (running with in-memory fields; will retry rewrite on next load)\n", p, err)
 		} else {
 			fmt.Fprintf(os.Stderr, "gadak: rewrote %s: migrated field mapping from %s to fields\n", p, shape)
 		}
 	}
-	return &c, nil
+	return c, nil
+}
+
+// documentName is the settings document inside a profile directory.
+const documentName = "config.json"
+
+// readDocument reads dir's config.json as it is on disk now, with leftover
+// legacy field keys normalized in memory (shape names them, "" when there
+// were none). A missing file is an empty Config bound to dir.
+func readDocument(dir, profile string) (c *Config, shape string, err error) {
+	p := filepath.Join(dir, documentName)
+	c = &Config{dir: dir, profile: profile}
+	// Stat before read: a write between the two leaves an older stamp on
+	// newer bytes, which costs one more read. The other order would pin the
+	// older bytes for good.
+	fi, err := os.Stat(p)
+	if os.IsNotExist(err) {
+		return c, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	data, err := os.ReadFile(p)
+	if os.IsNotExist(err) {
+		return c, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	if err := json.Unmarshal(data, c); err != nil {
+		return nil, "", fmt.Errorf("%s: %w", p, err)
+	}
+	c.stamp = fi
+	_, shape = c.NormalizeLegacyFields()
+	return c, shape, nil
 }
 
 // Load returns an empty Config when the file does not exist; that is not an error.
@@ -937,34 +967,59 @@ func Load() (*Config, error) {
 	return LoadFor(Profile())
 }
 
-// Save writes the file atomically with mode 0600. When c.dir is set (LoadFor),
+// Save writes c as the whole document, over whatever is there. It is for a
+// file nobody else holds: test fixtures. Everything that changes a workspace's
+// settings goes through Update, which cannot write back a value it read
+// before somebody else changed it (TestOnlyUpdateSavesConfig).
+//
+// The write is atomic, with mode 0600. When c.dir is set (LoadFor),
 // the write goes to that profile's config.json; otherwise the active Path().
 // The profile directory (and ~/.gadak / GADAK_HOME when writing the default
 // profile) is created and owner-writable dirs are tightened to 0700
 // (fsperm.EnsurePrivateDir); chmod failures are logged only.
 func (c *Config) Save() error {
+	p, err := c.path()
+	if err != nil {
+		return err
+	}
+	return c.writeTo(p)
+}
+
+// path is the file c belongs to, its directory made private: the profile it
+// was loaded for, else the active one.
+func (c *Config) path() (string, error) {
 	var p string
 	if c != nil && c.dir != "" {
-		p = filepath.Join(c.dir, "config.json")
+		p = filepath.Join(c.dir, documentName)
 	} else {
 		var err error
 		p, err = Path()
 		if err != nil {
-			return err
+			return "", err
 		}
 	}
 	if err := fsperm.EnsurePrivateDir(filepath.Dir(p)); err != nil {
 		if errors.Is(err, fsperm.ErrChmod) {
 			log.Printf("config: %v", err)
 		} else {
-			return err
+			return "", err
 		}
 	}
+	return p, nil
+}
+
+func (c *Config) writeTo(p string) error {
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}
-	return atomicfile.WriteFile(p, "config-*.json", data)
+	if err := atomicfile.WriteFile(p, "config-*.json", data); err != nil {
+		return err
+	}
+	if c.dir != "" {
+		c.stamp, _ = os.Stat(p)
+	}
+	return nil
 }
 
 // ApplyVerifiedIdentity stamps the three fields a successful Jira /myself
@@ -1015,8 +1070,7 @@ func (c *Config) ProfileName() string {
 //   - "how is the origin reached?" is Transport(). Note it is not simply
 //     this method's inverse: a home machine that minted a pairing gate
 //     keeps its `_home` routing token in remote-origin.json, which isPaired
-//     reads, so Transport() can answer remote while the tracker — and this
-//     method — stay true to this machine.
+//     reads; Transport() asks this method, never that file (GDK-2170).
 //
 // Mount, seed, persist, and advertise decisions ask exactly this; the
 // which-tracker decisions must not.
@@ -1076,11 +1130,11 @@ func (c *Config) OriginType() string {
 }
 
 // Transport is TransportLocal or TransportRemote — whether origin calls
-// run in this process or cross the serve API (GDK-1278). Only gadak's own
-// tracker can be local, and only when this machine holds it: pair the same
-// workspace to a serve and the very same origin type becomes remote.
+// run in this process or leave it (GDK-1278). Only gadak's own tracker can be
+// local, and only when this machine holds it; a workspace paired to a serve
+// has the same origin type and is remote.
 func (c *Config) Transport() string {
-	if c.OriginType() == OriginGadak && !c.isPaired() {
+	if c.HasInProcessTracker() {
 		return TransportLocal
 	}
 	return TransportRemote

@@ -12,7 +12,7 @@ import (
 // GroupQueryHits is the result of Config.GroupQuery. Keys not in the map
 // fall through to groupRules / assignee. A present empty string means
 // unclassified (stop).
-func (db *DB) GroupQueryHits(ctx context.Context, query string) (map[string]string, error) {
+func (db *DB) GroupQueryHits(ctx context.Context, me config.WhoAmI, query string) (map[string]string, error) {
 	if err := config.ValidateGroupQuery(query); err != nil {
 		return nil, err
 	}
@@ -20,7 +20,18 @@ func (db *DB) GroupQueryHits(ctx context.Context, query string) (map[string]stri
 	if query == "" {
 		return nil, nil
 	}
-	rows, err := db.sql.QueryContext(ctx, query)
+	// Not db.sql, the one handle that writes: WITH can lead a DELETE.
+	ro, err := db.ReadOnly(me)
+	if err != nil {
+		return nil, fmt.Errorf("groupQuery: %w", err)
+	}
+	defer ro.Close()
+	conn, err := QueryConn(ctx, ro)
+	if err != nil {
+		return nil, fmt.Errorf("groupQuery: %w", err)
+	}
+	defer conn.Close()
+	rows, err := conn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("groupQuery: %w", err)
 	}

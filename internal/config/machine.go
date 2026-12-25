@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 
 	"github.com/midagedev/gadak/internal/atomicfile"
+	"github.com/midagedev/gadak/internal/filelock"
 	"github.com/midagedev/gadak/internal/fsperm"
 )
 
@@ -63,6 +64,14 @@ func SetMachineSetting(path string, value any) error {
 	if err != nil {
 		return err
 	}
+	if err := fsperm.EnsurePrivateDir(filepath.Dir(p)); err != nil {
+		return err
+	}
+	unlock, err := filelock.Lock(p)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	m := readMachineSettings()
 	if m == nil {
 		m = map[string]any{}
@@ -83,9 +92,6 @@ func SetMachineSetting(path string, value any) error {
 			return err
 		}
 		return nil
-	}
-	if err := fsperm.EnsurePrivateDir(filepath.Dir(p)); err != nil {
-		return err
 	}
 	raw, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
@@ -129,7 +135,7 @@ func SetSkillAutoInstall(enabled bool) error {
 // Get reads the machine file with the default filled, ignoring the
 // per-workspace Config the catalog hands every closure (a machine setting
 // never reads it). Set writes the machine file itself and never touches c,
-// so the caller's cfg.Save() afterwards rewrites config.json byte-identically
+// so the caller's save afterwards rewrites config.json byte-identically
 // (or writes a bare {} into a home that had no workspace config yet — the
 // same empty document many verbs mint; a machine setting rides beside it,
 // never inside it).

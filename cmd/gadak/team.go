@@ -10,8 +10,8 @@ import (
 	"github.com/midagedev/gadak/internal/teamconfig"
 )
 
-// saveConfig is cfg.Save, replaced in tests to inject a Save failure (D12).
-var saveConfig = func(c *config.Config) error { return c.Save() }
+// updateConfig is cfg.Update, replaced in tests to inject a failed save (D12).
+var updateConfig = func(c *config.Config, change func(*config.Config) error) error { return c.Update(change) }
 
 func cmdTeam(args []string) error {
 	if len(args) == 0 || wantsHelp(args) && (len(args) == 1 || args[0] == "-h" || args[0] == "--help") {
@@ -164,11 +164,6 @@ func cmdTeamImport(args []string) error {
 	if err != nil {
 		return err
 	}
-	// Credentials must survive import. ApplyPlan never assigns these fields;
-	// we still snapshot and restore them before Save as a hard guarantee.
-	credSite, credEmail, credToken := cfg.Site, cfg.Email, cfg.Token
-	credOwner, credVerified, credAcct := cfg.TokenOwner, cfg.TokenVerifiedAt, cfg.AccountID
-	credExpires, credExpirySrc := cfg.TokenExpiresAt, cfg.TokenExpirySource
 
 	db, err := openStore()
 	if err != nil {
@@ -200,19 +195,18 @@ func cmdTeamImport(args []string) error {
 	// skipping already-imported names.
 	settingsPlan := plan
 	settingsPlan.Views = nil
-	if err := teamconfig.ApplyPlan(context.Background(), cfg, db, settingsPlan); err != nil {
-		return err
-	}
-	cfg.Site = credSite
-	cfg.Email = credEmail
-	cfg.Token = credToken
-	cfg.TokenOwner = credOwner
-	cfg.TokenVerifiedAt = credVerified
-	cfg.AccountID = credAcct
-	cfg.TokenExpiresAt = credExpires
-	cfg.TokenExpirySource = credExpirySrc
-
-	if err := saveConfig(cfg); err != nil {
+	if err := updateConfig(cfg, func(c *config.Config) error {
+		// Credentials must survive import. ApplyPlan never assigns these
+		// fields; restoring them is a hard guarantee.
+		had := *c
+		if err := teamconfig.ApplyPlan(context.Background(), c, db, settingsPlan); err != nil {
+			return err
+		}
+		c.Site, c.Email, c.Token = had.Site, had.Email, had.Token
+		c.TokenOwner, c.TokenVerifiedAt, c.AccountID = had.TokenOwner, had.TokenVerifiedAt, had.AccountID
+		c.TokenExpiresAt, c.TokenExpirySource = had.TokenExpiresAt, had.TokenExpirySource
+		return nil
+	}); err != nil {
 		return err
 	}
 	viewsPlan := plan

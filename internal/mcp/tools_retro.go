@@ -329,5 +329,5 @@ func (s *Server) readOnlyMirror() (*gosql.DB, error) {
 	if db == nil {
 		return nil, fmt.Errorf("mirror is not open")
 	}
-	return db.ReadOnly()
+	return db.ReadOnly(s.whoAmI())
 }

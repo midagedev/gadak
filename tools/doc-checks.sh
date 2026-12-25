@@ -789,7 +789,8 @@ ok "effectiveCategory is the only status-category mapper in web/"
 # store.Open must fail, and the reverse too.
 #
 # Owners are discovered from package layout, not a roster of today's files:
-#   the MCP server → store.Open* in internal/mcp/*.go (non-test)
+#   the MCP server → store.Open* in internal/mcp/server.go (its own handle; the
+#                    package's other opens are the read-only query path below)
 #   gadak sql      → store.Open* in cmd/gadak/sql.go
 # gadak_query / "query path" / "query tool" is the SQL connection
 # (sqlguard.runQuery, mode=ro), not the server open — those sentences are
@@ -806,7 +807,7 @@ from pathlib import Path
 # GDK-1477: the shared census (see the prelude) instead of a private walk.
 CENSUS = [Path(p) for p in Path(sys.argv[1]).read_text().splitlines() if p]
 
-OPEN_CALL = re.compile(r"\bstore\.(OpenReadOnly|Open)\s*\(")
+OPEN_CALL = re.compile(r"\bstore\.(OpenReadOnly|Open)(?:As)?\s*\(")
 QUERY_PATH = re.compile(r"gadak_query|query path|query tool", re.I)
 MCP_SURFACE = re.compile(r"\bthe MCP server\b|\bgadak mcp\b", re.I)
 SQL_SURFACE = re.compile(r"\bgadak sql\b", re.I)
@@ -894,7 +895,7 @@ def mode_open(sentence):
     return None
 
 
-mcp_open = one_open("MCP server", open_calls(Path("internal/mcp").glob("*.go")))
+mcp_open = one_open("MCP server", open_calls([Path("internal/mcp/server.go")]))
 sql_open = one_open("gadak sql", open_calls([Path("cmd/gadak/sql.go")]))
 if mcp_open is None or sql_open is None:
     raise SystemExit

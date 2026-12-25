@@ -530,13 +530,44 @@ func (s *server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// Snapshot before we build next so scope comparison sees the pre-write config.
-	prev := s.config()
-	// Copy the live config so the credential block survives a settings write.
-	// site / email / token / tokenVerifiedAt / tokenOwner / tokenExpiresAt /
-	// tokenExpirySource are never taken from the PUT body — those stay the
-	// credential endpoint's job.
-	next := *prev
+	// The refusal and the scope comparison both need the document as it is at
+	// the moment of the write, not as this server last saw it.
+	var refused error
+	var rescope bool
+	var uiWarns []tokencheck.Violation
+	next, err := s.cfg.Update(func(next *config.Config) error {
+		prev := *next
+		uiWarns, refused = applySettings(next, in)
+		rescope = scopeChanged(&prev, next)
+		return refused
+	})
+	if refused != nil {
+		fail(w, http.StatusBadRequest, refused.Error())
+		return
+	}
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	// Scope change with a credential: kick a full sync. full=true because a
+	// newly added project's past issues never arrive on a watermark-based
+	// incremental — changing scope is exactly the backfill case. If a job is
+	// already running we skip (not an error); the response stays 200 + settings.
+	if rescope && next.HasCredential() && !next.SyncFrozen() {
+		_ = s.startSyncJob(next, true)
+	}
+	doc := s.settingsResponse(r.Context(), next)
+	doc.UIWarnings = uiWarns // response-only; GET builds it without
+	writeJSON(w, http.StatusOK, doc)
+}
+
+// applySettings sets on next what the settings document carries. An error is a
+// refusal of the document.
+//
+// site / email / token / tokenVerifiedAt / tokenOwner / tokenExpiresAt /
+// tokenExpirySource are never taken from the PUT body — those stay the
+// credential endpoint's job.
+func applySettings(next *config.Config, in settingsDoc) (uiWarns []tokencheck.Violation, err error) {
 	next.Projects = in.Projects
 	next.FieldMap = in.FieldMap
 	// Field specs change only when the client sent the key. Hand edits are the
@@ -552,36 +583,30 @@ func (s *server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	// spaces alone (enabled omitted) → replace Spaces only when already on;
 	// still 400 confluence_not_configured when off (legacy path).
 	if in.Confluence != nil {
-		if err := config.ApplyConfluence(&next, in.Confluence.Enabled, in.Confluence.Spaces); err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
-			return
+		if err := config.ApplyConfluence(next, in.Confluence.Enabled, in.Confluence.Spaces); err != nil {
+			return nil, err
 		}
 	}
 	if in.Appearance != nil {
-		if err := config.ApplyAppearance(&next, *in.Appearance); err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
-			return
+		if err := config.ApplyAppearance(next, *in.Appearance); err != nil {
+			return nil, err
 		}
 	}
 	// Merge onto the stored block: shell and workingDir are not in the
 	// document, so they must survive a PUT untouched (GDK-1069).
 	if in.Terminal != nil {
-		if err := config.ApplyTerminalDisplay(&next, in.Terminal.Scrollback, in.Terminal.CursorBlink); err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
-			return
+		if err := config.ApplyTerminalDisplay(next, in.Terminal.Scrollback, in.Terminal.CursorBlink); err != nil {
+			return nil, err
 		}
 	}
 	// Same omit-to-preserve contract: ui absent leaves stored overrides
 	// alone; present means full replacement of the block (the UI edits the
 	// whole object it GETs). Refusals carry the validator's reason; judgment
 	// warnings ride the response as uiWarnings.
-	var uiWarns []tokencheck.Violation
 	if in.UI != nil {
-		var err error
-		uiWarns, err = config.ApplyUIConfigWithWarnings(&next, in.UI)
+		uiWarns, err = config.ApplyUIConfigWithWarnings(next, in.UI)
 		if err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
-			return
+			return nil, err
 		}
 	}
 	// The actor block (GDK-1973) carries the same omit-to-preserve contract,
@@ -594,22 +619,20 @@ func (s *server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	// verb and leaves the stored block standing, which is what keeps the
 	// endpoint a person verb rather than a general actor writer.
 	if in.Actor != nil {
-		if prev.OriginType() != config.OriginGadak {
-			fail(w, http.StatusBadRequest, "actor_not_gadak_origin")
-			return
+		if next.OriginType() != config.OriginGadak {
+			return nil, errors.New("actor_not_gadak_origin")
 		}
 		var raw json.RawMessage
 		name := strings.TrimSpace(in.Actor.Name)
 		switch {
 		case name != "" && in.Actor.Kind == config.ActorKindPerson:
 			block := config.ActorConfig{Name: name, Kind: config.ActorKindPerson}
-			if prev.Actor != nil {
-				block.Trailer = prev.Actor.Trailer
+			if next.Actor != nil {
+				block.Trailer = next.Actor.Trailer
 			}
 			b, err := json.Marshal(block)
 			if err != nil {
-				serverError(w, r, err)
-				return
+				return nil, err
 			}
 			raw = b
 		case name == "" && in.Actor.Slug == "":
@@ -617,9 +640,8 @@ func (s *server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if raw != nil {
 			if setting, ok := config.SettingByPath("actor"); ok {
-				if err := setting.Set(&next, raw); err != nil {
-					fail(w, http.StatusBadRequest, err.Error())
-					return
+				if err := setting.Set(next, raw); err != nil {
+					return nil, err
 				}
 			}
 		}
@@ -633,8 +655,7 @@ func (s *server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if in.GroupQuery != nil {
 		q := strings.TrimSpace(*in.GroupQuery)
 		if err := config.ValidateGroupQuery(q); err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
-			return
+			return nil, err
 		}
 		next.GroupQuery = q
 	}
@@ -646,24 +667,7 @@ func (s *server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	next.StaleThresholdHours = max(in.StaleThresholdHours, 0)
 	next.SyncIntervalSec = max(in.SyncIntervalSec, 0)
 	next.ReconcileIntervalSec = max(in.ReconcileIntervalSec, 0)
-
-	if err := next.Save(); err != nil {
-		serverError(w, r, err)
-		return
-	}
-	s.cfg.Store(&next)
-	// Members and group rules feed the cached projection; it has to be rebuilt.
-	s.gen.Add(1)
-	// Scope change with a credential: kick a full sync. full=true because a
-	// newly added project's past issues never arrive on a watermark-based
-	// incremental — changing scope is exactly the backfill case. If a job is
-	// already running we skip (not an error); the response stays 200 + settings.
-	if scopeChanged(prev, &next) && next.HasCredential() && !next.SyncFrozen() {
-		_ = s.startSyncJob(&next, true)
-	}
-	doc := s.settingsResponse(r.Context(), &next)
-	doc.UIWarnings = uiWarns // response-only; GET builds it without
-	writeJSON(w, http.StatusOK, doc)
+	return uiWarns, nil
 }
 
 // scopeChanged reports whether the mirrored source set differs between two
@@ -829,14 +833,16 @@ func (s *server) runtimeInfo(ctx context.Context) *runtimeInfo {
 			info.CommentCount = n
 		}
 		info.SchemaVersion = s.db.SchemaVersion()
-		if st, err := s.db.SyncState(ctx, sourceID); err == nil {
+		if st, err := s.db.IssueSyncState(ctx); err == nil {
 			info.Watermark = st.Watermark
-			info.SyncVersion = st.Version
 			info.LastFullSyncAt = st.LastFullSyncAt
 			info.LastError = st.LastError
 			if st.SchemaVersion > 0 {
 				info.SchemaVersion = st.SchemaVersion
 			}
+		}
+		if v, err := s.db.IssueVersion(ctx); err == nil {
+			info.SyncVersion = v
 		}
 		if summary, err := s.db.APIUsageSummary(ctx); err == nil {
 			info.ApiUsage = &summary

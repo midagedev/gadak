@@ -26,6 +26,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -43,12 +44,6 @@ import (
 	"github.com/midagedev/gadak/internal/term"
 )
 
-// sourceID is the only connector v0.1 configures. Both the ETag and the sync
-// health panel read its sync_state row.
-// ponytail: one hardcoded source id; take a source list when a second connector
-// lands and the ETag has to combine versions.
-const sourceID = "jira"
-
 // Base paths, mirrored in the config document the UI boots from. They are part
 // of the contract: the client validates attachment URLs against apiBase.
 const (
@@ -65,7 +60,7 @@ const (
 
 type server struct {
 	db  *store.DB
-	cfg atomic.Pointer[config.Config]
+	cfg config.Live
 	// identityAsked: backfillServerIdentity has run (or is running) once.
 	identityAsked atomic.Bool
 	// gen moves when PUT settings/ replaces cfg, which invalidates everything
@@ -115,7 +110,7 @@ type server struct {
 	// syncStarter starts the background sync loop after a first-run credential
 	// is saved via PUT onboarding/connect/. Set once by cmdServe when serve
 	// starts without a credential; fired at most once via syncStarterOnce.
-	syncStarter     func()
+	syncStarter     atomic.Pointer[func()]
 	syncStarterOnce sync.Once
 
 	// syncKick starts a background sync. Nil means the real one. Tests replace it
@@ -163,19 +158,24 @@ type server struct {
 	termWatchOnce sync.Once
 
 	// hostPolicy is the DNS-name allowlist this serve answers by (GDK-1966).
-	// Installed once by cmd/gadak at serve start (Handler.SetHostPolicy)
-	// after probing --public-url, serve.publicUrls, and the Tailscale
-	// MagicDNS name; nil until then, which every guard reads as "refuse
-	// every DNS name" — the pre-policy surface. Read per request through
+	// A getter, because the list can grow while the serve runs (HostNames).
+	// Installed by cmd/gadak at serve start (Handler.SetHostPolicyFn), on the
+	// primary handler and on every mounted workspace; nil until then, which
+	// every guard reads as "refuse every DNS name". Read per request through
 	// hostPolicyFn by both guard layers and the mirror gate.
-	hostPolicy atomic.Pointer[HostPolicy]
+	hostPolicy atomic.Pointer[func() *HostPolicy]
 }
 
 // hostPolicyFn is the live policy getter the guards consult. A closure over
 // the server (not a method value on Handler) so the top-level mux's outer
 // guard and this Handler's inner one share one owner.
 func (s *server) hostPolicyFn() func() *HostPolicy {
-	return func() *HostPolicy { return s.hostPolicy.Load() }
+	return func() *HostPolicy {
+		if hosts := s.hostPolicy.Load(); hosts != nil && *hosts != nil {
+			return (*hosts)()
+		}
+		return nil
+	}
 }
 
 // Handler is the HTTP API. It implements
@@ -206,11 +206,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.guarded.ServeHTTP(w, r)
 }
 
-// SetHostPolicy installs the DNS-name allowlist (GDK-1966). cmd/gadak builds
-// it at serve start and passes it here; until that call the pointer is nil
-// and every DNS Host keeps the pre-policy forbidden_host. No effect on any
-// other rule — loopback, *.localhost, and IP literals never needed a policy.
-func (h *Handler) SetHostPolicy(p *HostPolicy) { h.s.hostPolicy.Store(p) }
+// SetHostPolicyFn installs the DNS-name allowlist (GDK-1966), as a getter read
+// per request. Until that call every DNS Host keeps the pre-policy
+// forbidden_host. No effect on any other rule — loopback, *.localhost, and IP
+// literals never needed a policy.
+func (h *Handler) SetHostPolicyFn(hosts func() *HostPolicy) { h.s.hostPolicy.Store(&hosts) }
+
+// SetHostPolicy is SetHostPolicyFn for a list that does not change.
+func (h *Handler) SetHostPolicy(p *HostPolicy) {
+	h.SetHostPolicyFn(func() *HostPolicy { return p })
+}
+
+// Config is the configuration in force: what is on disk now, for a handler
+// that was opened over a stored workspace.
+func (h *Handler) Config() *config.Config { return h.s.config() }
 
 // HostPolicyFn is the guard's live view of this handler's policy, for the
 // top-level serve mux's outer GuardBrowser (GDK-443: both layers must admit
@@ -241,6 +250,7 @@ func newServer(db *store.DB, cfg *config.Config, cache *attachcache.Cache, profi
 	}
 	s := &server{db: db, cache: cache, profile: profile, clock: serverClock()}
 	s.cfg.Store(cfg)
+	s.cfg.OnChange = s.configChanged
 	s.jobsCtx, s.jobsCancel = context.WithCancel(context.Background())
 
 	// Every pattern is anchored with {$}: a trailing slash alone would make each
@@ -440,12 +450,7 @@ func newServer(db *store.DB, cfg *config.Config, cache *attachcache.Cache, profi
 	// (exemptions only where a later gate authenticates; policy names where
 	// the allowlist vouches, GDK-1966), the gate vouches for the token
 	// (GDK-797).
-	h.guarded = GuardBrowser(s.mirrorGate(mux), GuardExempts{
-		Host: []func(*http.Request) bool{
-			PairedOriginHostExempt(dirFn), PairedMirrorHostExempt(dirFn), PairedTerminalHostExempt(dirFn),
-		},
-		Origin: []func(*http.Request) bool{PairedAppOriginExempt(dirFn)},
-	}, s.hostPolicyFn())
+	h.guarded = GuardBrowser(s.mirrorGate(mux), PairedExempts(dirFn), s.hostPolicyFn())
 	if testRegisterHandler != nil {
 		testRegisterHandler(h)
 	}
@@ -620,6 +625,19 @@ func webConfigJSON(cfg *config.Config, prefix string, phoneURLs []string) ([]byt
 
 func (s *server) config() *config.Config { return s.cfg.Load() }
 
+// configChanged carries a replaced configuration, whoever replaced it, to the
+// things this server built from the old one. Clients are not among them: each
+// request builds its own from config().
+func (s *server) configChanged(prev, next *config.Config) {
+	s.gen.Add(1)
+	if s.cache != nil {
+		s.cache.SetLimits(int64(next.AttachmentCacheMB)<<20, int64(next.AttachmentMaxMB)<<20)
+	}
+	if !prev.HasCredential() && next.HasCredential() {
+		s.fireSyncStarter()
+	}
+}
+
 // now is the request path's clock (GDK-1975): computed answers read this,
 // never time.Now, so a pinned fixture (GADAK_CLOCK) serves the same
 // document every day it is opened. Auth and lifetime code must not call it
@@ -709,14 +727,18 @@ func (s *server) backfillServerIdentity(ctx context.Context, cfg *config.Config)
 		log.Printf("server: who the token belongs to is unknown: %v", err)
 		return cfg
 	}
-	next := *cfg
-	next.ApplyVerifiedIdentity(me.ID(), me.DisplayName, store.Now())
-	if err := next.Save(); err != nil {
+	next, err := s.cfg.Update(func(next *config.Config) error {
+		if next.Site != cfg.Site || next.Token != cfg.Token {
+			return errors.New("the credential was replaced meanwhile")
+		}
+		next.ApplyVerifiedIdentity(me.ID(), me.DisplayName, store.Now())
+		return nil
+	})
+	if err != nil {
 		log.Printf("server: save identity: %v", err)
 		return cfg
 	}
-	s.cfg.Store(&next)
-	return &next
+	return next
 }
 
 func deref(p *string) string {

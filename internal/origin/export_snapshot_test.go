@@ -19,8 +19,7 @@ import (
 // The paired refusal is the load-bearing one: a paired workspace is also
 // OriginGadak, but constructing the embedded origin on a paired client would
 // mint a fresh empty persist on the wrong machine — the quietly-wrong-origin
-// class the pairing contract exists to prevent. Transport, not
-// HasBuiltInOrigin, is the gate for exactly that reason.
+// class the pairing contract exists to prevent.
 func TestEmbeddedSnapshotRefusalsAndYAML(t *testing.T) {
 	if _, err := EmbeddedSnapshot(nil); err == nil || !strings.Contains(err.Error(), "nil config") {
 		t.Fatalf("nil cfg: %v, want nil-config error", err)
@@ -35,7 +34,9 @@ func TestEmbeddedSnapshotRefusalsAndYAML(t *testing.T) {
 	home := t.TempDir()
 	cfg := builtInCfg(t, home)
 
-	// Paired: Kind standalone, but the origin runs on another machine.
+	// Paired: the origin runs on another machine. Pairing demands a fresh
+	// workspace, so the client never stores a kind (GDK-1793).
+	cfg.Kind = ""
 	if err := pairing.SaveRemote(cfg.Directory(), pairing.Remote{
 		Endpoint: "https://home.example.com:8443",
 		Token:    "device-token",
@@ -50,23 +51,11 @@ func TestEmbeddedSnapshotRefusalsAndYAML(t *testing.T) {
 	if _, statErr := os.Stat(filepath.Join(home, "origin", "issuetap.db")); !os.IsNotExist(statErr) {
 		t.Fatalf("paired refusal must not construct the embedded origin; stat=%v", statErr)
 	}
-	// The real paired-client shape (GDK-1793): Kind empty — pairing demands
-	// a fresh workspace, so the client never stores one. The refusal must
-	// still be the paired sentence; the first gate used to ask the stored
-	// kind, and this shape fell to "this origin's own format … your origin
-	// is gadak" — refusing the workspace by naming its own tracker.
-	cfg.Kind = ""
-	_, err = EmbeddedSnapshot(cfg)
-	if !errors.Is(err, ErrExportRefused) || !strings.Contains(err.Error(), "paired") {
-		t.Fatalf("empty-kind paired cfg: %v, want ErrExportRefused naming the pairing", err)
-	}
+	// The home machine keeps the same file once it has paired a device: its
+	// own routing token (GDK-2170). The origin is still here, so it exports
+	// the seed YAML, straight from the live session the rest of the process
+	// uses.
 	cfg.Kind = config.KindStandalone
-	if err := os.Remove(filepath.Join(cfg.Directory(), "remote-origin.json")); err != nil {
-		t.Fatal(err)
-	}
-
-	// Unpaired built-in: the seed YAML, straight from the live session the
-	// rest of the process uses. A fresh workspace exports its seeded shape.
 	raw, err := EmbeddedSnapshot(cfg)
 	if err != nil {
 		t.Fatalf("standalone snapshot: %v", err)

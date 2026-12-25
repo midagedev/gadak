@@ -112,7 +112,10 @@ var originScopedTables = []tableRule{
 	{table: "spaces", scope: scopeMirror,
 		dropForSource: `DELETE FROM spaces WHERE source_id = ?`},
 	{table: "sync_state", scope: scopeMirror,
-		dropForSource: `DELETE FROM sync_state WHERE source_id = ?`},
+		dropForSource: `REPLACE INTO sync_state (source_id, version, schema_version)
+			SELECT source_id, version + 1, schema_version FROM sync_state WHERE source_id = ?`,
+		why: "everything goes but the counter: a client of a running serve holds an old " +
+			"version, and a counter that starts again would tell it that nothing changed"},
 	// status_catalog is the cached origin status catalog (GDK-591). Ids are
 	// origin-minted; keeping them across a replacement rebinds history walks
 	// onto the new origin's categories.

@@ -471,11 +471,20 @@ func TestDashboardDataJQL(t *testing.T) {
 func TestDashboardDataWriteSQLRefused(t *testing.T) {
 	db, cfg := fixture(t)
 	h := New(db, cfg)
-	id := saveDash(t, h, "Evil", `{
+	const evil = `{
 		"html":"<p/>",
 		"datasources": {"pwn": {"sql": "UPDATE issues SET title = 'pwned' WHERE key = 'NMB-1'"}}
-	}`)
-	rec := send(t, h, http.MethodGet, dashBase+*id+"/data/pwn/", "")
+	}`
+	// It is refused on save (GDK-2191); one saved by an older build is still in
+	// the store and is refused when it runs.
+	if rec := send(t, h, http.MethodPost, dashBase, `{"name":"Evil","config":`+evil+`}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("saving a write: %d %s, want 400", rec.Code, rec.Body.String())
+	}
+	saved, err := db.SaveDashboard(context.Background(), "Evil", evil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := send(t, h, http.MethodGet, dashBase+saved.ID+"/data/pwn/", "")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("write datasource: %d %s, want 400", rec.Code, rec.Body.String())
 	}
@@ -771,5 +780,21 @@ func TestDashboardRenderLibs(t *testing.T) {
 	}
 	if csp := rec.Header().Get("Content-Security-Policy"); strings.Contains(csp, "libs/") {
 		t.Errorf("undeclared render CSP widened: %q", csp)
+	}
+}
+
+// GDK-2200: the tag goes after the whole <head …>, and <header> is not a head.
+func TestLibScriptsGoAfterTheHeadTag(t *testing.T) {
+	tag := injectLibScripts("", []string{"x"})
+	for in, want := range map[string]string{
+		`<html><head><title>t</title>`:           `<html><head>` + tag + `<title>t</title>`,
+		`<html><HEAD lang="ko"><title>t</title>`: `<html><HEAD lang="ko">` + tag + `<title>t</title>`,
+		"<html><head\n lang=ko><title>t</title>": "<html><head\n lang=ko>" + tag + `<title>t</title>`,
+		`<html><header>h</header>`:               `<html>` + tag + `<header>h</header>`,
+		`<p>İ</p><head><title>t</title>`:         `<p>İ</p><head>` + tag + `<title>t</title>`,
+	} {
+		if got := injectLibScripts(in, []string{"x"}); got != want {
+			t.Errorf("%q\n got %q\nwant %q", in, got, want)
+		}
 	}
 }

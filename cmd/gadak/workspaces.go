@@ -84,13 +84,17 @@ func healthzDoc() map[string]any {
 type serveSites struct {
 	hosts     func() *server.HostPolicy
 	phoneUI   func() (fs.FS, bool)
-	phoneURLs []string
+	phoneURLs func() []string
 }
 
 // buildServeMux wires the serve HTTP tree: primary API + SPA, workspace mounts,
 // and the workspace list. Extracted so tests can exercise routing without a
 // real listener or flag parse.
 func buildServeMux(primaryAPI http.Handler, spa http.Handler, reg *workspace.Registry, sites serveSites) http.Handler {
+	phoneURLs := sites.phoneURLs
+	if phoneURLs == nil {
+		phoneURLs = func() []string { return nil }
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -103,7 +107,7 @@ func buildServeMux(primaryAPI http.Handler, spa http.Handler, reg *workspace.Reg
 			http.Error(w, `{"error":"config_unreadable"}`, http.StatusInternalServerError)
 			return
 		}
-		doc, err := server.WebConfigPhone(cur, sites.phoneURLs)
+		doc, err := server.WebConfigPhone(cur, phoneURLs())
 		if err != nil {
 			http.Error(w, `{"error":"config_unreadable"}`, http.StatusInternalServerError)
 			return
@@ -126,11 +130,12 @@ func buildServeMux(primaryAPI http.Handler, spa http.Handler, reg *workspace.Reg
 			}
 			i = n
 		}
-		if i >= len(sites.phoneURLs) {
+		urls := phoneURLs()
+		if i >= len(urls) {
 			http.Error(w, `{"error":"no_phone_url"}`, http.StatusNotFound)
 			return
 		}
-		png, err := pairflow.QRPNG(sites.phoneURLs[i])
+		png, err := pairflow.QRPNG(urls[i])
 		if err != nil {
 			http.Error(w, `{"error":"qr_failed"}`, http.StatusInternalServerError)
 			return
@@ -163,10 +168,6 @@ func buildServeMux(primaryAPI http.Handler, spa http.Handler, reg *workspace.Reg
 		mux.HandleFunc("/w/", reg.Handler(spa, version))
 	}
 	mux.Handle("/", spa)
-	// The outer guard needs the same Host exemptions as the Handler's own
-	// (GDK-443, GDK-797): both run on a paired request, and either one
-	// rejecting a tailnet MagicDNS Host kills the path — passthrough or
-	// mirror REST alike.
 	dirFn := func() string {
 		cfg, err := config.Load()
 		if err != nil || cfg == nil {
@@ -174,10 +175,5 @@ func buildServeMux(primaryAPI http.Handler, spa http.Handler, reg *workspace.Reg
 		}
 		return cfg.Directory()
 	}
-	return server.GuardBrowser(mux, server.GuardExempts{
-		Host: []func(*http.Request) bool{
-			server.PairedOriginHostExempt(dirFn), server.PairedMirrorHostExempt(dirFn),
-		},
-		Origin: []func(*http.Request) bool{server.PairedAppOriginExempt(dirFn)},
-	}, sites.hosts)
+	return server.GuardBrowser(mux, server.PairedExempts(dirFn), sites.hosts)
 }

@@ -75,6 +75,10 @@ type Runtime struct {
 	log             func(string)
 	flushOnClose    bool
 	acquiredBuiltIn bool
+
+	// stopWatch ends the primary workspace's sync loop and waits for it; nil
+	// until StartWatch.
+	stopWatch func()
 }
 
 // SelectWorkspace is the process-start workspace pick (GDK-644). Both
@@ -199,14 +203,29 @@ func (rt *Runtime) stage(msg string) {
 	log.Print(msg)
 }
 
-// Close flushes built-in persist when FlushOnClose is set or persist was
-// acquired here, then closes the registry, API handler, and store — API
-// before DB (GDK-270). Safe on a partial Open.
+// Close stops everything that writes before closing what it writes to: the
+// sync loops, the registry and the API handler first, then the built-in
+// tracker (when FlushOnClose is set or persist was acquired here), then the
+// store — API before DB (GDK-270). Safe on a partial Open.
 func (rt *Runtime) Close() error {
 	if rt == nil {
 		return nil
 	}
 	var first error
+	if rt.stopWatch != nil {
+		rt.stopWatch()
+		rt.stopWatch = nil
+	}
+	if rt.Reg != nil {
+		rt.Reg.Close()
+		rt.Reg = nil
+	}
+	if rt.API != nil {
+		if err := rt.API.Close(); err != nil && first == nil {
+			first = err
+		}
+		rt.API = nil
+	}
 	if rt.acquiredBuiltIn || rt.flushOnClose {
 		if err := origin.Close(); err != nil {
 			if rt.flushOnClose {
@@ -220,16 +239,6 @@ func (rt *Runtime) Close() error {
 			origin.SetInProcess(rt.Cfg, false)
 			rt.acquiredBuiltIn = false
 		}
-	}
-	if rt.Reg != nil {
-		rt.Reg.Close()
-		rt.Reg = nil
-	}
-	if rt.API != nil {
-		if err := rt.API.Close(); err != nil && first == nil {
-			first = err
-		}
-		rt.API = nil
 	}
 	if rt.DB != nil {
 		if err := rt.DB.Close(); err != nil && first == nil {

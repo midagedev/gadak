@@ -97,8 +97,6 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, err)
 		return
 	}
-	// Snapshot before save: first credential may need to kick the serve Watch loop.
-	hadCredential := s.config().HasCredential()
 	client, want := origin.Connected(site, email, token), config.OriginJira
 	if in.Server {
 		client, want = origin.ConnectedServer(site, token), config.OriginJiraServer
@@ -124,21 +122,16 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		failJira(w, r, s.config(), err)
 		return
 	}
-	wasBuiltIn := s.config().HasBuiltInOrigin()
-	next := *s.config()
-	next.Site, next.Email, next.Token = site, email, token
-	next.TokenOwner, next.TokenVerifiedAt = me.DisplayName, store.Now()
-	next.AccountID = me.ID()
-	originbind.ClearBuiltIn(&next)
-	if in.Server {
-		next.Kind = config.OriginJiraServer
-	}
-	if err := next.ApplyTokenExpiry(in.TokenExpiresAt, next.TokenVerifiedAt); err != nil {
+	verifiedAt := store.Now()
+	// Asked before the old origin's rows go: nothing may be dropped for a
+	// request that is going to be refused.
+	if err := (&config.Config{}).ApplyTokenExpiry(in.TokenExpiresAt, verifiedAt); err != nil {
 		fail(w, http.StatusBadRequest, "invalid_token_expires")
 		return
 	}
+	wasBuiltIn := s.config().HasBuiltInOrigin()
 	if wasBuiltIn {
-		reset, err := originbind.DropBuiltInProjection(&next, s.db)
+		reset, err := originbind.DropBuiltInProjection(nil, s.db)
 		if err != nil {
 			serverError(w, r, err)
 			return
@@ -150,16 +143,25 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 			log.Printf("onboarding: %s", line)
 		}
 	}
-	if err := next.Save(); err != nil {
+	next, err := s.cfg.Update(func(next *config.Config) error {
+		next.Site, next.Email, next.Token = site, email, token
+		next.TokenOwner, next.TokenVerifiedAt = me.DisplayName, verifiedAt
+		next.AccountID = me.ID()
+		originbind.ClearBuiltIn(next)
+		if in.Server {
+			next.Kind = config.OriginJiraServer
+		}
+		if wasBuiltIn {
+			next.Confluence = nil
+		}
+		return next.ApplyTokenExpiry(in.TokenExpiresAt, verifiedAt)
+	})
+	if err != nil {
 		serverError(w, r, err)
 		return
 	}
-	s.cfg.Store(&next)
-	s.gen.Add(1)
-	// When serve started without a credential, start the background sync once.
-	s.fireSyncStarterIfNeeded(hadCredential)
 	// Same credential document the settings UI reads — never the token itself.
-	writeJSON(w, http.StatusOK, credential(&next))
+	writeJSON(w, http.StatusOK, credential(next))
 }
 
 // deploymentMismatchCode names the door the person should have used.
@@ -242,18 +244,35 @@ func (s *server) handleBuiltInInit(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	// Snapshot before the seed, same as connect: a serve that booted on an
-	// empty home has no credential yet, and this seed is the moment the
-	// background sync loop may start (same fire-once rule).
-	hadCredential := cur.HasCredential()
-	next := *cur
 	// The mirror session hands the seed this server's already-open store.
 	// The release is a no-op: the handle is process-owned and must outlive
 	// the fill (the CLI opens and closes its own — see init.go).
 	sess := func() (*store.DB, func() error, error) {
 		return s.db, func() error { return nil }, nil
 	}
-	fillErr, err := originbind.SeedBuiltIn(&next, in.Projects, nil, sess)
+	var fillErr error
+	next, err := s.cfg.Do(func(next *config.Config) error {
+		var err error
+		fillErr, err = originbind.SeedBuiltIn(next, in.Projects, nil, sess)
+		if err != nil {
+			return err
+		}
+		// The default body {} leaves Projects empty (CLI parity). That is no
+		// longer a write blocker: the REST create gate and the CLI pre-check
+		// share one owner, Config.ProjectMirrored, which reads an empty list as
+		// "no explicit scope" (GDK-467 semantics; REST's deny-all reading of the
+		// same empty list was the GDK-1034 defect). Scope this workspace to the
+		// project the seed just created anyway — cfg.Projects is the createmeta
+		// scope (write.go) and the sole-project default, so the GUI door starts
+		// narrowed to its own project.
+		if len(next.Projects) > 0 || next.DefaultProject == "" {
+			return nil
+		}
+		return next.Update(func(c *config.Config) error {
+			c.Projects = []string{c.DefaultProject}
+			return nil
+		})
+	})
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -265,24 +284,6 @@ func (s *server) handleBuiltInInit(w http.ResponseWriter, r *http.Request) {
 		// built-in origin errors never carry one.
 		log.Printf("onboarding built-in: could not fill the mirror yet: %v", fillErr)
 	}
-	// The default body {} leaves Projects empty (CLI parity). That is no
-	// longer a write blocker: the REST create gate and the CLI pre-check
-	// share one owner, Config.ProjectMirrored, which reads an empty list as
-	// "no explicit scope" (GDK-467 semantics; REST's deny-all reading of the
-	// same empty list was the GDK-1034 defect). Scope this workspace to the
-	// project the seed just created anyway — cfg.Projects is the createmeta
-	// scope (write.go) and the sole-project default, so the GUI door starts
-	// narrowed to its own project.
-	if len(next.Projects) == 0 && next.DefaultProject != "" {
-		next.Projects = []string{next.DefaultProject}
-		if err := next.Save(); err != nil {
-			serverError(w, r, err)
-			return
-		}
-	}
-	s.cfg.Store(&next)
-	s.gen.Add(1)
-	s.fireSyncStarterIfNeeded(hadCredential)
 	writeJSON(w, http.StatusOK, map[string]string{
 		"workspace_kind":  config.KindStandalone,
 		"default_project": next.DefaultProject,
@@ -431,9 +432,12 @@ func (s *server) startSyncJob(cfg *config.Config, full bool) bool {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// Its own copy: a full sync writes the fields it discovers into the Config
+	// it was given, and this one is shared with every request.
+	own := *cfg
 	go func() {
 		defer s.jobsWG.Done()
-		s.runSyncJob(ctx, cfg, full)
+		s.runSyncJob(ctx, &own, full)
 	}()
 	return true
 }
@@ -586,26 +590,21 @@ func (s *server) reportActivityProgress(fetched, changed int) {
 // still has a timestamp the popover can show (GDK-486). It is omitted when
 // the source has never been checked.
 //
-// ?source= selects which connector's history to return. Absent or "jira" is the
-// historical default (compat); "confluence" is the wiki source; anything else
-// is 400 invalid_source. The response echoes source so clients can tell rows
+// ?source= selects which connector's history to return: "jira", "linear" or
+// "confluence" (the wiki). Absent is the workspace's main issue source; anything
+// else is 400 invalid_source. The response echoes source so clients can tell rows
 // apart without reading store.SyncRun (which has no source field).
 func (s *server) handleSyncRuns(w http.ResponseWriter, r *http.Request) {
 	src := strings.TrimSpace(r.URL.Query().Get("source"))
-	var id string
-	label := "Jira"
 	switch src {
-	case "", "jira":
-		src = "jira"
-		id = sourceID
-	case "confluence":
-		id = sync.ConfluenceSourceID
-		label = "Confluence"
+	case "":
+		src = s.issueSources(r.Context())[0]
+	case sync.SourceID, sync.LinearSourceID, sync.ConfluenceSourceID:
 	default:
 		fail(w, http.StatusBadRequest, "invalid_source")
 		return
 	}
-	runs, err := s.db.SyncRuns(r.Context(), id, 20)
+	runs, err := s.db.SyncRuns(r.Context(), src, 20)
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -614,12 +613,12 @@ func (s *server) handleSyncRuns(w http.ResponseWriter, r *http.Request) {
 		runs = []store.SyncRun{}
 	}
 	out := map[string]any{"runs": runs, "source": src}
-	st, err := s.db.SyncState(r.Context(), id)
+	st, err := s.db.SyncState(r.Context(), src)
 	if err != nil {
 		serverError(w, r, err)
 		return
 	}
-	if at := s.sourceHealth(src, label, st).SyncedAt; at != nil {
+	if at := s.sourceHealth(src, sourceLabel(src), st).SyncedAt; at != nil {
 		out["last_checked_at"] = *at
 	}
 	writeJSON(w, http.StatusOK, out)

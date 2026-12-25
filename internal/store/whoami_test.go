@@ -49,9 +49,14 @@ func TestMyOpenAndHandedOffAnswerWithoutAMeParameter(t *testing.T) {
 	// Reported by me, unassigned: still handed off (nobody is holding it).
 	seed("STD-7", "new", "", "", "acc-me", "")
 
-	keys := func(view string) []string {
+	keys := func(view string, me config.WhoAmI) []string {
 		t.Helper()
-		rows, err := db.sql.Query(`SELECT key FROM ` + view + ` ORDER BY key`)
+		ro, err := db.ReadOnly(me)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ro.Close()
+		rows, err := ro.Query(`SELECT key FROM ` + view + ` ORDER BY key`)
 		if err != nil {
 			t.Fatalf("select %s: %v", view, err)
 		}
@@ -67,9 +72,9 @@ func TestMyOpenAndHandedOffAnswerWithoutAMeParameter(t *testing.T) {
 		return out
 	}
 
-	want := func(view string, exp ...string) {
+	want := func(view string, me config.WhoAmI, exp ...string) {
 		t.Helper()
-		got := keys(view)
+		got := keys(view, me)
 		if len(got) != len(exp) {
 			t.Fatalf("%s = %v, want %v", view, got, exp)
 		}
@@ -79,20 +84,19 @@ func TestMyOpenAndHandedOffAnswerWithoutAMeParameter(t *testing.T) {
 			}
 		}
 	}
-	want("my_open", "STD-1", "STD-2", "STD-6")
-	want("handed_off", "STD-5", "STD-7")
+	me := config.WhoAmI{AccountID: "acc-me", Email: "Me@Example.com"}
+	want("my_open", me, "STD-1", "STD-2", "STD-6")
+	want("handed_off", me, "STD-5", "STD-7")
+
+	// GDK-2176: the row a command recorded says who that was, not who asks now.
+	other := config.WhoAmI{AccountID: "acc-other"}
+	want("my_open", other, "STD-4", "STD-5")
+	want("handed_off", other, "STD-1", "STD-2", "STD-3")
 
 	// An identity that cannot be answered matches nothing — the honest
-	// answer. '' must never match '' (localSchemaV8 stores blanks, not NULL).
-	if err := db.RecordWhoAmI(config.WhoAmI{}); err != nil {
-		t.Fatalf("clear identity: %v", err)
-	}
-	if got := keys("my_open"); len(got) != 0 {
-		t.Fatalf("my_open with no identity = %v, want none", got)
-	}
-	if got := keys("handed_off"); len(got) != 0 {
-		t.Fatalf("handed_off with no identity = %v, want none", got)
-	}
+	// answer. '' must never match ''.
+	want("my_open", config.WhoAmI{})
+	want("handed_off", config.WhoAmI{})
 }
 
 // The actor slug is the built-in tracker's identity: it is stamped into the
@@ -103,15 +107,17 @@ func TestIdentityViewsMatchTheBuiltInActorSlug(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	defer db.Close()
-	if err := db.RecordWhoAmI(config.WhoAmI{ActorSlug: "claude:code"}); err != nil {
-		t.Fatalf("record: %v", err)
-	}
 	if _, err := db.sql.Exec(`INSERT INTO sources (id, kind) VALUES ('s1', 'builtin')`); err != nil {
 		t.Fatalf("seed source: %v", err)
 	}
 	seedIdentityIssue(t, db, "s1", "NMB-1", "inprogress", "claude:code", "", "someone", "")
+	ro, err := db.ReadOnly(config.WhoAmI{ActorSlug: "claude:code"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
 	var n int
-	if err := db.sql.QueryRow(`SELECT count(*) FROM my_open`).Scan(&n); err != nil {
+	if err := ro.QueryRow(`SELECT count(*) FROM my_open`).Scan(&n); err != nil {
 		t.Fatalf("count: %v", err)
 	}
 	if n != 1 {

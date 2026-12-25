@@ -422,7 +422,7 @@ func (s *Server) toolQuery(args map[string]any) ([]contentItem, error) {
 		return nil, errors.New("gadak_query requires {sql: string}")
 	}
 	limit := intArg(args, "limit", 0)
-	res, err := runQuery(s.DBPath, sqlText, limit)
+	res, err := runQuery(s.DBPath, s.whoAmI(), sqlText, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -799,7 +799,7 @@ func (s *Server) hashFromJQL(text string) (hash string, applied, unsupported []s
 }
 
 func countQuery(dbPath, q string, n *int) error {
-	db, err := openReadOnly(dbPath)
+	db, err := store.OpenReadOnly(dbPath)
 	if err != nil {
 		return err
 	}

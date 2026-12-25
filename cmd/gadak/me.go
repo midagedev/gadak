@@ -137,23 +137,22 @@ func meSet(name string) error {
 	// trailer preservation stay in one owner. The trailer the current
 	// block carries rides along — a person's `me set` must not silently
 	// flip the attribution line back on.
-	in := config.ActorConfig{Name: strings.TrimSpace(name), Kind: config.ActorKindPerson}
-	if cfg.Actor != nil {
-		in.Trailer = cfg.Actor.Trailer
-	}
-	raw, err := json.Marshal(in)
-	if err != nil {
-		return err
-	}
 	// A higher rung answering this session would mask the block — say so on
 	// stderr, where it cannot disturb the stdout contract.
 	if a, ok := config.ResolveActor(cfg); ok && a.Source != config.ActorSourceConfig {
 		fmt.Fprintf(os.Stderr, "note: this session writes as %s (the %s rung) — the stored name applies where that is not set\n", a.Slug, a.Source)
 	}
-	if err := s.Set(cfg, raw); err != nil {
-		return err
-	}
-	if err := cfg.Save(); err != nil {
+	if err := cfg.Update(func(c *config.Config) error {
+		in := config.ActorConfig{Name: strings.TrimSpace(name), Kind: config.ActorKindPerson}
+		if c.Actor != nil {
+			in.Trailer = c.Actor.Trailer
+		}
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		return s.Set(c, raw)
+	}); err != nil {
 		return err
 	}
 	fmt.Printf("you are %s (%s) — this workspace's writes are authored as you\n", cfg.Actor.Name, cfg.Actor.Slug)
@@ -172,10 +171,7 @@ func meClear() error {
 	// The same clear `config set actor ""` performs — an empty object
 	// through the same setter, not a direct cfg.Actor = nil, so the
 	// registry stays the single writer of the block.
-	if err := s.Set(cfg, json.RawMessage(`{}`)); err != nil {
-		return err
-	}
-	if err := cfg.Save(); err != nil {
+	if err := cfg.Update(func(c *config.Config) error { return s.Set(c, json.RawMessage(`{}`)) }); err != nil {
 		return err
 	}
 	fmt.Println("cleared — writes are authored as the origin's default user again")

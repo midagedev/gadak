@@ -132,15 +132,18 @@ func configSet(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.Set(cfg, parseConfigValue(rawText)); err != nil {
-		return err
-	}
+	value := parseConfigValue(rawText)
 	if s.Path == "projects" {
-		if err := checkProjectsOnSet(cfg); err != nil {
+		// Asks the site, so it goes before the write rather than inside it.
+		proposed := *cfg
+		if err := s.Set(&proposed, value); err != nil {
+			return err
+		}
+		if err := checkProjectsOnSet(&proposed); err != nil {
 			return err
 		}
 	}
-	if err := cfg.Save(); err != nil {
+	if err := cfg.Update(func(c *config.Config) error { return s.Set(c, value) }); err != nil {
 		return err
 	}
 	return writeConfigValue(*asJSON, s.Path, s.Get(cfg))

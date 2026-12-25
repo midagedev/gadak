@@ -3,6 +3,7 @@ package main
 // gadak sql — read-only SQL against the mirror.
 
 import (
+	"context"
 	"database/sql"
 	"encoding/csv"
 	"encoding/json"
@@ -29,9 +30,15 @@ func openReadOnly() (*sql.DB, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("no mirror at %s — run `gadak sync` first", path)
 	}
-	// OpenReadOnly ATTACHes local.db (creates an empty one if the profile
+	// The open ATTACHes local.db (creates an empty one if the profile
 	// predates history) so `SELECT … FROM local.visits` works without ATTACH.
-	return store.OpenReadOnly(path)
+	// my_open and handed_off answer for this process's identity; a config that
+	// does not load has none, and they match nothing.
+	var me config.WhoAmI
+	if cfg, err := config.Load(); err == nil {
+		me = config.ResolveWhoAmI(cfg)
+	}
+	return store.OpenReadOnlyAs(path, me)
 }
 
 func cmdSQL(args []string) error {
@@ -87,6 +94,9 @@ type sqlOutput struct {
 // (writes are refused by SQLite), warnIfStale, column-suggestion on error,
 // and the --json/--csv/--no-header row format.
 func runReadOnlySQL(query string, out sqlOutput) error {
+	if err := sqlhint.CheckRead(query); err != nil {
+		return err // before the open, which creates what is missing
+	}
 	db, err := openReadOnly()
 	if err != nil {
 		return err
@@ -96,12 +106,30 @@ func runReadOnlySQL(query string, out sqlOutput) error {
 	return writeSQLQuery(db, query, out)
 }
 
-func writeSQLQuery(db *sql.DB, query string, out sqlOutput) error {
-	rows, err := db.Query(query)
-	if err != nil {
-		return sqlhint.WithColumnSuggestion(db, query, err)
+// readSQL runs one reading statement on a connection that can open no other
+// file. done releases both.
+func readSQL(db *sql.DB, query string) (rows *sql.Rows, done func(), err error) {
+	if err := sqlhint.CheckRead(query); err != nil {
+		return nil, nil, err
 	}
-	defer rows.Close()
+	conn, err := store.QueryConn(context.Background(), db)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err = conn.QueryContext(context.Background(), query)
+	if err != nil {
+		conn.Close()
+		return nil, nil, sqlhint.WithColumnSuggestion(db, query, err)
+	}
+	return rows, func() { rows.Close(); conn.Close() }, nil
+}
+
+func writeSQLQuery(db *sql.DB, query string, out sqlOutput) error {
+	rows, done, err := readSQL(db, query)
+	if err != nil {
+		return err
+	}
+	defer done()
 	n, err := formatSQLRows(rows, query, out)
 	if err != nil {
 		return err
@@ -118,11 +146,11 @@ func writeSQLQuery(db *sql.DB, query string, out sqlOutput) error {
 // refuse a statement that cannot run, without printing it. Zero rows is
 // success — a stale mirror can be empty.
 func drainSQLQuery(db *sql.DB, query string) error {
-	rows, err := db.Query(query)
+	rows, done, err := readSQL(db, query)
 	if err != nil {
-		return sqlhint.WithColumnSuggestion(db, query, err)
+		return err
 	}
-	defer rows.Close()
+	defer done()
 	for rows.Next() {
 	}
 	return rows.Err()

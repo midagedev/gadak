@@ -1007,7 +1007,7 @@ func TestBuiltInUploadHTMLAttachmentMirrorsTextHTML(t *testing.T) {
 	}
 
 	// The measurement itself: the mirror row the write-through re-read left.
-	ro, err := db.ReadOnly()
+	ro, err := db.ReadOnly(config.WhoAmI{})
 	if err != nil {
 		t.Fatal(err)
 	}

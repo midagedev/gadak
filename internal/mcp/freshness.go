@@ -5,6 +5,7 @@ import (
 
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/freshness"
+	"github.com/midagedev/gadak/internal/store"
 )
 
 // GDK-599: the fact "this mirror is behind" used to reach only stderr, and
@@ -56,12 +57,22 @@ func (s *Server) mirrorFreshnessLine() string {
 	if s.db != nil {
 		return freshness.Assess(s.db, time.Now(), s.confluenceConfigured).Notice()
 	}
-	ro, err := openReadOnly(s.DBPath)
+	ro, err := store.OpenReadOnly(s.DBPath)
 	if err != nil {
 		return ""
 	}
 	defer ro.Close()
 	return freshness.Assess(ro, time.Now(), s.confluenceConfigured).Notice()
+}
+
+// whoAmI is the identity this server's queries ask as: one MCP process serves
+// one agent session. Read per call, so a changed credential counts at once.
+func (s *Server) whoAmI() config.WhoAmI {
+	cfg, err := config.LoadFor(s.Profile)
+	if err != nil {
+		return config.WhoAmI{}
+	}
+	return config.ResolveWhoAmI(cfg)
 }
 
 // confluenceConfigured is the lazy config answer freshness.Assess asks for

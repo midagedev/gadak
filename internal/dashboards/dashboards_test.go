@@ -23,10 +23,12 @@ package dashboards
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jql"
 	"github.com/midagedev/gadak/internal/store"
 )
@@ -269,13 +271,13 @@ func TestStoreRoundTrip(t *testing.T) {
 
 func TestExecuteSQL(t *testing.T) {
 	db := seeded(t)
-	ro, err := db.ReadOnly()
+	ro, err := db.ReadOnly(config.WhoAmI{})
 	if err != nil {
 		t.Fatalf("readonly: %v", err)
 	}
 	defer ro.Close()
 
-	res, err := ExecuteSQL(ro, `SELECT status_category, COUNT(*) FROM issues GROUP BY 1 ORDER BY 1`)
+	res, err := ExecuteSQL(context.Background(), ro, `SELECT status_category, COUNT(*) FROM issues GROUP BY 1 ORDER BY 1`)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
@@ -291,14 +293,14 @@ func TestExecuteSQL(t *testing.T) {
 	}
 
 	// NULL cells stay null, and an empty result keeps its shape ([] not null).
-	res, err = ExecuteSQL(ro, `SELECT key, priority FROM issues WHERE key = 'NMA-9'`)
+	res, err = ExecuteSQL(context.Background(), ro, `SELECT key, priority FROM issues WHERE key = 'NMA-9'`)
 	if err != nil {
 		t.Fatalf("null row: %v", err)
 	}
 	if len(res.Rows) != 1 || res.Rows[0][1] != nil {
 		t.Fatalf("null cell = %v", res.Rows)
 	}
-	res, err = ExecuteSQL(ro, `SELECT key FROM issues WHERE 0`)
+	res, err = ExecuteSQL(context.Background(), ro, `SELECT key FROM issues WHERE 0`)
 	if err != nil {
 		t.Fatalf("empty: %v", err)
 	}
@@ -314,7 +316,7 @@ func TestExecuteSQL(t *testing.T) {
 // internal/server, whose first-cut handler lacked the CSP header.
 func TestExecuteSQLWriteRefused(t *testing.T) {
 	db := seeded(t)
-	ro, err := db.ReadOnly()
+	ro, err := db.ReadOnly(config.WhoAmI{})
 	if err != nil {
 		t.Fatalf("readonly: %v", err)
 	}
@@ -324,7 +326,7 @@ func TestExecuteSQLWriteRefused(t *testing.T) {
 		`INSERT INTO issues (id) VALUES ('x')`,
 		`DELETE FROM issues`,
 	} {
-		if _, err := ExecuteSQL(ro, q); err == nil {
+		if _, err := ExecuteSQL(context.Background(), ro, q); err == nil {
 			t.Errorf("%q: write accepted on read-only connection", q)
 		}
 	}
@@ -337,7 +339,7 @@ func TestExecuteSQLWriteRefused(t *testing.T) {
 
 func TestExecuteSQLWarning(t *testing.T) {
 	db := seeded(t)
-	ro, err := db.ReadOnly()
+	ro, err := db.ReadOnly(config.WhoAmI{})
 	if err != nil {
 		t.Fatalf("readonly: %v", err)
 	}
@@ -346,7 +348,7 @@ func TestExecuteSQLWarning(t *testing.T) {
 	// The fixture's statuses are Korean (진행 중/완료/할 일). An English
 	// display-name comparison returns 0 rows — the locale trap this project
 	// refuses to let a user debug alone (CLAUDE.md schema rules).
-	res, err := ExecuteSQL(ro, `SELECT key FROM issues WHERE status = 'In Progress'`)
+	res, err := ExecuteSQL(context.Background(), ro, `SELECT key FROM issues WHERE status = 'In Progress'`)
 	if err != nil {
 		t.Fatalf("display-name query: %v", err)
 	}
@@ -357,7 +359,7 @@ func TestExecuteSQLWarning(t *testing.T) {
 		t.Fatal("0 rows + display-name comparison must carry a warning")
 	}
 	// The stable-key spelling of the same intent: rows, no warning.
-	res, err = ExecuteSQL(ro, `SELECT key FROM issues WHERE status_category = 'inprogress'`)
+	res, err = ExecuteSQL(context.Background(), ro, `SELECT key FROM issues WHERE status_category = 'inprogress'`)
 	if err != nil {
 		t.Fatalf("category query: %v", err)
 	}
@@ -368,14 +370,14 @@ func TestExecuteSQLWarning(t *testing.T) {
 
 func TestExecuteSQLTruncation(t *testing.T) {
 	db := seeded(t)
-	ro, err := db.ReadOnly()
+	ro, err := db.ReadOnly(config.WhoAmI{})
 	if err != nil {
 		t.Fatalf("readonly: %v", err)
 	}
 	defer ro.Close()
 
 	// Row cap: 10001 generated rows, ceiling is 10000.
-	res, err := ExecuteSQL(ro, `WITH RECURSIVE cnt(x) AS (
+	res, err := ExecuteSQL(context.Background(), ro, `WITH RECURSIVE cnt(x) AS (
 		SELECT 1 UNION ALL SELECT x+1 FROM cnt WHERE x < 10001)
 		SELECT x FROM cnt`)
 	if err != nil {
@@ -387,7 +389,7 @@ func TestExecuteSQLTruncation(t *testing.T) {
 
 	// Byte cap: hex(zeroblob(50000)) is a ~100 KiB string per row, so the
 	// 2 MiB ceiling lands around row 21 of 500.
-	res, err = ExecuteSQL(ro, `WITH RECURSIVE cnt(x) AS (
+	res, err = ExecuteSQL(context.Background(), ro, `WITH RECURSIVE cnt(x) AS (
 		SELECT 1 UNION ALL SELECT x+1 FROM cnt WHERE x < 500)
 		SELECT x, hex(zeroblob(50000)) AS big FROM cnt`)
 	if err != nil {
@@ -402,7 +404,7 @@ func TestExecuteSQLTruncation(t *testing.T) {
 
 	// A single giant row still surfaces — truncation never yields an
 	// empty, silently-cut result for a one-row query.
-	res, err = ExecuteSQL(ro, `SELECT hex(zeroblob(2000000)) AS giant`)
+	res, err = ExecuteSQL(context.Background(), ro, `SELECT hex(zeroblob(2000000)) AS giant`)
 	if err != nil {
 		t.Fatalf("giant row: %v", err)
 	}
@@ -504,5 +506,33 @@ func TestExecuteJQLRefused(t *testing.T) {
 	_, err = ExecuteJQL(ctx, db, me, `project =`)
 	if err == nil || !strings.Contains(err.Error(), "jql:") {
 		t.Fatalf("parse error = %v", err)
+	}
+}
+
+// GDK-2191: a dashboard is written by an agent or comes from somebody else,
+// and it runs when it is opened. Its SQL stays inside this workspace.
+func TestExecuteSQLOpensNoOtherFile(t *testing.T) {
+	db := seeded(t)
+	ro, err := db.ReadOnly(config.WhoAmI{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	made := filepath.Join(t.TempDir(), "made.db")
+	for _, q := range []string{
+		"ATTACH '" + made + "' AS other; CREATE TABLE other.t (x)",
+		"SELECT 1; SELECT 2",
+		"VACUUM INTO '" + made + "'",
+	} {
+		if _, err := ExecuteSQL(context.Background(), ro, q); err == nil {
+			t.Errorf("%s: ran", q)
+		}
+		cfg := Config{Datasources: map[string]Source{"d": {SQL: q}}}
+		if err := cfg.CheckSQL(); err == nil || !strings.Contains(err.Error(), `datasource "d"`) {
+			t.Errorf("%s: saving says %v", q, err)
+		}
+	}
+	if _, err := os.Stat(made); err == nil {
+		t.Error("a dashboard created a file")
 	}
 }

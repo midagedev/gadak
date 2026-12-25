@@ -60,6 +60,28 @@ func TestPutSettingsScopeChangeKicksFullSync(t *testing.T) {
 	}
 }
 
+// The wiki half of the scope: on or off, and which spaces; order is not a change.
+func TestScopeChangedSeesTheWiki(t *testing.T) {
+	wiki := func(spaces ...string) *config.Config {
+		return &config.Config{Confluence: &config.ConfluenceConfig{Spaces: spaces}}
+	}
+	for _, tc := range []struct {
+		name       string
+		prev, next *config.Config
+		want       bool
+	}{
+		{"another space", wiki("DOCS"), wiki("DOCS", "OPS"), true},
+		{"other order", wiki("DOCS", "OPS"), wiki("OPS", "DOCS"), false},
+		{"switched on", &config.Config{}, wiki("DOCS"), true},
+		{"switched off", wiki("DOCS"), &config.Config{}, true},
+		{"off before and after", &config.Config{}, &config.Config{}, false},
+	} {
+		if got := scopeChanged(tc.prev, tc.next); got != tc.want {
+			t.Errorf("%s: changed = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // TestPutSettingsNonScopeNoKick: interval / stale-threshold alone must not resync.
 func TestPutSettingsNonScopeNoKick(t *testing.T) {
 	t.Setenv("GADAK_HOME", t.TempDir())
@@ -123,7 +145,7 @@ func TestPutSettingsScopeChangeNoCredentialNoKick(t *testing.T) {
 func TestSyncRunsSourceFilter(t *testing.T) {
 	db, cfg := fixture(t)
 	// Seed one run per source.
-	if err := db.AppendSyncRun(context.Background(), sourceID, store.SyncRun{
+	if err := db.AppendSyncRun(context.Background(), gadakSync.SourceID, store.SyncRun{
 		Kind: "full", StartedAt: "2026-08-01T00:00:00Z", FinishedAt: "2026-08-01T00:01:00Z",
 		Fetched: 3, Changed: 3,
 	}); err != nil {
@@ -198,7 +220,7 @@ func TestSyncRunsLastCheckedAt(t *testing.T) {
 	}
 
 	// No-op tick: RecordSync stamps sources.synced_at and does not append a run.
-	if err := db.RecordSync(context.Background(), sourceID, store.SyncResult{Watermark: "2026-08-04T00:00:00.000Z"}); err != nil {
+	if err := db.RecordSync(context.Background(), gadakSync.SourceID, store.SyncResult{Watermark: "2026-08-04T00:00:00.000Z"}); err != nil {
 		t.Fatalf("record: %v", err)
 	}
 	boot := decode[bootstrapResponse](t, get(t, h, apiBase+"bootstrap/", nil))
@@ -221,7 +243,7 @@ func TestSyncRunsLastCheckedAt(t *testing.T) {
 	// A recorded run's finished_at is a different fact. last_checked_at stays
 	// the health origin, not the newest run timestamp.
 	runAt := "2020-01-01T00:00:00Z"
-	if err := db.AppendSyncRun(context.Background(), sourceID, store.SyncRun{
+	if err := db.AppendSyncRun(context.Background(), gadakSync.SourceID, store.SyncRun{
 		Kind: "incremental", StartedAt: runAt, FinishedAt: runAt,
 		Fetched: 1, Changed: 1,
 	}); err != nil {

@@ -531,22 +531,31 @@ func (s *Server) toolUISet(args map[string]any) ([]contentItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Read the pre-merge values BEFORE the write, so the response can hand the
-	// caller an undo patch rather than leaving it to whatever it still holds in
-	// context.
-	current, err := uiCurrentMap(st, cfg, target, palette)
-	if err != nil {
-		return nil, err
+	var previous map[string]any
+	apply := func(cfg *config.Config) error {
+		// Read the pre-merge values BEFORE the write, so the response can hand
+		// the caller an undo patch rather than leaving it to whatever it still
+		// holds in context.
+		current, err := uiCurrentMap(st, cfg, target, palette)
+		if err != nil {
+			return err
+		}
+		previous = uiPreviousOf(current, values)
+		patch, err := uiPatchFor(st, cfg, target, palette, values)
+		if err != nil {
+			return err
+		}
+		// The one gate. A refusal here saves nothing, exactly as for
+		// `gadak config set` and for PUT /api/settings.
+		return st.Set(cfg, patch)
 	}
-	previous := uiPreviousOf(current, values)
-
-	patch, err := uiPatchFor(st, cfg, target, palette, values)
-	if err != nil {
-		return nil, err
+	saved := len(values) > 0
+	if saved {
+		err = cfg.Update(apply)
+	} else {
+		err = apply(cfg)
 	}
-	// The one gate. A refusal here leaves cfg untouched exactly as it does for
-	// `gadak config set` and for PUT /api/settings — nothing is saved below.
-	if err := st.Set(cfg, patch); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	// The warnings this write leaves standing: the same ValidateUIConfig verdict
@@ -558,12 +567,6 @@ func (s *Server) toolUISet(args map[string]any) ([]contentItem, error) {
 		return nil, verr
 	}
 
-	saved := len(values) > 0
-	if saved {
-		if err := cfg.Save(); err != nil {
-			return nil, err
-		}
-	}
 	out := map[string]any{
 		"axis":     target,
 		"path":     st.Path,

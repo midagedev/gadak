@@ -278,35 +278,27 @@ func cmdServe(args []string) error {
 	// The host policy (GDK-1966): --public-url flags, the stored
 	// serve.publicUrls, and the Tailscale MagicDNS name this machine
 	// already answers by — each name widens the rebinding guard for exactly
-	// that Host, and both guard layers plus the mirror gate read the one
-	// policy installed here. The same probe (GDK-1972) contributes the
-	// tailnet login that owns this node, which the terminal gate compares a
-	// verified viewer against. Both probes are best-effort: without a
-	// tailnet it logs one line and the policy simply has no such name and
-	// no owner.
-	tsName, tsOwner := server.TailscaleSelf()
-	cfgURLs := rt.Cfg.ServePublicURLs()
-	policy := server.NewHostPolicy(opts.publicURLs, cfgURLs, tsName).WithTailscaleOwner(tsOwner)
-	rt.API.SetHostPolicy(policy)
-	if d := policy.Describe(); d != "" {
-		log.Printf("serve: hosts: %s", d)
-	}
-
-	// The phone's address list (config.json phone_urls): every --public-url
-	// origin, plus the dialable listen address when there is one.
-	phoneURLs := server.PhoneURLs(opts.addr, append(append([]string{}, opts.publicURLs...), cfgURLs...), tsName)
+	// that Host, and both guard layers plus the mirror gate, on the primary
+	// and on every mounted workspace, read the one owner built here.
+	names := server.NewHostNames(opts.publicURLs, func() []string { return rt.API.Config().ServePublicURLs() })
+	rt.API.SetHostPolicyFn(names.Policy)
+	rt.Reg.SetHostPolicyFn(names.Policy)
 
 	// Workspace mounts share this process's listener; each profile opens lazily.
 	// Update checks stay on the primary handler; workspace mirrors get their own
 	// sync loops (see WatchAll in apprun.StartWatch) when they have credentials.
 	mux := buildServeMux(rt.API, spa, rt.Reg, serveSites{
-		hosts:     rt.API.HostPolicyFn(),
-		phoneUI:   gadak.PhoneUI,
-		phoneURLs: phoneURLs,
+		hosts:   rt.API.HostPolicyFn(),
+		phoneUI: gadak.PhoneUI,
+		// config.json phone_urls: every public origin, plus the dialable
+		// listen address when there is one.
+		phoneURLs: func() []string { return names.PhoneURLs(opts.addr) },
 	})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	names.FollowTailscale(ctx)
 
 	rt.StartWatch(ctx, opts.noSync)
 	return runServeHTTP(ctx, mux, opts.addr, opts.addrPinned, opts.noOpen, rt.Cfg)

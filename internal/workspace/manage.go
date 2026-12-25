@@ -215,9 +215,11 @@ func createPaired(w http.ResponseWriter, in createWorkspaceDoc, dir string) {
 		manageFail(w, http.StatusInternalServerError, "create_failed")
 		return
 	}
-	cfg.ApplyVerifiedIdentity(me.ID(), me.DisplayName, store.Now())
-	cfg.Confluence = origin.PairedConfluenceConfig()
-	if err := cfg.Save(); err != nil {
+	if err := cfg.Update(func(c *config.Config) error {
+		c.ApplyVerifiedIdentity(me.ID(), me.DisplayName, store.Now())
+		c.Confluence = origin.PairedConfluenceConfig()
+		return nil
+	}); err != nil {
 		log.Printf("workspaces: pair %s: save: %v", in.Name, err)
 		manageFail(w, http.StatusInternalServerError, "create_failed")
 		return
@@ -251,13 +253,12 @@ func RemoveHandler(reg *Registry) http.HandlerFunc {
 			return
 		}
 
-		// Close the registry's handle (when the mount was ever opened)
+		// The registry's handle (when the mount was ever opened) closes
 		// before the directory goes: an open SQLite handle over a deleted
-		// directory leaves /w/<name>/ serving a zombie. Nil registry (CLI
-		// tests, desktop without one) skips this.
-		reg.Evict(name)
-
-		res, err := Remove(name, yes, destroyOrigin, "workspaces")
+		// directory leaves /w/<name>/ serving a zombie. Only once the removal
+		// is certain, though — a refusal must cost the workspace nothing.
+		res, err := remove(name, yes, destroyOrigin, "workspaces",
+			func() func() { return reg.holdForRemoval(name) })
 		if err != nil {
 			manageRemoveError(w, name, err)
 			return

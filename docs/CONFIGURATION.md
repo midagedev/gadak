@@ -492,7 +492,7 @@ is nothing to say, and a client-supplied value is ignored.
 | `quietSpaceIntervalSec` | int (seconds) | `0` → **3600** | `gadak config` (not on Settings UI or Settings PUT) | Next watch tick. How often a running `serve` asks the Confluence spaces whose pages and comments have not changed in seven days; those spaces are also walked by the deletion reconcile once a day instead of on every one. A one-shot `gadak sync` asks every space. At or under `syncIntervalSec` means every space on every tick |
 | `requestTimeoutSec` | int (seconds) | `0` → **60** | `gadak config` (not on Settings UI or Settings PUT) | Next sync or write. How long one request to Jira, Confluence, Linear or a paired serve may take. The environment variable `GADAK_HTTP_TIMEOUT` (`10m`, or seconds; `0` is no limit) wins over it for one run |
 | `notify` | bool | **true** when absent | `gadak config set notify` / `config.json` (not on Settings UI or Settings PUT) | Next watch-loop tick; OS desktop alerts for new personal-feed events |
-| `attachmentCacheMB` | int | `0` → package **512** | `gadak config set attachmentCacheMB` / `config.json` (not on Settings UI or Settings PUT) | Cap (MB) for the on-disk cache opened when a workspace mounts; `0` becomes the package default |
+| `attachmentCacheMB` | int | `0` → package **512** | `gadak config set attachmentCacheMB` / `config.json` (not on Settings UI or Settings PUT) | Cap (MB) for the on-disk attachment cache, from the next request on; `0` becomes the package default |
 | `confluence` | object or absent | absent = wiki mirror off. `gadak init --local` writes the block scoped to `LOC`; pairing writes it with `spaces` empty (every team space of the home origin — anything but personal). The CLI also takes `wiki` / `wiki.enabled` / `wiki.spaces` for the three paths and names the stored one on stderr — the Built-in tracker's wiki is not Confluence, and the file key is the one that does not move (GDK-1289) | Settings → Sources / `gadak config set confluence` (or `wiki`) | Next wiki pass |
 | `linear` | object or absent | absent = Linear source off. `apiKey` (personal API key, sent bare in the Authorization header) turns the source on; writes to Linear-owned keys route through it | edit `config.json` (no Settings surface yet) | Next `sync --source linear` |
 | `linear.teamIds` | string[] | `[]` = every team the key can see; team UUIDs restrict the mirror scope | edit `config.json` | Next Linear pass |
@@ -507,8 +507,9 @@ The space list *is* the scope: drop a space and the next Confluence pass
 removes it from the mirror; add one and that space is fetched from the start
 (per-space watermark, schema v19 — see
 [`runbooks/confluence-space-scope.md`](runbooks/confluence-space-scope.md)).
-Most keys apply without restart; `syncIntervalSec` and
-`reconcileIntervalSec` are picked up on the next watch tick.
+Keys apply without a restart: a running serve reads the file again when it
+has changed, whoever changed it. `syncIntervalSec` and `reconcileIntervalSec` are
+picked up on the next watch tick.
 
 ### `terminal` (behavior block)
 

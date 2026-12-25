@@ -204,14 +204,25 @@ token authenticates, and there are exactly three of those:
 
 A serve can also be pointed at a DNS name on purpose (GDK-1966): the
 repeatable `--public-url` flag, `serve.publicUrls` in config, and the
-machine's Tailscale MagicDNS name (probed best-effort at startup) form a
+machine's Tailscale MagicDNS name (asked for at startup, and again until
+Tailscale answers) form a
 host allowlist that widens the rebinding guard for exactly those names —
 reaching a listed name is the credential, the tailnet being the audience
-(`internal/server/host_policy.go`). Viewer identity headers
+(`internal/server/host_policy.go`). At a listed name the mirror REST asks for
+no token, so **revoking a device's token does not lock the device out there**:
+it reads and writes until it can no longer reach the name. Remove a lost
+device from the tailnet as well; `gadak pairing revoke` prints the names this
+applies to. The origin passthrough still demands its token at such a name,
+and the terminal demands one unless the viewer is this node's owner, as
+described above. Viewer identity headers
 (`Tailscale-User-Login`/`-Name`) are trusted only when the connection
 arrives from this machine — loopback, or one of the host's own interface
 addresses, which is where a `tailscale serve` proxy dials a serve bound to
 its tailnet IP — and are read nowhere else (`internal/server/viewer.go`).
+`tailscale serve` sets these headers itself. Another reverse proxy on this
+machine may pass on what its client sent, and the owner's login opens a
+shell: make such a proxy strip both headers before you point `--public-url`
+at it.
 The self-declared name (`X-Gadak-Actor-Name`, GDK-1973 — a person typing
 their name in Settings) has no peer requirement by design, so on an
 `--allow-remote` serve not fronted by `tailscale serve` it is
@@ -253,11 +264,13 @@ than the webview's, and why "teach the check about custom schemes" is not
 an available shortcut: it would hand any webview a shell.
 
 Once **any active pairing token exists**, all three surfaces demand
-`Authorization: Bearer <token>`. There is no loopback exemption on the
+`Authorization: Bearer <token>` at a DNS name, with the exceptions already
+named: the mirror REST at a listed name, and the terminal for the node's
+owner. There is no loopback exemption on the
 passthrough, because a tunnel arrives as loopback; while no active token
-exists, DNS-named Hosts stay behind the rebinding guard entirely
-(`403 forbidden_host`) and loopback behaves exactly as before. The
-mirror REST gate speaks only for DNS-named Hosts: an `--allow-remote` bind
+exists, DNS-named Hosts that are not listed stay behind the rebinding guard
+entirely (`403 forbidden_host`) and loopback behaves exactly as before. The
+mirror REST gate speaks only for DNS-named Hosts that are not listed: an `--allow-remote` bind
 still publishes every issue the mirror holds to anyone who can reach the
 IP, exactly as the previous paragraph says. The serve stores SHA-256
 hashes only (`<profile>/pairing.json`, mode `0600`, same
@@ -284,12 +297,17 @@ server also guards against the two ways a web page can reach it
 methods reject any `Origin` that does not match the request host — a
 malicious page cannot post comments or transitions through your browser
 (CSRF) — and every request rejects `Host` values that are neither
-`localhost`, `*.localhost`, nor an IP literal, so a DNS name rebound to
-127.0.0.1 cannot read the mirror. The two token-gated surfaces above are
-the only Host exemptions, and each stands with its Bearer gate right
+`localhost`, `*.localhost`, an IP literal, nor a name on the allowlist above,
+so a DNS name rebound to
+127.0.0.1 cannot read the mirror. The three token-gated surfaces above are
+the only other Host exemptions, and each stands with its Bearer gate right
 behind it; a browser cannot attach that cross-origin without a preflight
 this server never answers. CLI and MCP clients send no
-Origin header and are unaffected.
+Origin header and are unaffected. Every page also carries
+`Content-Security-Policy: frame-ancestors 'self'` or a stricter policy of its
+own, so another site cannot show gadak in a frame and lead your clicks into
+it. Dashboards and HTML attachments, which the app itself shows in frames,
+have the sandbox policy described below instead.
 
 ## The in-app page session (desktop only)
 
@@ -326,7 +344,19 @@ anyone who can file a ticket can put content in them. The ADF renderer
 - unsupported nodes fall back to escaped text, never raw HTML
 - media sources must match the exact configured attachment content path shape
 
-Changes to that file are security-relevant. Loosening the media URL check to
+An attachment comes with a type its uploader chose, and is served from the
+same origin as the app. Only a fixed list of image, video and audio types and
+PDF opens in the browser; everything else, SVG and HTML included, is a
+download, and so is a type that does not parse
+(`internal/server/attachment.go` `setAttachmentGuards`). All of it except PDF
+also carries a `sandbox` policy, so even a file that opens gets no access to
+the app. The same policy is on everything the origin passthrough returns. HTML
+attachments are shown as documents on one route of their own, with scripts but
+in a sandbox without the app's origin and without network access. Dashboards
+have the same policy, and their queries are held to the rules of `gadak sql`
+below.
+
+Changes to `adf.ts` are security-relevant. Loosening the media URL check to
 a prefix test or a broad regex is an XSS hole, not a simplification.
 
 ## The agent is the point — and the exposure
@@ -336,10 +366,14 @@ about what that means: **an agent that reads your mirror will send what it
 reads to whatever model it talks to.** gadak does not change that math; it
 only removes the REST-API friction. What gadak does control:
 
-- `gadak sql` opens the database read-only (SQLite `mode=ro`); the MCP
-  server's `gadak_query` additionally rejects non-SELECT statements
-  (`internal/mcp`). An agent on a narrow allowlist gets query access without
-  getting arbitrary `sqlite3`.
+- `gadak sql`, recipes and dashboards run one reading statement (`SELECT`,
+  `WITH`, `VALUES`, `EXPLAIN`, or a `PRAGMA` that only reports;
+  `internal/sqlhint` `CheckRead`) on a read-only connection (SQLite
+  `mode=ro`) that can open no other file: `ATTACH` and `VACUUM INTO` are
+  refused, and refused again by SQLite itself (`internal/store/readconn.go`).
+  The MCP server's `gadak_query` and `groupQuery` take `SELECT` and `WITH`
+  only. An agent on a narrow allowlist gets query access without getting
+  arbitrary `sqlite3`.
 - Writes (comment, transition, assign) go through Jira's API with your
   token's permissions — gadak grants nothing your account doesn't have.
 - `gadak api` is a raw REST escape hatch with the **same token permissions**

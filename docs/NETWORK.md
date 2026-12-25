@@ -123,8 +123,10 @@ gadak --workspace team status                       # "paired with …"
 
 The paired machine gets a full local mirror (reads stay local and fast) and
 routes every write through the home serve with a per-device bearer token.
-Revocation is per device: `gadak pairing revoke laptop` cuts one machine off
-without touching the others.
+Revocation is per device: `gadak pairing revoke laptop` closes one machine's
+token without touching the others. It does not close a name the serve answers
+by without a token — this machine's MagicDNS name, or a `--public-url` — so
+remove a lost device from the tailnet as well.
 
 A **phone companion** (GDK-797) is not a second workspace — it is a REST
 client of a home serve's mirror. One mint arms the whole phone — the two
@@ -209,7 +211,7 @@ server bill:
 
 What this deliberately is not: a hosted product. The traffic stays inside
 your tailnet, the data stays in files you own, and offboarding a machine is
-one `revoke` — offboarding entirely is deleting a directory.
+one `revoke` plus its removal from the tailnet — offboarding entirely is deleting a directory.
 
 ## Where to go next
 

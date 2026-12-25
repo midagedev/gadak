@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/midagedev/gadak/internal/config"
+	"github.com/midagedev/gadak/internal/pairing"
 )
 
 // browserGuard tests cover Host (DNS rebinding) and Origin (CSRF) checks
@@ -64,6 +67,62 @@ func TestBrowserGuardForbiddenOrigin(t *testing.T) {
 	}
 	if got := decode[map[string]string](t, rec)["error"]; got != "forbidden_origin" {
 		t.Fatalf("error %q, want forbidden_origin", got)
+	}
+}
+
+// Every method that changes something, not only POST.
+func TestBrowserGuardForbidsAnotherSitesWrites(t *testing.T) {
+	db, _ := fixture(t)
+	h := New(db, &config.Config{})
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		req := httptest.NewRequest(method, apiBase+"watches/NMB-1/", nil)
+		req.Host = "127.0.0.1:7777"
+		req.Header.Set("Origin", "https://evil.example")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "forbidden_origin") {
+			t.Errorf("%s from another site → %d %s", method, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// The packaged app's origin opens the guard only together with a token that is
+// valid, and for the terminal only with one that has the terminal scope.
+func TestPairedAppOriginNeedsAValidTokenOfTheRightScope(t *testing.T) {
+	dir := t.TempDir()
+	mint := func(label, scope string) string {
+		t.Helper()
+		plain, _, err := pairing.MintScoped(dir, label, scope, time.Hour, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plain
+	}
+	serve, terminal, gone := mint("phone", pairing.ScopeServe), mint("shell", pairing.ScopeTerminal), mint("lost", pairing.ScopeServe)
+	if _, err := pairing.Revoke(dir, "lost", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	exempt := PairedAppOriginExempt(func() string { return dir })
+	for _, tc := range []struct {
+		name, origin, token, path string
+		want                      bool
+	}{
+		{"serve token on the mirror", "tauri://localhost", serve, apiBase + "NMB-1/comment/", true},
+		{"serve token on the terminal", "tauri://localhost", serve, termBase, false},
+		{"terminal token on the terminal", "tauri://localhost", terminal, termBase, true},
+		{"revoked token", "tauri://localhost", gone, apiBase + "NMB-1/comment/", false},
+		{"invented token", "tauri://localhost", "nope", apiBase + "NMB-1/comment/", false},
+		{"no token", "tauri://localhost", "", apiBase + "NMB-1/comment/", false},
+		{"another origin", "https://evil.example", serve, apiBase + "NMB-1/comment/", false},
+	} {
+		req := httptest.NewRequest(http.MethodPost, tc.path, nil)
+		req.Header.Set("Origin", tc.origin)
+		if tc.token != "" {
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+		}
+		if got := exempt(req); got != tc.want {
+			t.Errorf("%s: exempt = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

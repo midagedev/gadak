@@ -72,7 +72,7 @@ func cmdAttachGet(args []string) error {
 	}
 	defer body.Close()
 
-	dest, w, err := attachDest(*out, att.Filename, *force)
+	dest, w, err := attachDest(*out, localName(att.Filename, att.ExternalID), *force)
 	if err != nil {
 		return err
 	}
@@ -221,6 +221,22 @@ func refuseErrorPage(att store.DetailAttachment, contentType string) error {
 	}
 	return fmt.Errorf("attachment %s (%s): the origin answered with an HTML page, not the file — its type is %q here. Nothing was written",
 		att.ExternalID, att.Filename, att.MimeType)
+}
+
+// localName makes a file name of the attachment's own, which whoever attached
+// the file chose: it may not lead out of the destination directory
+// (GDK-2198). A colon goes too; on Windows "C:x" names another drive and
+// "x:y" a hidden stream.
+func localName(filename, id string) string {
+	if filename == "" || filename == "." || filename == ".." {
+		filename = "attachment-" + id
+	}
+	return strings.Map(func(r rune) rune {
+		if r == 0 || strings.ContainsRune(`/\:`, r) {
+			return '_'
+		}
+		return r
+	}, filename)
 }
 
 // attachDest resolves --out into a destination. "" is the filename in the

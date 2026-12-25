@@ -158,8 +158,8 @@ func inspectProfile(name, activeDisplay string) profileEntry {
 	if n, err := db.TableCount(context.Background(), "pages"); err == nil {
 		e.Documents = n
 	}
-	// Same source status uses: jira sync_state (SyncedAt = last good run).
-	if ss, err := db.SyncState(context.Background(), "jira"); err == nil {
+	// Same source status uses (SyncedAt = last good run).
+	if ss, err := db.IssueSyncState(context.Background()); err == nil {
 		if ss.SyncedAt != nil && *ss.SyncedAt != "" {
 			at := *ss.SyncedAt
 			e.LastSyncAt = &at

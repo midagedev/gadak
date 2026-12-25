@@ -1488,6 +1488,16 @@ func (db *DB) IssueSyncState(ctx context.Context) (SyncState, error) {
 	return jira, nil
 }
 
+// IssueVersion is the version of the whole issue list: the counters of all
+// issue sources added up. Each only grows, a replaced origin's included (see
+// the sync_state rule in originScopedTables), so no sum comes back.
+func (db *DB) IssueVersion(ctx context.Context) (int64, error) {
+	var v int64
+	err := db.sql.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(version), 0) FROM sync_state WHERE source_id <> ?`, wikiSourceID).Scan(&v)
+	return v, err
+}
+
 // SyncResult is what a finished sync run reports.
 type SyncResult struct {
 	Watermark string // ignored when empty or not greater than the stored one

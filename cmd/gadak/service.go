@@ -100,6 +100,17 @@ func executablePath() (string, error) {
 	return filepath.EvalSymlinks(exe)
 }
 
+// serviceHome is the data directory the unit has to name: a service does not
+// get the environment of the shell that installed it (GDK-2200). "" means the
+// default one.
+func serviceHome() (string, error) {
+	dir := os.Getenv("GADAK_HOME")
+	if dir == "" {
+		return "", nil
+	}
+	return filepath.Abs(dir)
+}
+
 func installLaunchd(serveExtra []string) error {
 	exe, err := executablePath()
 	if err != nil {
@@ -123,6 +134,15 @@ func installLaunchd(serveExtra []string) error {
 	for _, a := range args {
 		progArgs.WriteString(fmt.Sprintf("    <string>%s</string>\n", xmlEscape(a)))
 	}
+	dataDir, err := serviceHome()
+	if err != nil {
+		return err
+	}
+	env := ""
+	if dataDir != "" {
+		env = "  <key>EnvironmentVariables</key>\n  <dict>\n    <key>GADAK_HOME</key>\n    <string>" +
+			xmlEscape(dataDir) + "</string>\n  </dict>\n"
+	}
 	logPath := filepath.Join(home, "Library", "Logs", "gadak.log")
 	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -133,7 +153,7 @@ func installLaunchd(serveExtra []string) error {
   <key>ProgramArguments</key>
   <array>
 %s  </array>
-  <key>RunAtLoad</key>
+%s  <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
   <true/>
@@ -143,7 +163,7 @@ func installLaunchd(serveExtra []string) error {
   <string>%s</string>
 </dict>
 </plist>
-`, label, progArgs.String(), xmlEscape(logPath), xmlEscape(logPath))
+`, label, progArgs.String(), env, xmlEscape(logPath), xmlEscape(logPath))
 
 	// Prefer unload-before-write so a rewrite reloads cleanly on older launchctl.
 	_ = runServiceCmd("launchctl", "unload", path)
@@ -208,6 +228,15 @@ func installSystemd(serveExtra []string) error {
 	if p := profileLabel(profile); p != "default" {
 		desc = desc + " (profile " + p + ")"
 	}
+	dataDir, err := serviceHome()
+	if err != nil {
+		return err
+	}
+	env := ""
+	if dataDir != "" {
+		// %% because systemd expands %-specifiers here.
+		env = `Environment="GADAK_HOME=` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(dataDir) + "\"\n"
+	}
 	unit := fmt.Sprintf(`[Unit]
 Description=%s
 After=network-online.target
@@ -215,13 +244,13 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=%s
+%sExecStart=%s
 Restart=on-failure
 RestartSec=5
 
 [Install]
 WantedBy=default.target
-`, desc, strings.Join(parts, " "))
+`, desc, env, strings.Join(parts, " "))
 
 	if err := os.WriteFile(path, []byte(unit), 0o644); err != nil {
 		return err

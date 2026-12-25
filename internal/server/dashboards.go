@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/midagedev/gadak"
@@ -242,6 +243,10 @@ func (s *server) handleSaveDashboard(w http.ResponseWriter, r *http.Request) {
 		failMsg(w, http.StatusBadRequest, "invalid_config", err.Error())
 		return
 	}
+	if err := cfg.CheckSQL(); err != nil {
+		failMsg(w, http.StatusBadRequest, "invalid_config", err.Error())
+		return
+	}
 	// A declared lib must already be in the cache (GDK-808): render injects
 	// the id into a script tag, so a typo would otherwise save fine and
 	// surface as a silently-blank frame later. The message carries the
@@ -309,6 +314,12 @@ func (s *server) handleRenderDashboard(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte(injectLibScripts(cfg.HTML, cfg.Libs)))
 }
 
+// The opening tags with their attributes; the \s keeps <header> out.
+var (
+	headTag = regexp.MustCompile(`(?i)<head(\s[^>]*)?>`)
+	htmlTag = regexp.MustCompile(`(?i)<html(\s[^>]*)?>`)
+)
+
 // injectLibScripts splices one deferred <script> per declared lib into the
 // document's head, in declaration order. defer executes them in document
 // order after parse — the author's inline listeners register during parse,
@@ -331,17 +342,9 @@ func injectLibScripts(html string, libs []string) string {
 		b.WriteString(`<script src="` + dashLibsPath + id + `" defer onerror="document.documentElement.setAttribute('data-gadak-lib-error','` + id + `')"></script>`)
 	}
 	tags := b.String()
-	for _, open := range []string{"<head>", "<head ", "<head\t"} {
-		if i := strings.Index(strings.ToLower(html), open); i >= 0 {
-			i += len(open)
-			return html[:i] + tags + html[i:]
-		}
-	}
-	if i := strings.Index(strings.ToLower(html), "<html"); i >= 0 {
-		// after the html open tag's closing '>'
-		if j := strings.IndexByte(html[i:], '>'); j >= 0 {
-			i += j + 1
-			return html[:i] + tags + html[i:]
+	for _, open := range []*regexp.Regexp{headTag, htmlTag} {
+		if at := open.FindStringIndex(html); at != nil {
+			return html[:at[1]] + tags + html[at[1]:]
 		}
 	}
 	return tags + html
@@ -440,13 +443,13 @@ func (s *server) handleDashboardData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if src.SQL != "" {
-		ro, err := s.db.ReadOnly()
+		ro, err := s.db.ReadOnly(config.ResolveWhoAmI(s.config()))
 		if err != nil {
 			serverError(w, r, err)
 			return
 		}
 		defer ro.Close()
-		res, err := dashboards.ExecuteSQL(ro, src.SQL)
+		res, err := dashboards.ExecuteSQL(r.Context(), ro, src.SQL)
 		if err != nil {
 			failMsg(w, http.StatusBadRequest, "sql_error", err.Error())
 			return

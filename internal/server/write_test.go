@@ -840,6 +840,13 @@ func TestSummarySet(t *testing.T) {
 	if rec := send(t, h, http.MethodPut, apiBase+"NMB-1/summary/", `{}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("missing → %d", rec.Code)
 	}
+	// The limit is Jira's: 255 characters, whatever they weigh in bytes.
+	for n, want := range map[int]int{255: http.StatusOK, 256: http.StatusBadRequest} {
+		body := `{"summary":"` + strings.Repeat("가", n) + `"}`
+		if rec := send(t, h, http.MethodPut, apiBase+"NMB-1/summary/", body); rec.Code != want {
+			t.Errorf("%d Korean characters → %d, want %d", n, rec.Code, want)
+		}
+	}
 }
 
 func TestDescriptionSetAndClear(t *testing.T) {

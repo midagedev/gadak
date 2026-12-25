@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/retro"
 	"github.com/midagedev/gadak/internal/store"
 )
@@ -88,7 +89,7 @@ func (s *server) handleRetro(w http.ResponseWriter, r *http.Request) {
 	// count: "0 reopens" and "reopens cannot be read here" are the same number
 	// and opposite sentences (GDK-1690).
 	opts.Origin = s.config().OriginType()
-	db, err := s.db.ReadOnly()
+	db, err := s.db.ReadOnly(config.ResolveWhoAmI(s.config()))
 	if err != nil {
 		serverError(w, r, err)
 		return

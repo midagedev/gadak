@@ -705,3 +705,55 @@ func TestManageCreatePairedRecordsServeVersion(t *testing.T) {
 		t.Fatalf("pairing credential serverVersion = %v, want 0.19.1 (raw %s)", doc["serverVersion"], raw)
 	}
 }
+
+// GDK-2193: the page's first DELETE carries no confirmation, so that the
+// server says what is needed. That refusal closed the mirror the workspace's
+// sync loop was writing to, and no other loop ever started.
+func TestRefusedRemovalLeavesTheSyncRunning(t *testing.T) {
+	setupHome(t)
+	seedProfile(t, "work", &config.Config{
+		Site: "http://127.0.0.1:1", Email: "b@example.invalid", Token: "test-token", Projects: []string{"BBB"},
+	})
+	reg := New()
+	t.Cleanup(reg.Close)
+	reg.WatchAll(t.Context(), "", func(string) {})
+	before, err := reg.Get("work")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if rec := manageSend(t, manageMux(reg), http.MethodDelete, "/api/v1/workspaces/work", ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("DELETE without yes: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := before.DB.SyncState(t.Context(), "jira"); err != nil {
+		t.Fatalf("the loop's mirror was closed by a refusal: %v", err)
+	}
+	if after, err := reg.Get("work"); err != nil || after != before {
+		t.Fatalf("the refusal replaced the open workspace (err %v)", err)
+	}
+}
+
+// Removing a workspace and creating it again under the same name must start a
+// loop on the new one: the old loop used to hold the name for good.
+func TestRecreatedWorkspaceSyncs(t *testing.T) {
+	setupHome(t)
+	conf := &config.Config{
+		Site: "http://127.0.0.1:1", Email: "b@example.invalid", Token: "test-token", Projects: []string{"BBB"},
+	}
+	seedProfile(t, "work", conf)
+	reg := New()
+	t.Cleanup(reg.Close)
+	if started := reg.WatchAll(t.Context(), "", func(string) {}); !watchingHas(started, "work") {
+		t.Fatal("setup: no loop")
+	}
+	if rec := manageSend(t, manageMux(reg), http.MethodDelete, "/api/v1/workspaces/work?yes=1", ""); rec.Code != http.StatusOK {
+		t.Fatalf("DELETE: %d %s", rec.Code, rec.Body.String())
+	}
+	if watchingHas(watchingNames(reg), "work") {
+		t.Fatal("the removed workspace's loop is still running")
+	}
+	seedProfile(t, "work", conf)
+	if !reg.ensureWatch("work") {
+		t.Fatal("no loop started for the recreated workspace")
+	}
+}

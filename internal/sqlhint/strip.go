@@ -5,49 +5,42 @@ import (
 	"unicode"
 )
 
+// quotedEnd returns the end of the string or quoted name that starts at i, or
+// i when none does. SQLite quotes with '…', "…", `…` and […]; a doubled quote
+// stands for itself, except in brackets. An open one runs to the end.
+func quotedEnd(s string, i int) int {
+	closer := s[i]
+	switch closer {
+	case '\'', '"', '`':
+	case '[':
+		closer = ']'
+	default:
+		return i
+	}
+	for i++; i < len(s); i++ {
+		if s[i] != closer {
+			continue
+		}
+		if closer != ']' && i+1 < len(s) && s[i+1] == closer {
+			i++
+			continue
+		}
+		return i + 1
+	}
+	return i
+}
+
 // StripComments removes -- line comments and /* */ block comments outside of
-// string literals and double-quoted identifiers. A block comment is replaced
+// strings and quoted names. A block comment is replaced
 // with a space so "SELECT/*x*/1" stays two tokens.
 func StripComments(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	i := 0
 	for i < len(s) {
-		if s[i] == '\'' {
-			b.WriteByte('\'')
-			i++
-			for i < len(s) {
-				if s[i] == '\'' {
-					b.WriteByte('\'')
-					i++
-					if i < len(s) && s[i] == '\'' {
-						b.WriteByte('\'')
-						i++
-						continue
-					}
-					break
-				}
-				b.WriteByte(s[i])
-				i++
-			}
-			continue
-		}
-		if s[i] == '"' {
-			b.WriteByte('"')
-			i++
-			for i < len(s) {
-				c := s[i]
-				b.WriteByte(c)
-				i++
-				if c == '"' {
-					if i < len(s) && s[i] == '"' {
-						b.WriteByte('"')
-						i++
-						continue
-					}
-					break
-				}
-			}
+		if end := quotedEnd(s, i); end > i {
+			b.WriteString(s[i:end])
+			i = end
 			continue
 		}
 		if s[i] == '-' && i+1 < len(s) && s[i+1] == '-' {
