@@ -856,6 +856,7 @@ from `saved_views`, which are authored in gadak.
 | `reconcile_upstream_keys` | INTEGER | Keys the origin held in scope at that reconcile — the number `gadak status` compares the mirror's own count against |
 | `reconcile_missing_fetched` | INTEGER | Keys that reconcile found upstream and the mirror was missing, and fetched. Nonzero means the mirror had silently diverged |
 | `reconcile_gone_deleted` | INTEGER | Mirror rows that reconcile found gone upstream, and deleted |
+| `fill_resume` | TEXT | How far an unfinished first fill got (v58, GDK-2140): a JSON document the sync pass writes after every committed page and goes on from after a cut-off. NULL when no fill is open. Its shape is internal, not a contract |
 
 The `version` counter is what lets `bootstrap` answer `304 Not Modified` without
 hashing the whole mirror. It moves only when row content changed, which is what

@@ -198,23 +198,13 @@ func runLinearPass(ctx context.Context, c *linear.Client, cfg *config.Config, db
 		return nil
 	}
 
-	issueOpts := linear.IssueOpts{}
-	if !res.Full {
-		// gte re-reads the boundary issue; the upsert is a no-op. No overlap
-		// window needed: Linear timestamps carry milliseconds, unlike JQL's
-		// minute floor.
-		issueOpts.UpdatedAfter = state.Watermark
+	resume := loadFillResume(ctx, db, LinearSourceID, state.Watermark == "", opts)
+	floor, err := listLinearScope(ctx, c, cfg, state, resume, res.Full, page)
+	if err != nil {
+		return record(ctx, cfg, db, LinearSourceID, err)
 	}
-	teams := cfg.Linear.TeamIDs
-	if len(teams) == 0 {
-		teams = []string{""} // one unscoped pass: every team the key can see
-	}
-	for _, teamID := range teams {
-		o := issueOpts
-		o.TeamID = teamID
-		if err := c.Issues(ctx, o, page); err != nil {
-			return record(ctx, cfg, db, LinearSourceID, err)
-		}
+	if floor != "" {
+		maxUTC = floor
 	}
 
 	// Truncation and unknown enum values are degradations, not failures —
@@ -239,13 +229,16 @@ func runLinearPass(ctx context.Context, c *linear.Client, cfg *config.Config, db
 	if err := db.RecordSync(ctx, LinearSourceID, store.SyncResult{Watermark: maxUTC, FullSync: res.Full, Scope: scope}); err != nil {
 		return err
 	}
+	resume.clear(ctx)
 	if opts.Reconcile || res.Full {
 		var stats store.ReconcileStats
 		upstream := seen
-		if !res.Full {
+		if !res.Full || resume.resumed {
 			// Direction two of the divergence probe (GDK-1400). A full pass
 			// mirrored everything it listed, so only the incremental path can
-			// be missing rows the origin holds.
+			// be missing rows the origin holds. A full pass that went on from
+			// a mark listed only the rest: judged by that, everything the
+			// first part stored would look deleted.
 			mine, err := db.KeysBySource(ctx, LinearSourceID)
 			if err != nil {
 				return err
@@ -284,6 +277,37 @@ func runLinearPass(ctx context.Context, c *linear.Client, cfg *config.Config, db
 	// path a cycle state change has.
 	importLinearCycles(ctx, c, cfg, db, opts, now)
 	return nil
+}
+
+// listLinearScope runs the pass's issue listings and returns the watermark a
+// full pass may record (fillWalk.run).
+func listLinearScope(ctx context.Context, c *linear.Client, cfg *config.Config, state store.SyncState, resume *fillResume, full bool, page func([]linear.Issue) error) (string, error) {
+	teams := scopesOrAll(cfg.Linear.TeamIDs)
+	// gte and lte re-read the boundary issue; the upsert is a no-op. No
+	// overlap window needed: Linear timestamps carry milliseconds, unlike
+	// JQL's minute floor.
+	changes := func(teamID, since string) error {
+		return c.Issues(ctx, linear.IssueOpts{TeamID: teamID, UpdatedAfter: since}, page)
+	}
+	if !full {
+		// One listing over every team, not one each: they share the watermark,
+		// and a change in a team already asked would end up behind a newer one
+		// in the next.
+		return "", c.Issues(ctx, linear.IssueOpts{TeamIDs: cfg.Linear.TeamIDs, UpdatedAfter: state.Watermark}, page)
+	}
+	return fillWalk{resume: resume, changes: changes, history: func(teamID, upTo string, committed func([]string)) error {
+		return c.Issues(ctx, linear.IssueOpts{TeamID: teamID, UpdatedBefore: upTo}, func(issues []linear.Issue) error {
+			if err := page(issues); err != nil {
+				return err
+			}
+			stamps := make([]string, len(issues))
+			for i := range issues {
+				stamps[i] = issues[i].UpdatedAt
+			}
+			committed(stamps)
+			return nil
+		})
+	}}.run(ctx, teams)
 }
 
 // importLinearCycles fills the boards and sprints tables from Linear's teams

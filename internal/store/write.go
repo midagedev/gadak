@@ -1613,6 +1613,29 @@ func (db *DB) RecordReconcile(ctx context.Context, sourceID string, r ReconcileS
 	})
 }
 
+// FillResume is the stored point of an unfinished first fill, "" when there
+// is none. internal/sync owns the document's shape.
+func (db *DB) FillResume(ctx context.Context, sourceID string) (string, error) {
+	var doc sql.NullString
+	err := db.sql.QueryRowContext(ctx, `SELECT fill_resume FROM sync_state WHERE source_id = ?`, sourceID).Scan(&doc)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return doc.String, err
+}
+
+// SetFillResume stores that point; "" clears it. Bookkeeping: `version` stays.
+func (db *DB) SetFillResume(ctx context.Context, sourceID, doc string) error {
+	return db.write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			INSERT INTO sync_state (source_id, schema_version, version, fill_resume)
+			VALUES (?, ?, 0, ?)
+			ON CONFLICT(source_id) DO UPDATE SET fill_resume = excluded.fill_resume`,
+			sourceID, db.schemaVersion, nz(doc))
+		return err
+	})
+}
+
 // SetLastNotifiedAt advances the OS-notification watermark. Never touches feed_reads.
 func (db *DB) SetLastNotifiedAt(ctx context.Context, sourceID, at string) error {
 	if at == "" {

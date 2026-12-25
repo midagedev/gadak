@@ -257,8 +257,14 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 	// cue watches the fetched issues for one that points at a sprint the
 	// mirror does not hold as the issue describes it (agile.go).
 	cue := &sprintCue{}
+	// catchingUp is set while a full pass lists what changed since it began:
+	// those hits overlap what it already stored, so they go through the
+	// stamp gate and stay out of the first-fill evidence.
+	catchingUp := false
 	page := func(issues []jira.Issue) error {
-		fill.walked(issues)
+		if !catchingUp {
+			fill.walked(issues)
+		}
 		// Stamp gate (GDK-1075, the pageFetchGate idea on the issue side): on
 		// an incremental pass, a hit the mirror already holds at exactly this
 		// `updated` stamp is the watermark's overlap window echoing, not a
@@ -267,7 +273,7 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 		// watermark below. Jira's `updated` moves on comments and transitions
 		// too, so equality really means unchanged. Full (and locale-rebuild,
 		// which forces Full) re-reads everything: the repair path.
-		if !res.Full {
+		if !res.Full || catchingUp {
 			ids := make([]string, 0, len(issues))
 			for _, iss := range issues {
 				if iss.ID != "" {
@@ -422,29 +428,15 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 		opts.logf("%s", startLine)
 	}
 
-	if res.Full {
-		if len(cfg.Projects) == 0 {
-			jql := fullJQL("")
-			// Newest activity first: the mirror is usable the moment the first
-			// page lands, instead of after every historical issue. The watermark
-			// is max(updated) over fetched pages, so ordering does not affect it.
-			beginSearch("full sync: "+scopeLabel(cfg), jql, true)
-			if err := c.Search(ctx, jql, fieldIDs, true, page); err != nil {
-				return record(ctx, cfg, db, SourceID, err)
-			}
-		} else {
-			for _, p := range cfg.Projects {
-				jql := fullJQL(p)
-				// Newest activity first: the mirror is usable the moment the first
-				// page lands, instead of after every historical issue. The watermark
-				// is max(updated) over fetched pages, so ordering does not affect it.
-				beginSearch("full sync: "+p, jql, true)
-				if err := c.Search(ctx, jql, fieldIDs, true, page); err != nil {
-					return record(ctx, cfg, db, SourceID, err)
-				}
-			}
-		}
-	} else if err := incrementalSearch(ctx, c, cfg, opts, state, pre, fieldIDs, page, beginSearch, res); err != nil {
+	// A first fill, and the back-fill of an added project, leave a mark after
+	// every committed page and go on from it (resume.go, GDK-2140).
+	listing := jiraListing{
+		c: c, cfg: cfg, opts: opts, state: state, pre: pre, fieldIDs: fieldIDs, page: page, begin: beginSearch,
+		newest: func() string { return maxRaw }, catchUp: func() { catchingUp = true },
+		resume: loadFillResume(ctx, db, SourceID, state.Watermark == "" || len(pre.backfill) > 0, opts,
+			fieldList(cfg, res.Full), cfg.FieldSpecs(), cfg.BodyFields, pre.syncedLocale, shouldFetchDevLinks(cfg, c), origin.SyncFetchesRemoteLinks(cfg, c)),
+	}
+	if maxRaw, err = listing.run(ctx, res); err != nil {
 		return record(ctx, cfg, db, SourceID, err)
 	}
 
@@ -467,6 +459,7 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 	if err := db.RecordSync(ctx, SourceID, store.SyncResult{Watermark: maxRaw, FullSync: res.Full, Locale: pre.syncedLocale, Scope: pre.scope}); err != nil {
 		return err
 	}
+	listing.resume.clear(ctx)
 
 	// Divergence probe (GDK-1400). An incremental pass asks the origin
 	// `updated >= watermark`, so a row that entered the origin carrying an
@@ -544,32 +537,6 @@ func runJiraPass(ctx context.Context, c *jira.Client, cfg *config.Config, db *st
 	// The pass that just refreshed the mirror is the one place the config↔
 	// mirror rename signature (GDK-973) is observable in passing.
 	warnProjectScopeMismatch(ctx, cfg, db, opts)
-	return nil
-}
-
-// incrementalSearch is the watermark-incremental leg of a Jira pass, then the
-// back-fill of a widened scope (GDK-2051). A back-fill failure returns before
-// RecordSync, so the old scope signature stays and the next pass redoes the
-// widen; the watermark is max over everything fetched, and the back-filled rows
-// sit behind it, so it cannot move backwards.
-func incrementalSearch(ctx context.Context, c *jira.Client, cfg *config.Config, opts Options, state store.SyncState, pre jiraPreflight,
-	fieldIDs []string, page func([]jira.Issue) error, beginSearch func(startLine, countJQL string, withAbout bool), res *Result) error {
-	jql := incrementalJQL(cfg.Projects, state.Watermark)
-	beginSearch("incremental: "+scopeLabel(cfg)+" — changes since "+sinceLabel(state.Watermark), "", false)
-	if pre.discoveryMode && !cfg.HasBuiltInOrigin() {
-		opts.logf("tip: run `gadak sync --full` once to auto-configure custom fields")
-	}
-	if err := c.Search(ctx, jql, fieldIDs, true, page); err != nil {
-		return err
-	}
-	for _, p := range pre.backfill {
-		bj := fullJQL(p)
-		beginSearch("backfill: "+p, bj, true)
-		if err := c.Search(ctx, bj, fieldIDs, true, page); err != nil {
-			return err
-		}
-		res.Backfilled = append(res.Backfilled, p)
-	}
 	return nil
 }
 
@@ -1923,13 +1890,7 @@ func scopeLabel(cfg *config.Config) string {
 // sinceLabel is the human "changes since …" clock for incremental start lines
 // (same floor jqlTime uses, dash-separated for readability).
 func sinceLabel(watermark string) string {
-	t, err := time.Parse(jira.Layout, watermark)
-	if err != nil {
-		if t, err = time.Parse(time.RFC3339, watermark); err != nil {
-			t = time.Now().Add(-24 * time.Hour)
-		}
-	}
-	return t.Add(-overlap).Format("2006-01-02 15:04")
+	return floorTime(watermark).Format("2006-01-02 15:04")
 }
 
 // formatCount renders n with ASCII thousands separators (6543 → "6,543").
@@ -1961,14 +1922,26 @@ func formatCount(n int) string {
 // bare JQL timestamp is read in the account's timezone — formatting it as UTC
 // would shift the floor forward on any account west of it and lose issues.
 func jqlTime(watermark string) string {
-	t, err := time.Parse(jira.Layout, watermark)
-	if err != nil {
-		if t, err = time.Parse(time.RFC3339, watermark); err != nil {
-			// Unreadable cursor: a day back is cheap and re-processing is a no-op.
-			t = time.Now().Add(-24 * time.Hour)
-		}
+	return floorTime(watermark).Format("2006/01/02 15:04")
+}
+
+func floorTime(watermark string) time.Time {
+	t, ok := stampTime(watermark)
+	if !ok {
+		// Unreadable cursor: a day back is cheap and re-processing is a no-op.
+		t = time.Now().Add(-24 * time.Hour)
 	}
-	return t.Add(-overlap).Format("2006/01/02 15:04")
+	return t.Add(-overlap)
+}
+
+// stampTime reads an origin stamp in the offset it was written in
+// (config.ParseTimestamp answers in UTC).
+func stampTime(s string) (time.Time, bool) {
+	t, err := time.Parse(jira.Layout, s)
+	if err != nil {
+		t, err = time.Parse(time.RFC3339, s)
+	}
+	return t, err == nil
 }
 
 // shouldFetchDevLinks reports whether this pass should ask the origin for

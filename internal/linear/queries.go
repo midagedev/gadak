@@ -264,11 +264,11 @@ const relationSelection = `
             identifier
           }`
 
-// queryIssues pages issues oldest-updated-first. Filter carries the
-// incremental-sync watermark (updatedAt.gte) and the team scope; both were
-// verified live. orderBy: updatedAt has no descending direction argument on
-// Query.issues (orderDirection does not exist there — verified by rejection),
-// and ascending is what a watermark-driven sync wants anyway.
+// queryIssues pages issues newest-updated-first (measured over 199 live
+// issues: strictly descending). Filter carries the updatedAt bounds
+// (gte, lte) and the team scope. orderBy: updatedAt takes no direction
+// argument on Query.issues (orderDirection does not exist there — verified by
+// rejection), so a pass that needs the other order has to sort for itself.
 //
 // includeArchived is passed as a variable so reconcile passes can see archived
 // rows (archivedAt set) instead of mistaking them for deleted.

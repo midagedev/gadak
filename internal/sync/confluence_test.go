@@ -74,6 +74,10 @@ type confFixture struct {
 	// size == limit marks a possibly-incomplete listing — the shape the fetch
 	// gate must refuse to compare.
 	searchAttachLimit int
+	// searchPageSize pages the page listing; zero serves it whole.
+	// failSearchStart makes the listing page at that offset answer 400.
+	searchPageSize  int
+	failSearchStart int
 	// omitSearchChildren strips the children expansion even when the search
 	// asked for it — the issuetap shape (its wiki carries no children).
 	omitSearchChildren bool
@@ -292,9 +296,24 @@ func (f *confFixture) serveSearch(w http.ResponseWriter, r *http.Request) {
 		f.afterSearch = nil
 		hook()
 	}
+	links := map[string]string{}
+	if f.searchPageSize > 0 {
+		start, _ := strconv.Atoi(r.URL.Query().Get("cursor"))
+		if start > 0 && start == f.failSearchStart {
+			http.Error(w, "injected listing failure", http.StatusBadRequest)
+			return
+		}
+		end := min(start+f.searchPageSize, len(results))
+		if end < len(results) {
+			q := r.URL.Query()
+			q.Set("cursor", strconv.Itoa(end))
+			links["next"] = r.URL.Path + "?" + q.Encode()
+		}
+		results = results[min(start, end):end]
+	}
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"results": results,
-		"_links":  map[string]string{},
+		"_links":  links,
 	})
 }
 

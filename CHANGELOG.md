@@ -19,7 +19,12 @@ received but did not answer in time is sent twice, not five times ([GDK-2137]).
 The status menu on an issue opens on a server that needs more than six seconds
 to list the transitions: Retry picks up the answer that was already on its way
 ([GDK-2136]). An attachment opened from Jira Cloud or Linear is no longer cut
-off after two minutes while it is still arriving ([GDK-2135]).
+off after two minutes while it is still arriving ([GDK-2135]). A first sync that
+is cut off, by a quit, a crash or a lost connection, goes on where it stopped
+instead of starting again from the first issue; Jira, Linear and a large
+Confluence space all do ([GDK-2140]). With more than one project, an issue edited
+while a full sync was reading another project could keep its old text in the
+cache for good; it no longer does ([GDK-2141]).
 
 ## v0.25.1 — 2026-12-23
 
@@ -2100,3 +2105,5 @@ priority sorting keyed on `priority_rank`.
 [GDK-2137]: https://gadak.dev/backlog/#/?ks=GDK-2137
 [GDK-2138]: https://gadak.dev/backlog/#/?ks=GDK-2138
 [GDK-2139]: https://gadak.dev/backlog/#/?ks=GDK-2139
+[GDK-2140]: https://gadak.dev/backlog/#/?ks=GDK-2140
+[GDK-2141]: https://gadak.dev/backlog/#/?ks=GDK-2141

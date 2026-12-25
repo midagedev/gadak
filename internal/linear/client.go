@@ -121,10 +121,15 @@ type IssueOpts struct {
 	// TeamID restricts the page to one team (filter.team.id.eq). IDs come
 	// from Teams; keys are display-facing and never a filter key.
 	TeamID string
+	// TeamIDs restricts one listing to several teams (filter.team.id.in).
+	TeamIDs []string
 	// UpdatedAfter is an ISO-8601 timestamp and becomes filter.updatedAt.gte
 	// — the incremental-sync watermark. Verified live: the gte and gt
 	// comparators both exist on IssueFilter.updatedAt.
 	UpdatedAfter string
+	// UpdatedBefore becomes filter.updatedAt.lte: the rest of a listing that
+	// was cut off at this stamp.
+	UpdatedBefore string
 	// IncludeArchived asks for archived rows too (archivedAt set), which a
 	// reconcile pass needs so an archived issue is not misread as deleted.
 	IncludeArchived bool
@@ -230,17 +235,26 @@ func (c *Client) WorkflowStates(ctx context.Context, teamID string) ([]WorkflowS
 	return out, nil
 }
 
-// Issues pages issues oldest-updated-first and calls fn once per page, which
+// Issues pages issues newest-updated-first and calls fn once per page, which
 // is what lets a sync commit page by page — the same contract as
 // jira.Client.Search. Pagination is cursor-based (pageInfo.endCursor);
 // verified live that following the cursor returns exactly the next rows.
 func (c *Client) Issues(ctx context.Context, opts IssueOpts, fn func([]Issue) error) error {
 	filter := map[string]any{}
+	updated := map[string]any{}
 	if opts.UpdatedAfter != "" {
-		filter["updatedAt"] = map[string]any{"gte": opts.UpdatedAfter}
+		updated["gte"] = opts.UpdatedAfter
+	}
+	if opts.UpdatedBefore != "" {
+		updated["lte"] = opts.UpdatedBefore
+	}
+	if len(updated) > 0 {
+		filter["updatedAt"] = updated
 	}
 	if opts.TeamID != "" {
 		filter["team"] = map[string]any{"id": map[string]any{"eq": opts.TeamID}}
+	} else if len(opts.TeamIDs) > 0 {
+		filter["team"] = map[string]any{"id": map[string]any{"in": opts.TeamIDs}}
 	}
 
 	size := opts.PageSize

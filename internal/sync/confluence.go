@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -202,12 +203,16 @@ func runConfluencePass(ctx context.Context, c *confluence.Client, cfg *config.Co
 		thr: thr, atts: atts, poolLogf: poolLogf,
 		heartbeat:      &progressHeartbeat{db: db, sourceID: ConfluenceSourceID},
 		wms:            wms,
+		resume:         loadFillResume(ctx, db, ConfluenceSourceID, true, opts, pageNS(cfg)),
 		spaces:         spaces,
 		verifiedSpaces: verifiedSpaces,
 		fullyListed:    map[string]map[string]bool{},
 		beforeListings: map[string]map[string]store.PageStamp{},
 	}
 
+	// The prune below drops the rows of a space that left the scope; its mark
+	// goes with them, or adding it back would skip what the mark covered.
+	p.resume.keepOnly(ctx, spaces)
 	if res.Full {
 		for _, key := range spaces {
 			if err := p.syncBackfill(key); err != nil {
@@ -335,6 +340,9 @@ type confluencePass struct {
 	quietSkipScan map[string]bool
 	// Set when this pass took the quiet spaces' turn, called once it is done.
 	quietAsked, quietScanned func()
+
+	// resume holds how far the listing of a space without a watermark got.
+	resume *fillResume
 
 	// thr is the pass-wide AIMD controller: one Throttle across backfills
 	// and chunks, so width earned in one chunk holds in the next.
@@ -596,16 +604,38 @@ func (p *confluencePass) processHits(cp *chunkPass) func([]confluence.Page) erro
 // restored spaces, and every space on --full). The nil gate re-reads every
 // body regardless of what the local rows claim; comments arrive with each
 // body, so there is no comments-only pass.
+//
+// A space that has no watermark yet leaves a mark after every committed
+// listing page, and a listing that was cut off goes on from it (GDK-2140):
+// each page costs a body read, so a large space could otherwise never finish
+// inside one session. Such a listing holds only the rest of the space, so it
+// is no evidence of what the space lacks: absence stays the reconcile's call.
 func (p *confluencePass) syncBackfill(key string) error {
 	cp := newChunkPass(map[string]*pageFetchGate{key: nil})
-	if p.verifiedSpaces[key] {
+	var from fillMark
+	if p.wms[key] == "" {
+		from = p.resume.mark(key)
+	}
+	resumed := from.Cursor != ""
+	if resumed && from.Since == "" {
+		// What changed since the first part was read is at or past where that
+		// part ended.
+		p.resume.at(key).Since = from.Cursor
+		from.Since = from.Cursor
+	}
+	if p.verifiedSpaces[key] && !resumed {
 		before, err := p.db.PageStamps(p.ctx, ConfluenceSourceID, key)
 		if err != nil {
 			return err
 		}
 		p.beforeListings[key] = before
 	}
-	cql := fmt.Sprintf(`space=%s AND type=page order by lastmodified asc`, cqlSpace(key))
+	floor := ""
+	if resumed {
+		floor = fmt.Sprintf(` AND lastModified >= "%s"`, cqlTime(from.Cursor))
+		p.opts.logf("confluence: space %s goes on from %s", key, from.Cursor)
+	}
+	cql := fmt.Sprintf(`space=%s AND type=page%s order by lastmodified asc`, cqlSpace(key), floor)
 	before := p.res.PageBodies
 	seen := map[string]bool{}
 	if err := p.c.SearchPages(p.ctx, cql, func(hits []confluence.Page) error {
@@ -615,30 +645,48 @@ func (p *confluencePass) syncBackfill(key string) error {
 			}
 			seen[hit.ID] = true
 		}
-		return p.processHits(cp)(hits)
+		if err := p.processHits(cp)(hits); err != nil {
+			return err
+		}
+		if p.wms[key] == "" {
+			stamps := make([]string, len(hits))
+			for i := range hits {
+				stamps[i] = hits[i].Version.When
+			}
+			p.resume.oldestFirst(p.ctx, key, stamps)
+		}
+		return nil
 	}); err != nil {
 		return record(p.ctx, p.cfg, p.db, ConfluenceSourceID, err)
 	}
 	for id := range cp.gone {
 		delete(seen, id)
 	}
-	if p.verifiedSpaces[key] {
+	if p.verifiedSpaces[key] && !resumed {
 		p.fullyListed[key] = seen
 	}
 	p.opts.logf("confluence: space %s floor=full-backfill fetched=%d", key, p.res.PageBodies-before)
-	if cp.maxRaw == "" {
+	mark := cp.maxRaw
+	if resumed {
+		// A comment written on a page of the first part after it was read
+		// moves no page stamp. The next tick asks for comments since Since;
+		// pages it lists again are answered by the gate, not re-read.
+		mark = from.Since
+	}
+	if mark == "" {
 		// Only a space the origin confirmed: an unverified key's empty
 		// listing may be a space that is not there at all, and a watermark
 		// would mint a spaces row for it.
 		return p.watchEmptySpace(key, p.verifiedSpaces[key] && len(seen) == 0 && len(cp.gone) == 0)
 	}
-	if err := p.db.SetSpaceWatermark(p.ctx, ConfluenceSourceID, key, cp.maxRaw); err != nil {
+	if err := p.db.SetSpaceWatermark(p.ctx, ConfluenceSourceID, key, mark); err != nil {
 		return err
 	}
-	p.wms[key] = cp.maxRaw
+	p.wms[key] = mark
+	p.resume.forget(p.ctx, key)
 	// Compatibility: sync_state.watermark stays the max across spaces so
 	// status/doctor/freshness keep working. It is not an incremental floor.
-	return p.db.RecordSync(p.ctx, ConfluenceSourceID, store.SyncResult{Watermark: cp.maxRaw})
+	return p.db.RecordSync(p.ctx, ConfluenceSourceID, store.SyncResult{Watermark: cmp.Or(cp.maxRaw, mark)})
 }
 
 // watchEmptySpace gives a space whose complete listing held no page a

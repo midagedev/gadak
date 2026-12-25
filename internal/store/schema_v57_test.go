@@ -42,6 +42,7 @@ func rewindToV56(t *testing.T, path string) *sql.DB {
 		   SELECT it.title AS summary, i.*, COALESCE(it.body_text, '') AS description_text
 		   FROM issues_raw i JOIN items it ON it.id = i.item_id`,
 		`CREATE VIEW issues_full AS SELECT * FROM issues`,
+		`ALTER TABLE sync_state DROP COLUMN fill_resume`, // v58
 		`PRAGMA user_version = 56`,
 	} {
 		if _, err := raw.Exec(stmt); err != nil {

@@ -24,7 +24,7 @@ when the schema version changed.
 
 ```
 for each configured project:
-  JQL: project = <KEY> ORDER BY created ASC
+  JQL: project = <KEY> ORDER BY updated DESC
   POST /rest/api/3/search/jql
     fields: <field list>          # explicit, except *all on first discovery full-sync
     expand: changelog
@@ -34,11 +34,23 @@ for each configured project:
     upsert items + issues + comments + attachments + changelog + links
     recompute derived fields
     commit
-  record watermark = max(updated) seen
+    first fill only: store the oldest `updated` reached (`sync_state.fill_resume`)
+more than one project, or a fill that was cut off and resumed:
+  for each project: ask once for `updated >= <newest seen when its listing began>`
+record watermark = max(updated) seen before those last requests
 ```
 
 Notes:
 
+- A first fill that is cut off (quit, crash, network) goes on from the stored
+  point with `updated <= "<point + overlap>"`. The point is written down, not
+  derived from the rows present: `gadak sync --issue` can add one old row. It is
+  dropped when the requested fields, the locale or the schema version changed.
+  A resumed pass is followed by the key reconcile, which finds any hole.
+- The last requests exist because one watermark covers every project. Without
+  them, an issue of the first project changed while the second is read ends up
+  behind the watermark and no incremental run asks for it again.
+- Linear follows the same rules per team. Confluence keeps the point per space.
 - `POST /rest/api/3/search/jql` is used with token pagination. The legacy
   `startAt` search API is deprecated and drifts under concurrent writes.
 - `expand=changelog` returns at most the most recent entries for very long
