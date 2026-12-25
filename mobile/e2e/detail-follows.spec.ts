@@ -86,7 +86,7 @@ test('a text changed under the editor is said, shown and never replaced unasked'
     'Somebody changed this description in the meantime. Nothing was saved; your text is still here.',
   )
   await expect(box).toHaveValue('As it was. And mine.')
-  await page.locator('.desc-actions button', { hasText: 'Show current text' }).click()
+  await page.locator('.desc-actions button', { hasText: 'Show the current text' }).click()
   await expect(page.locator('[data-testid="description-current"]')).toHaveText('Written at the desk.')
   await expect(box).toHaveValue('As it was. And mine.')
 
@@ -110,7 +110,7 @@ test('a sync while the editor is open says it before the save', async ({ page })
   await expect(page.locator('.desc-edit [role="alert"]')).toBeVisible()
   await expect(box).toHaveValue('As it was. And mine.')
   // Taking the other text does not lose one's own.
-  await page.locator('.desc-actions button', { hasText: 'Use current text' }).click()
+  await page.locator('.desc-actions button', { hasText: 'Use the current text' }).click()
   await expect(box).toHaveValue('Written at the desk.')
   await page.locator('.desc-edit button', { hasText: 'Back to my text' }).click()
   await expect(box).toHaveValue('As it was. And mine.')
