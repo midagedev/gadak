@@ -232,6 +232,14 @@ func Build(opts Options) (Result, error) {
 	if err != nil {
 		return zero, err
 	}
+	// A derivation that moves a row stamps it with the wall clock, for the
+	// windows open on a live mirror. Nothing here is newer than the build's own
+	// clock, and that is what lets one source build the same bytes twice.
+	now := formatTime(opts.Now)
+	if _, err := scanDB.Exec(`UPDATE items SET synced_at = ? WHERE synced_at > ?`, now, now); err != nil {
+		_ = scanDB.Close()
+		return zero, fmt.Errorf("pin synced_at: %w", err)
+	}
 	scanErr := scanCredentials(scanDB)
 	flow, flowErr := flowStats(scanDB, opts.Now)
 	_ = scanDB.Close()

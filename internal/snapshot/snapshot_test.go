@@ -252,7 +252,7 @@ func TestContentPreserved(t *testing.T) {
 	assertCount(dstDB, `SELECT COUNT(*) FROM issues`, 2)
 	assertCount(dstDB, `SELECT COUNT(*) FROM comments`, 1)
 	assertCount(dstDB, `SELECT COUNT(*) FROM changelog`, 2)
-	assertCount(dstDB, `SELECT COUNT(*) FROM links`, 1)
+	assertCount(dstDB, `SELECT COUNT(*) FROM links`, 2)
 
 	var title, status string
 	if err := dstDB.QueryRow(`
@@ -840,7 +840,7 @@ func TestDeterminism(t *testing.T) {
 	src := seedSource(t, seedOpts{spreadish: true})
 	dir := t.TempDir()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	opts := Options{From: src, Spread: 30 * 24 * time.Hour, Scale: 5, Seed: 42, Now: now}
+	opts := Options{From: src, Spread: 30 * 24 * time.Hour, Scale: 5, Seed: 42, Now: now, DeriveSprints: true}
 	out1 := filepath.Join(dir, "a.db")
 	out2 := filepath.Join(dir, "b.db")
 	opts.Out = out1
@@ -855,6 +855,12 @@ func TestDeterminism(t *testing.T) {
 	h2 := logicalHash(t, out2)
 	if h1 != h2 {
 		t.Errorf("logical hashes differ:\n  %s\n  %s", h1, h2)
+	}
+	db := openRO(t, out1)
+	defer db.Close()
+	var last string
+	if err := db.QueryRow(`SELECT MAX(synced_at) FROM items`).Scan(&last); err != nil || last != formatTime(now) {
+		t.Errorf("last synced_at = %q (%v), want the build clock %q", last, err, formatTime(now))
 	}
 }
 
@@ -1238,6 +1244,9 @@ func seedSource(t *testing.T, o seedOpts) string {
 					Status: "To Do", StatusID: "1", StatusCategory: "new",
 					Priority: "Medium", PriorityID: "3", Reporter: "Reporter", ReporterID: "acc-r",
 					DescriptionADF: emptyADF,
+				},
+				Links: []store.Link{
+					{Type: "Blocks", Direction: "inward", TargetKey: "NMB-1"},
 				},
 			},
 		},
