@@ -130,7 +130,8 @@ the is-a-clone test.
 arrives most-urgent-first; rank 1 is the most urgent. 0 covers both "no
 priority set" and "priority not in the site's list" — when you sort by it,
 handle 0 explicitly (`priority_rank = 0` is not "most urgent", it is "no
-signal").
+signal"): `ORDER BY priority_rank = 0, priority_rank` puts it last, as
+`gadak list` does.
 
 **`epic_key` walks `parent_key` at most two hops** — the parent, else the
 grandparent — and takes the nearest ancestor with `hierarchy_level = 1` (Jira:
@@ -334,7 +335,7 @@ counts as activity even when no comment follows.
 SELECT key, status, priority_rank, open_blockers
 FROM issues
 WHERE status_category != 'done' AND open_blockers = 0
-ORDER BY priority_rank, key LIMIT 20;
+ORDER BY priority_rank = 0, priority_rank, key LIMIT 20;
 ```
 
 `open_blockers` counts inward links of a blocking type whose target is in the

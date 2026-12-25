@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	"github.com/midagedev/gadak/internal/jql"
-	"github.com/midagedev/gadak/internal/store"
+	"github.com/midagedev/gadak/internal/sync"
 )
 
 // POST/GET /api/v1/issues/jql/ — parse a JQL string or Jira URL into the
@@ -45,9 +45,7 @@ func (s *server) handleJql(w http.ResponseWriter, r *http.Request) {
 
 	res := jql.Parse(input, jql.Opts{Now: s.now(), Email: me.Email, AccountID: me.AccountID})
 	if res.Error == "" {
-		// Six narrow columns, not the whole IssueLite set (GDK-756; CLI GDK-748).
-		if people, err := s.db.QueryActorPeople(r.Context()); err == nil {
-			jql.ResolveIdentity(&res, store.ActorPeople(people), me)
+		if err := s.db.ResolveJQL(r.Context(), &res, me); err == nil {
 			res.JQL, res.Omitted = jql.Emit(res.Filters, res.Display, jql.EmitOpts(me))
 		}
 	}
@@ -73,12 +71,9 @@ func (s *server) handleJqlEmit(w http.ResponseWriter, r *http.Request) {
 }
 
 func configuredIdentity(s *server, email string) jql.Identity {
-	me := jql.Identity{Email: email}
-	if cfg := s.config(); cfg != nil {
-		if me.Email == "" {
-			me.Email = cfg.Email
-		}
-		me.AccountID = cfg.AccountID
+	me := sync.IdentityFromConfig(s.config())
+	if email != "" {
+		me.Email = email
 	}
 	return me
 }

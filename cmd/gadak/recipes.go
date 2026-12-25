@@ -23,7 +23,7 @@ import (
 // when that recipe is missing, and by recipes/next help examples. Keep this
 // the single copy. The age column is ageDaysColumn from list.go — the same
 // expression the built-in list carries, one owner.
-const nextRecipeSQL = `select key, priority_rank, status, ` + ageDaysColumn + `, summary from issues_full where status_category != 'done' order by priority_rank, updated_at desc limit 10`
+const nextRecipeSQL = `select key, priority_rank, status, ` + ageDaysColumn + `, summary from issues_full where status_category != 'done'` + byPriority + ` limit 10`
 
 const (
 	recipesUsage     = `usage: gadak recipes [list|save|run|show|rm]`
@@ -97,7 +97,7 @@ func runNextDefault(out sqlOutput) error {
 	fmt.Fprintf(os.Stderr, "no saved recipe %q — built-in default shown; customize: gadak recipes save next %q\n",
 		"next", listDefaultSQL(defaultListLimit))
 	warnIfStale(db)
-	return writeSQLQuery(db, listDefaultSQL(defaultListLimit), out)
+	return runListSQL(db, defaultListLimit, false, "", out)
 }
 
 func recipesList(args []string) error {

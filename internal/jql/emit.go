@@ -3,7 +3,9 @@ package jql
 import (
 	"regexp"
 	"strings"
+	"time"
 
+	"github.com/midagedev/gadak/internal/calendar"
 	"github.com/midagedev/gadak/internal/statuscat"
 )
 
@@ -19,6 +21,10 @@ var bareIdent = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 // in the second return (reopened, stale, …) so a round-trip cannot pretend
 // they survived.
 func Emit(f Filter, d Display, opts EmitOpts) (string, []string) {
+	return emit(f, d, opts, calendar.Local())
+}
+
+func emit(f Filter, d Display, opts EmitOpts, zone calendar.Zone) (string, []string) {
 	var parts []string
 	var omitted []string
 
@@ -82,54 +88,67 @@ func Emit(f Filter, d Display, opts EmitOpts) (string, []string) {
 				vals = append(vals, quote(e))
 			}
 		}
-		parts = append(parts, "assignee not in ("+strings.Join(vals, ", ")+")")
+		parts = append(parts, orEmpty(f, AxisAssignee, "assignee", "assignee not in ("+strings.Join(vals, ", ")+")"))
 	}
 	if len(f.ReporterEmail) > 0 {
 		parts = append(parts, inClause("reporter", f.ReporterEmail))
 	}
 	if len(f.ReporterEmailNot) > 0 {
-		parts = append(parts, notInClause("reporter", f.ReporterEmailNot))
+		parts = append(parts, orEmpty(f, AxisReporter, "reporter", notInClause("reporter", f.ReporterEmailNot)))
 	}
 	if len(f.Labels) > 0 {
 		parts = append(parts, inClause("labels", f.Labels))
 	}
 	if len(f.LabelsNot) > 0 {
-		parts = append(parts, notInClause("labels", f.LabelsNot))
+		parts = append(parts, orEmpty(f, AxisLabels, "labels", notInClause("labels", f.LabelsNot)))
 	}
 	if len(f.Priority) > 0 {
 		parts = append(parts, inClause("priority", f.Priority))
 	}
 	if len(f.PriorityNot) > 0 {
-		parts = append(parts, notInClause("priority", f.PriorityNot))
+		parts = append(parts, orEmpty(f, AxisPriority, "priority", notInClause("priority", f.PriorityNot)))
 	}
 	if len(f.Components) > 0 {
 		parts = append(parts, inClause("component", f.Components))
 	}
 	if len(f.ComponentsNot) > 0 {
-		parts = append(parts, notInClause("component", f.ComponentsNot))
+		parts = append(parts, orEmpty(f, AxisComponents, "component", notInClause("component", f.ComponentsNot)))
 	}
 	if len(f.FixVersions) > 0 {
 		parts = append(parts, inClause("fixVersion", f.FixVersions))
 	}
 	if len(f.FixVersionsNot) > 0 {
-		parts = append(parts, notInClause("fixVersion", f.FixVersionsNot))
+		parts = append(parts, orEmpty(f, AxisFixVersions, "fixVersion", notInClause("fixVersion", f.FixVersionsNot)))
 	}
 	if len(f.SprintIDs) > 0 {
 		parts = append(parts, inClause("sprint", f.SprintIDs))
 	}
 	if len(f.SprintIDsNot) > 0 {
-		parts = append(parts, notInClause("sprint", f.SprintIDsNot))
+		parts = append(parts, orEmpty(f, AxisSprint, "sprint", notInClause("sprint", f.SprintIDsNot)))
 	}
 	if c := sprintStateClause(f.SprintState, false); c != "" {
 		parts = append(parts, c)
 	}
 	if c := sprintStateClause(f.SprintStateNot, true); c != "" {
+		if !hasFold(f.SprintStateNot, SprintStateNone) {
+			c = orEmpty(f, AxisSprint, "sprint", c)
+		}
 		parts = append(parts, c)
 	}
-	parts = append(parts, dateClause("created", f.CreatedFrom, f.CreatedTo)...)
-	parts = append(parts, dateClause("updated", f.UpdatedFrom, f.UpdatedTo)...)
-	parts = append(parts, dateClause("duedate", f.DueFrom, f.DueTo)...)
-	parts = append(parts, dateClause("resolved", f.ResolvedFrom, f.ResolvedTo)...)
+	parts = append(parts, notEmptyClauses(f)...)
+	for _, r := range []struct {
+		field    string
+		from, to *string
+	}{
+		{"created", f.CreatedFrom, f.CreatedTo}, {"updated", f.UpdatedFrom, f.UpdatedTo},
+		{"duedate", f.DueFrom, f.DueTo}, {"resolved", f.ResolvedFrom, f.ResolvedTo},
+	} {
+		clauses, exact := dateClause(r.field, r.from, r.to, zone)
+		parts = append(parts, clauses...)
+		if !exact {
+			omitted = append(omitted, "seconds in "+r.field)
+		}
+	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		parts = append(parts, "text ~ "+quote(q))
 	}
@@ -195,9 +214,10 @@ func Emit(f Filter, d Display, opts EmitOpts) (string, []string) {
 			field = "updated"
 		}
 		dir := d.Dir
-		if dir != "asc" && dir != "desc" {
-			dir = "desc"
+		if d.Sort == "priority" && dir != "desc" {
+			dir = "asc"
 		}
+		dir = viewDir(d.Sort, dir)
 		if jql != "" {
 			jql += " "
 		}
@@ -260,15 +280,90 @@ func notInClause(field string, values []string) string {
 	return field + " not in (" + strings.Join(quoted, ", ") + ")"
 }
 
-func dateClause(field string, from, to *string) []string {
-	var out []string
-	if from != nil && *from != "" {
-		out = append(out, field+" >= "+quote(*from))
+// orEmpty writes an exclusion with the meaning the filter has: JQL's own leaves
+// out the issues whose field is empty, an exclude chip keeps them.
+func orEmpty(f Filter, axis, field, clause string) string {
+	if hasFold(f.NotEmpty, axis) {
+		return clause
 	}
-	if to != nil && *to != "" {
-		out = append(out, field+" <= "+quote(*to))
+	return "(" + clause + " OR " + field + " is EMPTY)"
+}
+
+// notEmptyClauses writes the NotEmpty axes that no exclusion already implies.
+func notEmptyClauses(f Filter) []string {
+	var out []string
+	for _, a := range []struct {
+		axis, field string
+		excluded    int
+	}{
+		{AxisAssignee, "assignee", len(f.AssigneeEmailNot)},
+		{AxisReporter, "reporter", len(f.ReporterEmailNot)},
+		{AxisPriority, "priority", len(f.PriorityNot)},
+		{AxisLabels, "labels", len(f.LabelsNot)},
+		{AxisComponents, "component", len(f.ComponentsNot)},
+		{AxisFixVersions, "fixVersion", len(f.FixVersionsNot)},
+		{AxisSprint, "sprint", len(f.SprintIDsNot) + len(f.SprintStateNot)},
+	} {
+		if a.excluded == 0 && hasFold(f.NotEmpty, a.axis) {
+			out = append(out, a.field+" is not EMPTY")
+		}
 	}
 	return out
+}
+
+func hasFold(list []string, want string) bool {
+	for _, v := range list {
+		if strings.EqualFold(strings.TrimSpace(v), want) {
+			return true
+		}
+	}
+	return false
+}
+
+// dateClause writes an inclusive range. JQL reads a bare day as its midnight,
+// so the last day of a range ends before the next one; due dates are days on
+// both sides. JQL has no seconds: a finer bound widens to its minute, and
+// exact is false.
+func dateClause(field string, from, to *string, zone calendar.Zone) (out []string, exact bool) {
+	exact = true
+	if from != nil && *from != "" {
+		op, at := " >= ", *from
+		if t, ok := calendar.FirstMoment(*from, zone); ok && len(*from) > 10 {
+			t = t.In(zone.Location())
+			minute := t.Truncate(time.Minute)
+			switch t.Sub(minute) {
+			case 0:
+			case time.Millisecond:
+				op = " > "
+			default:
+				exact = false
+			}
+			at = minute.Format("2006-01-02 15:04")
+		}
+		out = append(out, field+op+quote(at))
+	}
+	if to == nil || *to == "" {
+		return out, exact
+	}
+	t, ok := calendar.LastMoment(*to, zone)
+	if field == "duedate" || !ok {
+		return append(out, field+" <= "+quote(*to)), exact
+	}
+	t = t.In(zone.Location())
+	minute := t.Truncate(time.Minute)
+	op, layout := " < ", "2006-01-02 15:04"
+	switch t.Sub(minute) {
+	case 0:
+		op = " <= "
+	case time.Minute - time.Millisecond:
+		minute = minute.Add(time.Minute)
+	default:
+		minute, exact = minute.Add(time.Minute), false
+	}
+	if len(*to) == 10 {
+		layout = "2006-01-02"
+	}
+	return append(out, field+op+quote(minute.Format(layout))), exact
 }
 
 // quoteEscape escapes both JQL string metacharacters in one pass. The
@@ -309,12 +404,10 @@ func sprintStateClause(states []string, negate bool) string {
 	}
 	in, empty, join := "sprint in ", "sprint is EMPTY", " OR "
 	if negate {
-		// The twin: every excluded state is a NOT IN, ANDed — the same shape
-		// the other negation axes emit.
 		in, empty, join = "sprint not in ", "sprint is not EMPTY", " AND "
 	}
 	seen := map[string]bool{}
-	var clauses []string
+	var clauses, excluded []string
 	for _, st := range states {
 		st = strings.ToLower(strings.TrimSpace(st))
 		if st == SprintStateNone {
@@ -330,7 +423,18 @@ func sprintStateClause(states []string, negate bool) string {
 			continue
 		}
 		seen[f] = true
+		if negate {
+			excluded = append(excluded, f)
+			continue
+		}
 		clauses = append(clauses, in+f)
+	}
+	switch len(excluded) {
+	case 0:
+	case 1:
+		clauses = append(clauses, in+excluded[0])
+	default:
+		clauses = append(clauses, in+"("+strings.Join(excluded, ", ")+")")
 	}
 	switch len(clauses) {
 	case 0:

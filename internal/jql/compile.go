@@ -62,7 +62,8 @@ func Parse(input string, opts Opts) Result {
 		res.Message = KeyLimitMessage(c.keyCount)
 		return res
 	}
-	res.JQL, res.Omitted = Emit(c.f, c.d, EmitOpts{Email: opts.Email, AccountID: opts.AccountID})
+	res.statedNotEmpty = c.statedNotEmpty
+	res.JQL, res.Omitted = emit(c.f, c.d, EmitOpts{Email: opts.Email, AccountID: opts.AccountID}, c.zone())
 	return res
 }
 
@@ -74,7 +75,10 @@ type compiler struct {
 	unsupported    []string
 	seenIncludeAND map[string]bool // axes with one applied include (= / IN)
 	keyCount       int             // set when Keys exceeds MaxKeys
+	statedNotEmpty []string        // axes with an IS NOT EMPTY of their own
 }
+
+func (c *compiler) zone() calendar.Zone { return calendar.In(c.opts.Now.Location()) }
 
 func (c *compiler) skip(clause string) {
 	if clause == "" {
@@ -176,28 +180,50 @@ func (c *compiler) compileOr(n *node) {
 		}
 		clauses = append(clauses, p.clause)
 	}
+	if c.exclusionOrEmpty(field, clauses) {
+		return
+	}
+	if field == "text" {
+		// Joining the values would ask for all the words, not any (GDK-1234 D5).
+		c.skip(termRender(n) + " (OR of text clauses is not a gadak filter)")
+		return
+	}
 	// Same field: collapse to IN, unless an op we cannot fold.
 	var values []value
 	for _, cl := range clauses {
 		switch cl.op {
 		case opEq, opIn:
 			values = append(values, cl.values...)
-		case opTilde:
-			if field == "text" || field == "summary" || field == "description" || field == "comment" {
-				// Folding OR-ed text clauses joins their values into one
-				// space-joined needle ("a b"), a substring that matches
-				// almost nothing. Refuse instead of mangling (GDK-1234 D5).
-				c.skip(termRender(n) + " (OR of text clauses is not a gadak filter)")
-				return
-			}
-			c.skip(cl.render())
-			return
 		default:
 			c.skip(termRender(n))
 			return
 		}
 	}
 	c.compileClause(&clause{field: field, op: opIn, values: values, raw: termRender(n)})
+}
+
+// exclusionOrEmpty reads `labels != a OR labels is EMPTY`, how JQL says what
+// an exclude chip means and how Emit writes one.
+func (c *compiler) exclusionOrEmpty(field string, clauses []*clause) bool {
+	if len(clauses) != 2 {
+		return false
+	}
+	excl, empty := clauses[0], clauses[1]
+	if excl.op == opIsEmpty {
+		excl, empty = empty, excl
+	}
+	if empty.op != opIsEmpty || (excl.op != opNotIn && excl.op != opNeq) {
+		return false
+	}
+	switch field {
+	case "assignee", "reporter", "labels", "priority", "component", "fixversion", "sprint":
+	default:
+		return false
+	}
+	had := append([]string{}, c.f.NotEmpty...)
+	c.compileClause(excl)
+	c.f.NotEmpty = had
+	return true
 }
 
 func canonicalField(name string) string {
@@ -270,12 +296,12 @@ func (c *compiler) compileClause(cl *clause) {
 	case "reporter":
 		c.compileReporter(cl)
 	case "labels":
-		if c.notInto("labels", cl, &c.f.LabelsNot) {
+		if c.nullable("labels", AxisLabels, cl, &c.f.LabelsNot) {
 			return
 		}
 		c.multiValued("labels", cl, &c.f.Labels)
 	case "priority":
-		if c.notInto("priority", cl, &c.f.PriorityNot) {
+		if c.nullable("priority", AxisPriority, cl, &c.f.PriorityNot) {
 			return
 		}
 		c.eqOrIn("priority", cl, &c.f.Priority)
@@ -285,12 +311,12 @@ func (c *compiler) compileClause(cl *clause) {
 		}
 		c.eqOrIn("type", cl, &c.f.IssueType)
 	case "component":
-		if c.notInto("component", cl, &c.f.ComponentsNot) {
+		if c.nullable("component", AxisComponents, cl, &c.f.ComponentsNot) {
 			return
 		}
 		c.multiValued("component", cl, &c.f.Components)
 	case "fixversion":
-		if c.notInto("fixVersion", cl, &c.f.FixVersionsNot) {
+		if c.nullable("fixVersion", AxisFixVersions, cl, &c.f.FixVersionsNot) {
 			return
 		}
 		c.multiValued("fixVersion", cl, &c.f.FixVersions)
@@ -384,6 +410,26 @@ func (c *compiler) notInto(name string, cl *clause, dest *[]string) bool {
 	}
 	*dest = mergeUnique(*dest, vs)
 	c.mark(name)
+	return true
+}
+
+// nullable is notInto for a field that can be empty, and its IS NOT EMPTY.
+// JQL's exclusions leave out the issues whose field is empty; an exclude chip
+// keeps them, so the difference is recorded in NotEmpty.
+func (c *compiler) nullable(name, axis string, cl *clause, dest *[]string) bool {
+	if cl.op == opIsNotEmpty {
+		c.f.NotEmpty = mergeUnique(c.f.NotEmpty, []string{axis})
+		c.statedNotEmpty = mergeUnique(c.statedNotEmpty, []string{axis})
+		c.mark(name)
+		return true
+	}
+	before := len(*dest)
+	if !c.notInto(name, cl, dest) {
+		return false
+	}
+	if len(*dest) > before {
+		c.f.NotEmpty = mergeUnique(c.f.NotEmpty, []string{axis})
+	}
 	return true
 }
 
@@ -499,53 +545,28 @@ func mapStatusCategory(raw string) (string, bool) {
 	return statuscat.KnownCategory(s)
 }
 
-// compileEmailField compiles the email-valued person pair (assignee,
-// reporter): an AND-ed include value — whose second occurrence is refused —
-// a NOT value, and the shared default skip sentence. name is the field for
-// marks, refusal text, and the skip message; inc/exc are the include and
-// exclude destinations.
-func (c *compiler) compileEmailField(cl *clause, name string, inc, exc *[]string) {
-	switch cl.op {
-	case opEq, opIn:
-		if c.seenIncludeAND[name] {
-			c.refuseSecondInclude(name, inc)
-			return
-		}
-		vs := c.plainValues(cl)
-		if vs == nil {
-			return
-		}
-		c.seenIncludeAND[name] = true
-		*inc = mergeUnique(*inc, vs)
-		c.mark(name)
-	case opNotIn, opNeq:
-		vs := c.plainValues(cl)
-		if vs == nil {
-			return
-		}
-		*exc = mergeUnique(*exc, vs)
-		c.mark(name)
-	default:
-		c.skip(cl.render() + " (only =, !=, IN, NOT IN)")
-	}
-}
-
 func (c *compiler) compileAssignee(cl *clause) {
-	switch cl.op {
-	case opIsEmpty:
+	if cl.op == opIsEmpty {
 		c.f.Unassigned = true
 		c.mark("assignee")
-	case opIsNotEmpty:
-		c.skip(cl.render() + " (assignee is not EMPTY is not a gadak filter)")
-	case opEq, opIn, opNotIn, opNeq:
-		c.compileEmailField(cl, "assignee", &c.f.AssigneeEmail, &c.f.AssigneeEmailNot)
-	default:
-		c.skip(cl.render() + " (only =, !=, IN, NOT IN, IS EMPTY)")
+		return
 	}
+	c.compilePerson(cl, "assignee", AxisAssignee, &c.f.AssigneeEmail, &c.f.AssigneeEmailNot)
 }
 
 func (c *compiler) compileReporter(cl *clause) {
-	c.compileEmailField(cl, "reporter", &c.f.ReporterEmail, &c.f.ReporterEmailNot)
+	c.compilePerson(cl, "reporter", AxisReporter, &c.f.ReporterEmail, &c.f.ReporterEmailNot)
+}
+
+func (c *compiler) compilePerson(cl *clause, name, axis string, inc, exc *[]string) {
+	if c.nullable(name, axis, cl, exc) {
+		return
+	}
+	if cl.op != opEq && cl.op != opIn {
+		c.skip(cl.render() + " (only =, !=, IN, NOT IN, IS NOT EMPTY)")
+		return
+	}
+	c.eqOrIn(name, cl, inc)
 }
 
 func (c *compiler) compileText(cl *clause) {
@@ -572,6 +593,9 @@ func (c *compiler) compileText(cl *clause) {
 	}
 	c.f.Q = strings.Join(parts, " ")
 	c.mark("text")
+	if !strings.EqualFold(cl.field, "text") {
+		c.skip(cl.render() + " (applied to all text: titles, labels, descriptions and comments, not to " + cl.field + " alone)")
+	}
 }
 
 func (c *compiler) compileKey(cl *clause) {
@@ -617,8 +641,7 @@ func (c *compiler) compileSprint(cl *clause) {
 	// SprintStateNone; emit writes it back as this clause, and the twin
 	// (`is not EMPTY`) lands on the negation axis.
 	if cl.op == opIsEmpty {
-		c.f.SprintState = mergeUnique(c.f.SprintState, []string{SprintStateNone})
-		c.mark("sprint")
+		c.includeSprintStates([]string{SprintStateNone})
 		return
 	}
 	if cl.op == opIsNotEmpty {
@@ -662,11 +685,12 @@ func (c *compiler) compileSprint(cl *clause) {
 		return
 	}
 	if len(states) > 0 {
-		if neg {
-			c.f.SprintStateNot = mergeUnique(c.f.SprintStateNot, states)
-		} else {
-			c.f.SprintState = mergeUnique(c.f.SprintState, states)
+		if !neg {
+			c.includeSprintStates(states)
+			return
 		}
+		c.f.SprintStateNot = mergeUnique(c.f.SprintStateNot, states)
+		c.f.NotEmpty = mergeUnique(c.f.NotEmpty, []string{AxisSprint})
 		c.mark("sprint")
 		return
 	}
@@ -676,16 +700,38 @@ func (c *compiler) compileSprint(cl *clause) {
 	}
 	if neg {
 		c.f.SprintIDsNot = mergeUnique(c.f.SprintIDsNot, ids)
+		c.f.NotEmpty = mergeUnique(c.f.NotEmpty, []string{AxisSprint})
 		c.mark("sprint")
 		return
 	}
 	if c.seenIncludeAND["sprint"] {
 		c.refuseSecondInclude("sprint", &c.f.SprintIDs)
+		c.remarkSprint()
 		return
 	}
 	c.seenIncludeAND["sprint"] = true
 	c.f.SprintIDs = mergeUnique(c.f.SprintIDs, ids)
 	c.mark("sprint")
+}
+
+func (c *compiler) includeSprintStates(states []string) {
+	const seen = "sprint state"
+	if c.seenIncludeAND[seen] {
+		c.refuseSecondInclude("sprint", &c.f.SprintState)
+		c.remarkSprint()
+		return
+	}
+	c.seenIncludeAND[seen] = true
+	c.f.SprintState = mergeUnique(c.f.SprintState, states)
+	c.mark("sprint")
+}
+
+// remarkSprint: ids and states are separate filters under one name, so
+// dropping one leaves the name applied when the other remains.
+func (c *compiler) remarkSprint() {
+	if len(c.f.SprintIDs)+len(c.f.SprintState)+len(c.f.SprintIDsNot)+len(c.f.SprintStateNot) > 0 {
+		c.mark("sprint")
+	}
 }
 
 func (c *compiler) compileResolution(cl *clause) {
@@ -724,21 +770,70 @@ func (c *compiler) compileDate(name string, cl *clause, from, to **string) {
 		c.skip(cl.render() + " (date not in the subset)")
 		return
 	}
-	day := calendar.FormatDay(t, calendar.In(t.Location()))
-	switch cl.op {
-	case opGte:
-		*from = strptr(laterDate(*from, day))
-	case opGt:
-		*from = strptr(laterDate(*from, addDays(day, 1)))
-	case opLte:
-		*to = strptr(earlierDate(*to, day))
-	case opLt:
-		*to = strptr(earlierDate(*to, addDays(day, -1)))
-	case opEq:
-		*from = strptr(laterDate(*from, day))
-		*to = strptr(earlierDate(*to, day))
+	first, last := c.dateBounds(name, cl, t)
+	if first != "" && (*from == nil || c.moment(first, false).After(c.moment(**from, false))) {
+		*from = &first
+	}
+	if last != "" && (*to == nil || c.moment(last, true).Before(c.moment(**to, true))) {
+		*to = &last
 	}
 	c.mark(name)
+}
+
+// dateBounds is the inclusive range one comparison allows; "" is open.
+func (c *compiler) dateBounds(name string, cl *clause, t time.Time) (first, last string) {
+	day := calendar.FormatDay(t, c.zone())
+	v := cl.values[0]
+	switch {
+	case name == "duedate":
+		// A due date has no time of day, so neither has the comparison.
+		switch cl.op {
+		case opGt:
+			return addDays(day, 1), ""
+		case opLt:
+			return "", addDays(day, -1)
+		}
+	case v.kind == valDuration && !strings.ContainsAny(v.raw[len(v.raw)-1:], "hHmsS"):
+		// -7d, -2w, -1M, -1y count whole days, that day included.
+	case cl.op == opEq && t.Equal(c.moment(day, false)):
+		c.skip(cl.render() + " (applied as the whole day)")
+	case cl.op == opEq:
+		return c.bound(t, false), c.bound(t, true)
+	case cl.op == opGt:
+		return c.bound(t.Add(time.Millisecond), false), ""
+	case cl.op == opGte:
+		return c.bound(t, false), ""
+	case cl.op == opLt:
+		return "", c.bound(t.Add(-time.Millisecond), true)
+	case cl.op == opLte:
+		return "", c.bound(t, true)
+	}
+	switch cl.op {
+	case opGt, opGte:
+		return day, ""
+	case opLt, opLte:
+		return "", day
+	}
+	return day, day
+}
+
+// bound writes t as a day when it is that day's own first (or last) moment.
+func (c *compiler) bound(t time.Time, end bool) string {
+	t = t.Truncate(time.Millisecond)
+	day := calendar.FormatDay(t, c.zone())
+	if t.Equal(c.moment(day, end)) {
+		return day
+	}
+	return calendar.FormatInstant(t)
+}
+
+func (c *compiler) moment(bound string, end bool) time.Time {
+	read := calendar.FirstMoment
+	if end {
+		read = calendar.LastMoment
+	}
+	t, _ := read(bound, c.zone())
+	return t
 }
 
 func (c *compiler) applyOrder(orders []order) {
@@ -766,13 +861,24 @@ func (c *compiler) applyOrder(orders []order) {
 			continue
 		}
 		c.d.Sort = sort
-		if o.dir == "asc" || o.dir == "desc" {
-			c.d.Dir = o.dir
-		} else {
-			c.d.Dir = "desc"
-		}
-		c.mark("ORDER BY")
+		c.d.Dir = viewDir(sort, o.dir)
+		c.mark(appliedOrder)
 	}
+}
+
+// viewDir converts a direction between JQL and a view; it is its own inverse.
+// JQL's priority DESC is Highest first, and Highest is rank 1.
+func viewDir(sort, dir string) string {
+	if dir != "asc" {
+		dir = "desc"
+	}
+	if sort != "priority" {
+		return dir
+	}
+	if dir == "asc" {
+		return "desc"
+	}
+	return "asc"
 }
 
 func evalTime(v value, now time.Time) (time.Time, bool) {
@@ -804,7 +910,7 @@ func evalTime(v value, now time.Time) (time.Time, bool) {
 		case "startofday":
 			return time.Date(y, m, d, 0, 0, 0, 0, loc), true
 		case "endofday":
-			return time.Date(y, m, d, 23, 59, 59, 0, loc), true
+			return time.Date(y, m, d+1, 0, 0, 0, 0, loc).Add(-time.Millisecond), true
 		default:
 			return time.Time{}, false
 		}
@@ -837,8 +943,10 @@ func applyDuration(now time.Time, raw string) (time.Time, bool) {
 		return now.AddDate(0, 0, n), true
 	case 'w', 'W':
 		return now.AddDate(0, 0, n*7), true
-	case 'm', 'M':
+	case 'M':
 		return now.AddDate(0, n, 0), true
+	case 'm':
+		return now.Add(time.Duration(n) * time.Minute), true
 	case 'y', 'Y':
 		return now.AddDate(n, 0, 0), true
 	case 'h', 'H':
@@ -856,6 +964,7 @@ func parseAbsolute(raw string, now time.Time) (time.Time, bool) {
 		"2006-01-02",
 		"2006/01/02",
 		"2006-01-02 15:04",
+		"2006/01/02 15:04",
 		"2006-01-02 15:04:05",
 		time.RFC3339,
 	}
@@ -874,22 +983,6 @@ func addDays(day string, n int) string {
 	}
 	return t.AddDate(0, 0, n).Format("2006-01-02")
 }
-
-func laterDate(cur *string, next string) string {
-	if cur == nil || *cur < next {
-		return next
-	}
-	return *cur
-}
-
-func earlierDate(cur *string, next string) string {
-	if cur == nil || *cur > next {
-		return next
-	}
-	return *cur
-}
-
-func strptr(s string) *string { return &s }
 
 func mergeUnique(dst, src []string) []string {
 	seen := make(map[string]bool, len(dst))

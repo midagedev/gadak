@@ -276,7 +276,7 @@ TITLES
   # ~28 columns a 320px pane has once the detail panel is docked; the raw SQL
   # it replaces was 47 and folded onto three lines. Two narrow columns, and
   # STD-3 in them, which is where beat 3 lands.
-  gh recipes save next "select key, priority from issues_full where status_category != 'done' order by priority_rank limit 3" >/dev/null 2>&1 || true
+  gh recipes save next "select key, priority from issues_full where status_category != 'done' order by priority_rank = 0, priority_rank limit 3" >/dev/null 2>&1 || true
 
   # Every issue gets a body. Beat 3 lands on whichever key the terminal
   # actually printed — the spec picks from real output rather than a

@@ -52,8 +52,8 @@ func (s *Server) runSearch(ctx context.Context, text string, limit int) (store.S
 	if err != nil {
 		return res, err
 	}
-	// res.Total is the count this tool's own answer reports — the same number
-	// the CLI and the web client record for the same search.
+	// res.Total counts every match — the same number the CLI and the web
+	// client record for the same search.
 	s.recordSearchBestEffort(ctx, text, res.Total)
 	return res, nil
 }

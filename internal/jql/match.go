@@ -10,6 +10,9 @@ import (
 // Match reports whether an issue satisfies the Filter. Semantics match the
 // web UI: AND across fields, OR within a field. Instants use the process
 // local calendar (same default as the web owner).
+//
+// Q is not answered here: an Issue carries no title, description or comments.
+// store.IssueLitesMatching resolves it through the full-text index.
 func Match(it Issue, f Filter) bool {
 	return matchIn(it, f, calendar.Local())
 }
@@ -38,10 +41,10 @@ func matchIn(it Issue, f Filter, z calendar.Zone) bool {
 	if len(f.StatusCategoryNot) > 0 && containsFold(f.StatusCategoryNot, effectiveCategory(it.StatusCategory)) {
 		return false
 	}
-	if len(f.Status) > 0 && !containsFold(f.Status, it.Status) {
+	if len(f.Status) > 0 && !idOrName(f.Status, it.StatusID, it.Status) {
 		return false
 	}
-	if len(f.StatusNot) > 0 && containsFold(f.StatusNot, it.Status) {
+	if len(f.StatusNot) > 0 && idOrName(f.StatusNot, it.StatusID, it.Status) {
 		return false
 	}
 	if f.Unassigned && hasAssignee(it) {
@@ -59,16 +62,16 @@ func matchIn(it Issue, f Filter, z calendar.Zone) bool {
 	if len(f.ReporterEmailNot) > 0 && matchPerson(f.ReporterEmailNot, it.ReporterEmail, it.Reporter, it.ReporterID) {
 		return false
 	}
-	if len(f.IssueType) > 0 && !containsFold(f.IssueType, it.Type) {
+	if len(f.IssueType) > 0 && !idOrName(f.IssueType, it.TypeID, it.Type) {
 		return false
 	}
-	if len(f.IssueTypeNot) > 0 && containsFold(f.IssueTypeNot, it.Type) {
+	if len(f.IssueTypeNot) > 0 && idOrName(f.IssueTypeNot, it.TypeID, it.Type) {
 		return false
 	}
-	if len(f.Priority) > 0 && !containsFold(f.Priority, it.Priority) {
+	if len(f.Priority) > 0 && !idOrName(f.Priority, it.PriorityID, it.Priority) {
 		return false
 	}
-	if len(f.PriorityNot) > 0 && containsFold(f.PriorityNot, it.Priority) {
+	if len(f.PriorityNot) > 0 && idOrName(f.PriorityNot, it.PriorityID, it.Priority) {
 		return false
 	}
 	if len(f.Labels) > 0 && !anyContains(f.Labels, it.Labels) {
@@ -113,12 +116,52 @@ func matchIn(it Issue, f Filter, z calendar.Zone) bool {
 	if (f.ResolvedFrom != nil || f.ResolvedTo != nil) && !inRange(it.ResolvedAt, calendar.Instant, f.ResolvedFrom, f.ResolvedTo, z) {
 		return false
 	}
-	if q := strings.TrimSpace(f.Q); q != "" {
-		if !textMatch(it, q) {
+	for _, axis := range f.NotEmpty {
+		if !hasValue(it, axis) {
 			return false
 		}
 	}
 	return true
+}
+
+// The axes NotEmpty can name, spelled as in the web's not_empty list.
+const (
+	AxisAssignee    = "assignee"
+	AxisReporter    = "reporter"
+	AxisPriority    = "priority"
+	AxisLabels      = "labels"
+	AxisComponents  = "components"
+	AxisFixVersions = "fix_versions"
+	AxisSprint      = "sprint"
+)
+
+func hasValue(it Issue, axis string) bool {
+	switch axis {
+	case AxisAssignee:
+		return hasAssignee(it)
+	case AxisReporter:
+		return anyText(it.ReporterID, it.ReporterEmail, it.Reporter)
+	case AxisPriority:
+		return anyText(it.PriorityID, it.Priority)
+	case AxisLabels:
+		return len(it.Labels) > 0
+	case AxisComponents:
+		return len(it.Components) > 0
+	case AxisFixVersions:
+		return len(it.FixVersions) > 0
+	case AxisSprint:
+		return anyText(it.SprintID, it.SprintState)
+	}
+	return false
+}
+
+func anyText(values ...string) bool {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func effectiveCategory(sc string) string {
@@ -130,9 +173,7 @@ func effectiveCategory(sc string) string {
 }
 
 func hasAssignee(it Issue) bool {
-	return strings.TrimSpace(it.AssigneeID) != "" ||
-		strings.TrimSpace(it.AssigneeEmail) != "" ||
-		strings.TrimSpace(it.Assignee) != ""
+	return anyText(it.AssigneeID, it.AssigneeEmail, it.Assignee)
 }
 
 func matchPerson(want []string, email, name, id string) bool {
@@ -147,30 +188,6 @@ func matchPerson(want []string, email, name, id string) bool {
 	return false
 }
 
-func textMatch(it Issue, q string) bool {
-	needle := strings.ToLower(q)
-	hay := strings.ToLower(strings.Join([]string{
-		it.Key, it.Project, it.Status, it.Type, it.Priority,
-		it.Assignee, it.AssigneeEmail, it.Reporter,
-		strings.Join(it.Labels, " "),
-	}, " "))
-	if strings.Contains(hay, needle) {
-		return true
-	}
-	// Compact key form (nma123).
-	compact := func(s string) string {
-		var b strings.Builder
-		for _, r := range strings.ToLower(s) {
-			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-				b.WriteRune(r)
-			}
-		}
-		return b.String()
-	}
-	nk := compact(needle)
-	return nk != "" && strings.Contains(compact(it.Key), nk)
-}
-
 func inRange(iso string, kind calendar.Kind, from, to *string, z calendar.Zone) bool {
 	return calendar.InRange(iso, kind, derefRange(from), derefRange(to), z)
 }
@@ -180,6 +197,10 @@ func derefRange(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+func idOrName(want []string, id, name string) bool {
+	return (id != "" && containsFold(want, id)) || containsFold(want, name)
 }
 
 func containsFold(have []string, want string) bool {

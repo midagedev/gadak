@@ -47,7 +47,7 @@ const TRIAGE_DS = {
     sql: 'select status_category, count(*) as n from issues_full group by 1 order by 1',
   },
   top_open: {
-    sql: "select key, priority_rank, summary from issues_full where status_category != 'done' order by priority_rank, updated_at desc limit 8",
+    sql: "select key, priority_rank, summary from issues_full where status_category != 'done' order by priority_rank = 0, priority_rank, updated_at desc limit 8",
   },
   monthly_opened: {
     sql: "select strftime('%s', substr(created_at, 1, 7) || '-01') as t, count(*) as n from issues_full where created_at >= date('now', '-11 months') group by 1 order by 1",

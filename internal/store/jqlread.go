@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"strings"
 
 	"github.com/midagedev/gadak/internal/jql"
@@ -30,14 +31,18 @@ func narrowAxes(f jql.Filter) []narrowAxis {
 		}
 		return false
 	}
-	assignee := f.Unassigned || has(f.AssigneeEmail, f.AssigneeEmailNot)
-	reporter := has(f.ReporterEmail, f.ReporterEmailNot)
+	assignee := f.Unassigned || has(f.AssigneeEmail, f.AssigneeEmailNot) || slices.Contains(f.NotEmpty, jql.AxisAssignee)
+	reporter := has(f.ReporterEmail, f.ReporterEmailNot) || slices.Contains(f.NotEmpty, jql.AxisReporter)
+	priority := has(f.Priority, f.PriorityNot) || slices.Contains(f.NotEmpty, jql.AxisPriority)
 	all := []narrowAxis{
 		{"project_key", has(f.JiraProject, f.JiraProjectNot), func(it *jql.Issue, v string) { it.Project = v }},
 		{"status_category", has(f.StatusCategory, f.StatusCategoryNot), func(it *jql.Issue, v string) { it.StatusCategory = v }},
 		{"status", has(f.Status, f.StatusNot), func(it *jql.Issue, v string) { it.Status = v }},
+		{"status_id", has(f.Status, f.StatusNot), func(it *jql.Issue, v string) { it.StatusID = v }},
 		{"issue_type", has(f.IssueType, f.IssueTypeNot), func(it *jql.Issue, v string) { it.Type = v }},
-		{"priority", has(f.Priority, f.PriorityNot), func(it *jql.Issue, v string) { it.Priority = v }},
+		{"issue_type_id", has(f.IssueType, f.IssueTypeNot), func(it *jql.Issue, v string) { it.TypeID = v }},
+		{"priority", priority, func(it *jql.Issue, v string) { it.Priority = v }},
+		{"priority_id", priority, func(it *jql.Issue, v string) { it.PriorityID = v }},
 		{"assignee", assignee, func(it *jql.Issue, v string) { it.Assignee = v }},
 		{"assignee_email", assignee, func(it *jql.Issue, v string) { it.AssigneeEmail = v }},
 		{"assignee_id", assignee, func(it *jql.Issue, v string) { it.AssigneeID = v }},
@@ -58,7 +63,15 @@ func narrowAxes(f jql.Filter) []narrowAxis {
 
 // narrowed is f with only the clauses that narrowAxes covers.
 func narrowed(f jql.Filter) jql.Filter {
+	var notEmpty []string
+	for _, axis := range f.NotEmpty {
+		switch axis {
+		case jql.AxisAssignee, jql.AxisReporter, jql.AxisPriority:
+			notEmpty = append(notEmpty, axis)
+		}
+	}
 	return jql.Filter{
+		NotEmpty:    notEmpty,
 		JiraProject: f.JiraProject, JiraProjectNot: f.JiraProjectNot,
 		StatusCategory: f.StatusCategory, StatusCategoryNot: f.StatusCategoryNot,
 		Status: f.Status, StatusNot: f.StatusNot,
@@ -77,13 +90,27 @@ func narrowed(f jql.Filter) jql.Filter {
 // and only rows that hold accepted values are read in full (GDK-2102). The
 // rules for case, blanks and categories stay in jql.Match: SQL only ever
 // compares a column with values that came out of it, and every row that is
-// read is matched again with the whole filter.
+// read is matched again with the whole filter, except Q, which only the
+// full-text index can answer.
 func (db *DB) IssueLitesMatching(ctx context.Context, f jql.Filter) ([]IssueLite, error) {
 	where, args, err := db.narrowIssues(ctx, f)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.issueLites(ctx, issueLiteSelect+where+` ORDER BY it.updated_at DESC, it.rowid DESC`, args...)
+	const newestFirst = ` ORDER BY it.updated_at DESC, it.rowid DESC`
+	var rows []IssueLite
+	if strings.TrimSpace(f.Q) == "" {
+		rows, err = db.issueLites(ctx, issueLiteSelect+where+newestFirst, args...)
+	} else {
+		if where == "" {
+			where = ` WHERE 1`
+		}
+		err = eachFTSQuery(f.Q, func(match string) (err error) {
+			rows, err = db.issueLites(ctx, issueLiteSelect+where+` AND it.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)`+newestFirst,
+				append(slices.Clone(args), match)...)
+			return err
+		})
+	}
 	if err != nil {
 		return nil, err
 	}

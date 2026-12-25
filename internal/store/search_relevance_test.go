@@ -163,8 +163,8 @@ func TestSearchRelevanceKeySurvivesLimit(t *testing.T) {
 	if !found {
 		t.Fatalf("REL-140 dropped under limit=2: keys=%v pages=%d total=%d", res.Keys, len(res.Pages), res.Total)
 	}
-	if res.Total > 2 {
-		t.Fatalf("total = %d, want <= 2 (limit still applies after key reservation)", res.Total)
+	if n := len(res.Keys) + len(res.Pages); n > 2 {
+		t.Fatalf("%d hits, want <= 2 (limit still applies after key reservation)", n)
 	}
 }
 

@@ -365,6 +365,15 @@ describe('applyFilters', () => {
     expect(applyFilters(labeled, { labels: ['c'] })).toEqual([])
     expect(applyFilters(labeled, { labels_not: ['a'] }).map((i) => i.issue_key)).toEqual(['STD-74'])
   })
+
+  it("leaves out rows whose field is empty when a view from JQL's != asks for it", () => {
+    const some = [issue({ issue_key: 'STD-73', labels: ['a'], assignee_id: 'acct-1' }), issue({ issue_key: 'STD-74' })]
+    for (const axis of ['labels', 'assignee']) {
+      expect(unsupportedAxes({ not_empty: [axis] })).toEqual([])
+      expect(applyFilters(some, { not_empty: [axis] }).map((i) => i.issue_key)).toEqual(['STD-73'])
+    }
+    expect(unsupportedAxes({ not_empty: ['labels', 'components'] })).toEqual(['not_empty'])
+  })
 })
 
 describe('buildList', () => {

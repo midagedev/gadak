@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -104,6 +105,9 @@ func TestListDefaultIsOpenSortedByPriorityRank(t *testing.T) {
 		rank, err := strconv.Atoi(strings.Split(ln, "\t")[2])
 		if err != nil {
 			t.Fatalf("priority_rank column is not an integer in %q:\n%s", ln, out)
+		}
+		if rank == 0 {
+			rank = math.MaxInt // no priority: last, not first
 		}
 		if rank < prev {
 			t.Fatalf("priority_rank went %d → %d down the rows — the sort is broken:\n%s", prev, rank, out)

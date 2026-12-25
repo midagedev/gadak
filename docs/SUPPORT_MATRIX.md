@@ -126,7 +126,8 @@ Markers:
     origin is not queried, so the subset is the same on every origin.
 
 [^8]: Same in-memory evaluation; a clause over a column Linear does not
-    populate matches nothing rather than erroring.
+    populate matches nothing rather than erroring. A project key or a person
+    that the mirror does not hold is named as not applied.
 
 [^9]: Comments mirror with the issue (`internal/sync/sync.go:1320`).
 

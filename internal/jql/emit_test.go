@@ -64,7 +64,12 @@ func TestEmitNamesASortJiraCannotTake(t *testing.T) {
 		{"keys", "updated", true},
 	} {
 		jql, omitted := Emit(Filter{}, Display{Sort: tc.sort, Dir: "asc"}, EmitOpts{})
-		if want := "ORDER BY " + tc.field + " ASC"; jql != want {
+		// Rank 1 first is Highest first, which JQL calls DESC.
+		dir := " ASC"
+		if tc.sort == "priority" {
+			dir = " DESC"
+		}
+		if want := "ORDER BY " + tc.field + dir; jql != want {
 			t.Errorf("sort %s: jql %q, want %q", tc.sort, jql, want)
 		}
 		named := false

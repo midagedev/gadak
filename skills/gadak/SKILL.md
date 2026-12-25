@@ -332,7 +332,7 @@ Each connection carries the identity of your own session in the table `me`
 you never have to know who you are:
 
 ```sql
-SELECT key, status, priority, summary FROM my_open ORDER BY priority_rank;
+SELECT key, status, priority, summary FROM my_open ORDER BY priority_rank = 0, priority_rank;
 SELECT key, status, assignee, summary FROM handed_off;
 ```
 
@@ -365,7 +365,7 @@ row, `--csv` is header plus CSV.
 -- gadak assign accepts that accountId (or the display name) when email is hidden; ambiguous names are refused with the candidates.
 SELECT key, status, priority, summary FROM issues_full
 WHERE assignee_email = 'dana@example.com' AND status_category != 'done'
-ORDER BY priority_rank, updated_at DESC;
+ORDER BY priority_rank = 0, priority_rank, updated_at DESC;
 
 -- What regressed (reopens are the highest-signal quality metric here)
 SELECT key, summary, reopen_count, reopen_reason FROM issues_full
@@ -413,7 +413,7 @@ WHERE c.author = 'Dana Whitfield' ORDER BY c.created_at DESC LIMIT 20;
 SELECT key, summary, sprint_id, sprint_name
 FROM issues_full
 WHERE sprint_state = 'active' AND status_category != 'done'
-ORDER BY priority_rank, updated_at DESC;
+ORDER BY priority_rank = 0, priority_rank, updated_at DESC;
 
 -- What blocks one issue (links are stored from both ends: the blocked issue
 -- carries the inward row, the blocker the outward one)
@@ -425,7 +425,7 @@ WHERE i.key = 'NMA-24' AND l.type = 'Blocks' AND l.direction = 'inward';
 
 -- Everything under one epic (epic_key is derived: nearest level-1 ancestor)
 SELECT key, status_category, priority_rank, summary FROM issues_full
-WHERE epic_key = 'NMB-194' ORDER BY status_category, priority_rank, key;
+WHERE epic_key = 'NMB-194' ORDER BY status_category, priority_rank = 0, priority_rank, key;
 ```
 
 Blockers both ways, duplicate networks, open work per component or per epic,
@@ -437,7 +437,7 @@ duplicates", "Epics, components, and due dates").
 
 `gadak list` is the default open-issues read — run it before writing any
 query. Every issue with `status_category != 'done'`, highest
-`priority_rank` first, `updated_at` newest first as the tiebreak, 30 rows.
+`priority_rank` first and issues without a priority last, `updated_at` newest first as the tiebreak, 30 rows.
 Both `priority` and `priority_rank` are in the output so the ordering can
 be checked without a second query. `--limit N`, `--json`, `--csv`,
 `--no-header` behave like `gadak sql`; `--all` includes done issues.
@@ -469,7 +469,7 @@ command on stderr. This is a report, not occupancy — claiming still goes
 through the origin (`gadak claim`).
 
 ```bash
-gadak recipes save next "select key, priority_rank, status, round(julianday('now') - julianday(status_changed_at), 1) as age_days, summary from issues_full where status_category != 'done' order by priority_rank, updated_at desc limit 10"
+gadak recipes save next "select key, priority_rank, status, round(julianday('now') - julianday(status_changed_at), 1) as age_days, summary from issues_full where status_category != 'done' order by priority_rank = 0, priority_rank, updated_at desc limit 10"
 gadak next                          # saved recipe, or the built-in default
 gadak pick                          # same command, the changelog's name
 gadak recipes run next --json       # the runner: still an error when unsaved
@@ -496,8 +496,11 @@ G1/G10).
 `gadak search "…"` is the shortcut when a query is overkill; `--json` includes a
 `pages` array, and every hit says which field matched. If the user pastes Jira
 JQL or a navigator URL, use `gadak search --jql '…'` (or pass the URL as the
-query). Clauses the subset cannot express are printed on stderr and must be
-repeated to the user — do not pretend the list is what Jira would have shown.
+query). Clauses the subset cannot express, or applies only roughly, are printed
+on stderr and must be repeated to the user — do not pretend the list is what
+Jira would have shown. When no clause can be applied the command fails.
+`total` in `--json` counts every match; `truncated: true`, and a stderr line
+such as `20 of 368`, say that `--limit` cut the list.
 
 Search covers labels as well as titles, bodies and comments — an issue whose
 only signal is a label comes back, and `--json` attributes it to field
@@ -506,9 +509,9 @@ queries of two or more runes match inside a compound (`결제` hits
 `간편결제`). A Latin word or key written straight against CJK (`NMB-110` in
 `追跡issueはNMB-110で`) still matches — a hidden index column re-indexes the
 runs the tokenizer would swallow. English middles still miss (`ency` does
-not hit a title that is only `idempotency`). JQL `project NOT IN (KEY, …)`
-applies; `status NOT IN`
-does not (`cannot apply JQL — status not in … (only = and IN)`). Prefer
+not hit a title that is only `idempotency`). JQL `!=` and `NOT IN` leave out
+issues whose field is empty, as in Jira; add `OR <field> is EMPTY` to keep
+them. In JQL times `m` is minutes and `M` is months. Prefer
 `status_category` / `status_id` in SQL — never `status = 'In Progress'`.
 
 To put the human on a view, do not describe the filters — set them:

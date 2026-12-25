@@ -14,7 +14,8 @@ into the search box), not this file. The subset that path accepts is not
 function-free either: `currentUser()` on `assignee`/`reporter`, `sprint in
 openSprints()`, and `now()` / `startOfDay()` / `endOfDay()` inside `created` /
 `updated` / `due` / `resolved` comparisons all compile. Anything past that
-list is skipped with a notice on stderr — never silently re-matched.
+list is skipped with a notice on stderr — never silently re-matched — and a
+query of which nothing is left is refused.
 
 Every recipe also runs against the demo snapshot in a plain browser tab, no
 install, no account: [open the epic `GROUP BY` in Datasette
@@ -90,7 +91,7 @@ the identity of the last command that opened the store for writing.)
 -- Assigned to me, not finished. status_category, never a status name.
 SELECT key, status, priority, summary
 FROM my_open
-ORDER BY priority_rank, updated_at DESC;
+ORDER BY priority_rank = 0, priority_rank, updated_at DESC;
 ```
 
 ```sql
@@ -169,7 +170,7 @@ left join issues_full t on t.key = l.target_key
 where l.type = 'Blocks' and l.direction = 'inward'
   and i.status_category != 'done'
   and (t.status_category is null or t.status_category != 'done')
-order by i.priority_rank, i.key
+order by i.priority_rank = 0, i.priority_rank, i.key
 ```
 
 **The duplicates network** — stored like any other link, and the `inward`
@@ -528,7 +529,7 @@ With `demo-dana` (Dana Whitfield) this is 60 rows on the snapshot, the
 quietest at ~90 days.
 
 **Priority distribution — is priority carrying information?** Open issues
-by `priority_rank` (1 = most urgent, 0 = unset), the display `priority`
+by `priority_rank` (1 = most urgent, 0 = unset, so it sorts last), the display `priority`
 joined for reading only. No threshold in the SQL — the reader judges: when
 one rank holds most rows, priority is a label, not an order, and every
 sort-by-priority is sorting by noise:
@@ -539,7 +540,7 @@ select priority_rank, priority, count(*) as issues,
 from issues_full
 where status_category != 'done'
 group by priority_rank
-order by priority_rank
+order by priority_rank = 0, priority_rank
 ```
 
 On the snapshot Medium holds 53.5% of the 368 open issues.
@@ -566,7 +567,7 @@ left join issues_full t on t.key = l.target_key
 where l.type = 'Blocks' and l.direction = 'inward'
   and i.status_category != 'done'
   and (t.status_category is null or t.status_category != 'done')
-order by i.priority_rank, i.key
+order by i.priority_rank = 0, i.priority_rank, i.key
 ```
 
 Five pairs on the snapshot; NMA-26 has sat in progress unassigned for ~68
@@ -783,7 +784,7 @@ from issues_full
 where sprint_state = 'active'
   and assignee_id = '<id from the person lookup>'
   and status_category != 'done'
-order by priority_rank, updated_at desc
+order by priority_rank = 0, priority_rank, updated_at desc
 ```
 
 ## Epics, components, and due dates
@@ -798,7 +799,7 @@ story); `epic_key` is the epic either way:
 select key, status_category, priority_rank, summary
 from issues_full
 where epic_key = 'NMB-194'
-order by status_category, priority_rank, key
+order by status_category, priority_rank = 0, priority_rank, key
 ```
 
 **Open work per epic** — the roll-up of that drill-down, biggest first:
@@ -938,7 +939,7 @@ a header row first — skip it (`tail -n +2`), or that word becomes a key. Selec
 gadak sql --no-header "select i.key
 from issues_full i, json_each(i.labels) l
 where json_valid(i.labels) and l.value = 'batch' and i.status_category != 'done'
-order by i.priority_rank, i.updated_at desc" | gadak views open --keys -
+order by i.priority_rank = 0, i.priority_rank, i.updated_at desc" | gadak views open --keys -
 ```
 
 ---

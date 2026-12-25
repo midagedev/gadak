@@ -96,9 +96,9 @@ func TestViewsPartialViewSaysSoOnListAndOpen(t *testing.T) {
 	if err := db.PutSavedView(context.Background(), store.SavedView{
 		ID:   "cli-partial",
 		Name: "partial queue",
-		Config: json.RawMessage(`{"filters":{},"display":{"sort":"priority"},` +
-			`"jql":"statusCategory != Done ORDER BY priority",` +
-			`"applied":["ORDER BY"],"unsupported":["statusCategory != Done (only = and IN)"]}`),
+		Config: json.RawMessage(`{"filters":{"jira_project":["NMB"]},"display":{"sort":"priority"},` +
+			`"jql":"project = NMB AND statusCategory != Done ORDER BY priority",` +
+			`"applied":["project","ORDER BY"],"unsupported":["statusCategory != Done (only = and IN)"]}`),
 	}); err != nil {
 		t.Fatal(err)
 	}

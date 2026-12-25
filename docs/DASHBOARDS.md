@@ -170,7 +170,7 @@ is silently 0 rows on a Korean account:
 | instead of | use |
 |---|---|
 | `status = 'In Progress'` | `status_category = 'inprogress'` |
-| `priority = 'High'` | `priority_rank` (0..4, lower = more urgent) |
+| `priority = 'High'` | `priority_rank` (1 = most urgent, 0 = unset) |
 | `issuetype = 'Bug'` | `issue_type_id` |
 
 A display-name query still answers — with zero rows and a `warning`, so the

@@ -20,6 +20,12 @@ export function looksLikeJql(raw: string): boolean {
   return orderByRe.test(s)
 }
 
+/** Every clause was refused: applying the result would show every issue.
+ *  A sort is not a clause. Twin of jql.Result.NothingApplied. */
+export function nothingApplied(res: { applied?: string[] | null; unsupported?: string[] | null }): boolean {
+  return (res.unsupported ?? []).length > 0 && (res.applied ?? []).every((a) => a === 'ORDER BY')
+}
+
 export function extractJql(raw: string): { jql: string; filterId: string; isUrl: boolean } {
   const s = raw.trim()
   if (!s) return { jql: '', filterId: '', isUrl: false }

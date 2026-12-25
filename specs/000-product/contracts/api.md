@@ -205,11 +205,19 @@ Page detail: PageLite plus `body_adf`, `comments[]`, and `body_text` (the ADF bo
 
 Parse a JQL string or a Jira navigator URL into the same filter object the UI
 serializes into the hash. The parser is the documented subset in
-`internal/jql`: AND of `=`, `IN`, `IS EMPTY`, date comparisons, `text ~`,
-`currentUser()`, and `ORDER BY`. Clauses outside the subset are listed in
-`unsupported` and are never applied.
+`internal/jql`: AND of `=`, `!=`, `IN`, `NOT IN`, `IS EMPTY`, date comparisons,
+`text ~`, `currentUser()`, and `ORDER BY`. A clause outside the subset is listed
+in `unsupported` and is not applied; one that could only be applied roughly
+(`summary ~` as a search of all text) is applied and listed there with what was
+done. When `applied` holds nothing but `ORDER BY` and `unsupported` is not
+empty, the filter would show every issue: the caller refuses.
 
-GET takes `?q=` and optional `?email=` (for `currentUser()`). POST takes
+`!=` and `NOT IN` set the `_not` twin and add the axis to `not_empty`, because
+JQL leaves out issues whose field is empty. A date bound is a day
+(`YYYY-MM-DD`) or, for a time, a UTC instant.
+
+GET takes `?q=` and optional `?email=` (for `currentUser()`, in place of the
+workspace's own identity). POST takes
 `{"input","email"}`. Empty input is `400 jql_required`. A saved-filter URL
 (`?filter=123` with no `jql=`) answers `200` with `error: "filter_id"` — the
 id is not in the mirror.

@@ -89,6 +89,13 @@ export interface ViewFilters {
    */
   parent: string[]
   /**
+   * Axes whose field must hold a value (keys of NOT_EMPTY_FIELDS). URL `ne`.
+   * JQL's != and `not in` leave out rows whose field is empty; an exclude chip
+   * keeps them, so a JQL exclusion sets this beside the `_not` twin.
+   * Mirrors jql.Filter.NotEmpty.
+   */
+  not_empty: string[]
+  /**
    * Discovered custom-field axes, keyed by spec alias. Which axes exist comes
    * from bootstrap field_specs, not from this schema — a board that uses 30
    * fields gets 30 possible axes, one that uses 2 gets 2. Serialized as
@@ -108,7 +115,8 @@ export interface ViewFilters {
    */
   mine: boolean
   delegated: boolean
-  // Date ranges (ISO date, inclusive). null = unset
+  // Date ranges, inclusive. A bound is a day (YYYY-MM-DD) or, from JQL, a UTC
+  // time. null = unset
   created_from: string | null
   created_to: string | null
   updated_from: string | null
@@ -339,11 +347,25 @@ export const MULTI_FIELDS = [
   'source_project',
   'keys',
   'parent',
+  'not_empty',
 ] as const
 export type MultiField = (typeof MULTI_FIELDS)[number]
 
 /** Serialized as a multi-value param but not offered as a facet picker. */
-const HIDDEN_MULTI: ReadonlySet<MultiField> = new Set(['keys', 'parent'])
+const HIDDEN_FIELDS = ['keys', 'parent', 'not_empty'] as const
+type HiddenField = (typeof HIDDEN_FIELDS)[number]
+export const HIDDEN_MULTI: ReadonlySet<MultiField> = new Set(HIDDEN_FIELDS)
+
+/** The values `not_empty` takes, and the filter field whose name each one shows. */
+export const NOT_EMPTY_FIELDS = {
+  assignee: 'assignee_email',
+  reporter: 'reporter_email',
+  priority: 'priority',
+  labels: 'labels',
+  components: 'components',
+  fix_versions: 'fix_versions',
+  sprint: 'sprint_ids',
+} as const satisfies Record<string, MultiField>
 
 /* ── Multi-value negation axes (GDK-438, extended to every visible axis by
  *  GDK-771) ──
@@ -357,7 +379,7 @@ const HIDDEN_MULTI: ReadonlySet<MultiField> = new Set(['keys', 'parent'])
  *  The base/twin/URL-key maps are all derived from this one list.
  */
 export const NEGATABLE_MULTI = MULTI_FIELDS.filter(
-  (f): f is Exclude<MultiField, 'keys' | 'parent'> => !HIDDEN_MULTI.has(f),
+  (f): f is Exclude<MultiField, HiddenField> => !HIDDEN_MULTI.has(f),
 )
 export type NegatableField = (typeof NEGATABLE_MULTI)[number]
 export type NegationField = `${NegatableField}_not`
@@ -494,6 +516,7 @@ export function emptyFilters(): ViewFilters {
     deploy_state_not: [],
     keys: [],
     parent: [],
+    not_empty: [],
     fields: {},
     reopened: false,
     unassigned: false,
@@ -655,6 +678,7 @@ const MULTI_KEY = {
   source_project: 'spj',
   keys: 'ks',
   parent: 'pk',
+  not_empty: 'ne',
 } as const satisfies Record<MultiField, string>
 
 /**

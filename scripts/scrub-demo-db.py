@@ -201,6 +201,9 @@ def rebuild_fts(con: sqlite3.Connection, ddl: str) -> None:
         LEFT JOIN pages p ON p.item_id = i.id
         """
     ).fetchall()
+    # Indexed in NFC, as store.FTSRow does.
+    nfc = lambda s: unicodedata.normalize("NFC", s or "")
+    rows = [(r, nfc(t), nfc(b), nfc(c), nfc(l)) for r, t, b, c, l in rows]
     con.executemany(
         "INSERT INTO items_fts (rowid, title, labels, body_text, comments_text, cjk_bigram, script_runs) "
         "VALUES (?, ?, ?, ?, ?, ?, ?)",

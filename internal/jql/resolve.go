@@ -4,7 +4,8 @@ import "strings"
 
 // ResolvePeople replaces assignee/reporter display names and account ids
 // with the matched person's account id (email fallback). Unresolved values
-// move to Unsupported rather than silently matching nothing. currentUser()
+// move to Unsupported rather than silently matching nothing, and a clause
+// with no value left is no longer Applied. currentUser()
 // becomes me, which this wrapper treats as an email.
 //
 // Prefer ResolveIdentity when the configured account id is known.
@@ -23,8 +24,40 @@ func ResolveIdentity(res *Result, people []Person, me Identity) {
 	res.Filters.ReporterEmail = resolveList(res.Filters.ReporterEmail, people, me, "reporter", &res.Unsupported)
 	// Negation twins resolve identically (GDK-771): "assignee not in
 	// (currentUser())" must exclude the same person the include form selects.
+	hadAssigneeNot, hadReporterNot := len(res.Filters.AssigneeEmailNot), len(res.Filters.ReporterEmailNot)
 	res.Filters.AssigneeEmailNot = resolveList(res.Filters.AssigneeEmailNot, people, me, "assignee", &res.Unsupported)
 	res.Filters.ReporterEmailNot = resolveList(res.Filters.ReporterEmailNot, people, me, "reporter", &res.Unsupported)
+	f := &res.Filters
+	if hadAssigneeNot > 0 && len(f.AssigneeEmailNot) == 0 {
+		res.dropNotEmpty(AxisAssignee)
+	}
+	if hadReporterNot > 0 && len(f.ReporterEmailNot) == 0 {
+		res.dropNotEmpty(AxisReporter)
+	}
+	if len(f.AssigneeEmail)+len(f.AssigneeEmailNot) == 0 && !f.Unassigned && !hasFold(f.NotEmpty, AxisAssignee) {
+		res.Applied = without(res.Applied, "assignee")
+	}
+	if len(f.ReporterEmail)+len(f.ReporterEmailNot) == 0 && !hasFold(f.NotEmpty, AxisReporter) {
+		res.Applied = without(res.Applied, "reporter")
+	}
+}
+
+// dropNotEmpty takes back what a dropped != brought with it, unless the query
+// also says IS NOT EMPTY.
+func (r *Result) dropNotEmpty(axis string) {
+	if !hasFold(r.statedNotEmpty, axis) {
+		r.Filters.NotEmpty = without(r.Filters.NotEmpty, axis)
+	}
+}
+
+func without(list []string, drop string) []string {
+	out := make([]string, 0, len(list))
+	for _, v := range list {
+		if v != drop {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func resolveList(vals []string, people []Person, me Identity, field string, unsupported *[]string) []string {

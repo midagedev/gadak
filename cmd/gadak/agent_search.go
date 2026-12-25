@@ -15,6 +15,7 @@ import (
 	"github.com/midagedev/gadak/internal/config"
 	"github.com/midagedev/gadak/internal/jql"
 	"github.com/midagedev/gadak/internal/store"
+	"github.com/midagedev/gadak/internal/sync"
 )
 
 func cmdSearch(args []string) error {
@@ -68,9 +69,9 @@ func cmdSearch(args []string) error {
 	if err != nil {
 		return err
 	}
-	// res.Total is the count this command's own --json reports and the one
-	// the web client posts (filters.svelte.ts passes res.total) — same input,
-	// same row on both surfaces.
+	// res.Total counts every match, so the CLI, MCP and the web client
+	// (filters.svelte.ts passes res.total) record the same number whatever
+	// their limits.
 	recordSearchBestEffort(db, query, res.Total)
 	// Best match first: lookup preserves the order Search ranked the keys in.
 	lites, err := lookup(db, res.Keys)
@@ -90,6 +91,7 @@ func cmdSearch(args []string) error {
 			fmt.Fprintln(os.Stderr, hint)
 		}
 	}
+	noteCut(len(res.Keys)+len(res.Pages), res.Total)
 	if *asJSON {
 		pages := res.Pages
 		if pages == nil {
@@ -97,6 +99,9 @@ func cmdSearch(args []string) error {
 		}
 		body := map[string]any{
 			"total": res.Total, "issues": jsonList(lites), "pages": pages, "matches": matches,
+		}
+		if res.Truncated {
+			body["truncated"] = true
 		}
 		if *explain {
 			ex := res.Explain
@@ -110,6 +115,13 @@ func cmdSearch(args []string) error {
 	}
 	printSearchText(lites, res.Pages, matches, res.Explain, *explain, res.ElapsedMS)
 	return nil
+}
+
+// noteCut says on stderr that a list stops before its end.
+func noteCut(shown, total int) {
+	if total > shown {
+		fmt.Fprintf(os.Stderr, "%d of %d — raise --limit for more\n", shown, total)
+	}
 }
 
 // stdoutIsTerminal reports whether stdout is a character device. Search uses
@@ -196,8 +208,8 @@ func formatSearchExplain(e store.SearchExplain) string {
 }
 
 func searchJQL(query string, limit int, asJSON, emitOnly, force bool) error {
-	opts := jql.Opts{Email: configuredEmail()}
-	parsed := jql.Parse(query, opts)
+	me := configuredIdentity()
+	parsed := jql.Parse(query, jql.Opts{Email: me.Email, AccountID: me.AccountID})
 	if parsed.Error == jql.ErrNotJQL && !force {
 		return fmt.Errorf("not JQL: %s", parsed.Message)
 	}
@@ -219,14 +231,9 @@ func searchJQL(query string, limit int, asJSON, emitOnly, force bool) error {
 	defer db.Close()
 	warnIfStale(db)
 
-	// People first, from the narrow projection: the emit-only path (and a
-	// JQL that resolves to nothing) never needs the full row set this way
-	// (GDK-748).
-	peopleRows, err := db.QueryActorPeople(context.Background())
-	if err != nil {
+	if err := db.ResolveJQL(context.Background(), &parsed, me); err != nil {
 		return err
 	}
-	jql.ResolvePeople(&parsed, store.ActorPeople(peopleRows), opts.Email)
 
 	if emitOnly {
 		if asJSON {
@@ -238,7 +245,7 @@ func searchJQL(query string, limit int, asJSON, emitOnly, force bool) error {
 		warnJQL(parsed)
 		return nil
 	}
-	if len(parsed.Applied) == 0 && len(parsed.Unsupported) > 0 {
+	if parsed.NothingApplied() {
 		return fmt.Errorf("cannot apply JQL — %s", strings.Join(parsed.Unsupported, "; "))
 	}
 
@@ -247,13 +254,14 @@ func searchJQL(query string, limit int, asJSON, emitOnly, force bool) error {
 		return err
 	}
 	store.SortDisplay(matched, parsed.Display)
-	if limit > 0 && len(matched) > limit {
+	total := len(matched)
+	if limit > 0 && total > limit {
 		matched = matched[:limit]
 	}
-	// len(matched) is the total this path's own --json reports, post-cap —
-	// record the same number. --emit returned above before any matching ran.
-	recordSearchBestEffort(db, query, len(matched))
+	// --emit returned above before any matching ran.
+	recordSearchBestEffort(db, query, total)
 	warnJQL(parsed)
+	noteCut(len(matched), total)
 	if len(matched) == 0 {
 		// GDK-1612: the text-search path's scope verdict, same rule here — a
 		// JQL naming `key = D1-8228` on a workspace that never mirrors D1 gets
@@ -264,14 +272,18 @@ func searchJQL(query string, limit int, asJSON, emitOnly, force bool) error {
 	}
 
 	if asJSON {
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{
-			"total":       len(matched),
+		body := map[string]any{
+			"total":       total,
 			"issues":      jsonList(matched),
 			"pages":       []store.PageLite{},
 			"jql":         parsed.JQL,
 			"applied":     jsonList(parsed.Applied),
 			"unsupported": jsonList(parsed.Unsupported),
-		})
+		}
+		if len(matched) < total {
+			body["truncated"] = true
+		}
+		return json.NewEncoder(os.Stdout).Encode(body)
 	}
 	printSearchText(matched, nil, nil, nil, false, 0)
 	return nil
@@ -281,15 +293,15 @@ func warnJQL(parsed jql.Result) {
 	if len(parsed.Unsupported) == 0 {
 		return
 	}
-	fmt.Fprintf(os.Stderr, "warning: JQL skipped %s\n", strings.Join(parsed.Unsupported, "; "))
+	fmt.Fprintf(os.Stderr, "warning: JQL not applied as written: %s\n", strings.Join(parsed.Unsupported, "; "))
 }
 
-func configuredEmail() string {
+func configuredIdentity() jql.Identity {
 	cfg, err := config.Load()
-	if err != nil || cfg == nil {
-		return ""
+	if err != nil {
+		return jql.Identity{}
 	}
-	return cfg.Email
+	return sync.IdentityFromConfig(cfg)
 }
 
 /* ── writes ── */

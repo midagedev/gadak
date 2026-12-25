@@ -71,6 +71,9 @@ func (z Zone) locOrLocal() *time.Location {
 	return z.loc
 }
 
+// Location is the zone as the time package takes it.
+func (z Zone) Location() *time.Location { return z.locOrLocal() }
+
 // Name is the IANA / Local identifier Explain reports.
 func (z Zone) Name() string {
 	return z.locOrLocal().String()
@@ -114,7 +117,8 @@ func Day(raw string, kind Kind, z Zone) (string, bool) {
 	return t.In(z.locOrLocal()).Format("2006-01-02"), true
 }
 
-// InRange is an inclusive YYYY-MM-DD compare after Day.
+// InRange is an inclusive compare. A bound is a day (YYYY-MM-DD, compared
+// after Day) or, on an Instant, a UTC time as FormatInstant writes it.
 // An empty raw fails when any bound is set; with no bounds it still passes.
 func InRange(raw string, kind Kind, from, to string, z Zone) bool {
 	if strings.TrimSpace(raw) == "" {
@@ -124,13 +128,46 @@ func InRange(raw string, kind Kind, from, to string, z Zone) bool {
 	if !ok {
 		return false
 	}
-	if from != "" && day < from {
-		return false
+	return (from == "" || compareBound(raw, day, kind, from, z) >= 0) &&
+		(to == "" || compareBound(raw, day, kind, to, z) <= 0)
+}
+
+func compareBound(raw, day string, kind Kind, bound string, z Zone) int {
+	if kind == Instant && len(bound) > len("2006-01-02") {
+		at, okAt := instantOf(raw, z)
+		limit, okLimit := parseInstant(bound)
+		if okAt && okLimit {
+			return at.Compare(limit)
+		}
 	}
-	if to != "" && day > to {
-		return false
+	return strings.Compare(day, bound)
+}
+
+// instantOf reads raw as a point in time; a bare day is its first moment in z.
+func instantOf(raw string, z Zone) (time.Time, bool) {
+	raw = strings.TrimSpace(raw)
+	if t, err := time.ParseInLocation("2006-01-02", raw, z.locOrLocal()); err == nil {
+		return t, true
 	}
-	return true
+	return parseInstant(raw)
+}
+
+// FirstMoment and LastMoment are the instants a range bound stands for: a day
+// begins at midnight in z and ends one millisecond before the next.
+func FirstMoment(bound string, z Zone) (time.Time, bool) { return instantOf(bound, z) }
+
+func LastMoment(bound string, z Zone) (time.Time, bool) {
+	t, ok := instantOf(bound, z)
+	if ok && len(bound) == len("2006-01-02") {
+		t = t.AddDate(0, 0, 1).Add(-time.Millisecond)
+	}
+	return t, ok
+}
+
+// FormatInstant is the range bound for a point in time, to the millisecond the
+// origins stamp.
+func FormatInstant(t time.Time) string {
+	return t.UTC().Format("2006-01-02T15:04:05.000Z")
 }
 
 // FormatDay is YYYY-MM-DD of t in z. compileDate uses this so JQL

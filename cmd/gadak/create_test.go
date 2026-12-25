@@ -1565,15 +1565,23 @@ func captureBoth(t *testing.T, fn func() error) (stdout, stderr string, err erro
 	if e != nil {
 		t.Fatal(e)
 	}
+	// Read while fn runs: a pipe holds 64 KB and then blocks the writer.
+	drain := func(r io.Reader) chan string {
+		done := make(chan string, 1)
+		go func() {
+			b, _ := io.ReadAll(r)
+			done <- string(b)
+		}()
+		return done
+	}
+	outC, errC := drain(or), drain(er)
 	saveOut, saveErr := os.Stdout, os.Stderr
 	os.Stdout, os.Stderr = ow, ew
 	err = fn()
 	os.Stdout, os.Stderr = saveOut, saveErr
 	_ = ow.Close()
 	_ = ew.Close()
-	outB, _ := io.ReadAll(or)
-	errB, _ := io.ReadAll(er)
-	return string(outB), string(errB), err
+	return <-outC, <-errC, err
 }
 
 func TestCreateParentLandsInPayload(t *testing.T) {

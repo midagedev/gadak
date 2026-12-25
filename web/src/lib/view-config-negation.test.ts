@@ -98,7 +98,7 @@ describe('GDK-438 serialization round-trip', () => {
   // warned about ("why here and not there"). It was green on the pre-change
   // source; every visible multi axis now has a twin.
   test('negation registry: every visible multi field has a twin, key, and base', () => {
-    expect(NEGATABLE_MULTI).toEqual(MULTI_FIELDS.filter((f) => f !== 'keys' && f !== 'parent'))
+    expect(NEGATABLE_MULTI).toEqual(MULTI_FIELDS.filter((f) => f !== 'keys' && f !== 'parent' && f !== 'not_empty'))
     expect(NEGATION_FIELDS).toEqual(NEGATABLE_MULTI.map((f) => `${f}_not`))
     // Derived URL keys: include key + 'n', the two originals unchanged.
     expect(NEGATION_KEY.jira_project_not).toBe('pjn')
@@ -112,6 +112,7 @@ describe('GDK-438 serialization round-trip', () => {
     // Hidden (non-picker) axes stay include-only.
     expect(negationOf('keys')).toBeNull()
     expect(negationOf('parent')).toBeNull()
+    expect(negationOf('not_empty')).toBeNull()
   })
 
   test('all view param keys stay unique after the twin expansion', () => {

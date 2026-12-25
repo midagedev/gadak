@@ -14,6 +14,7 @@
   import { parseJql } from '../../lib/api'
   import { isHostedDemo } from '../../lib/config'
   import { applyOmniboxAction, classifyOmnibox } from '../../lib/omnibox'
+  import { nothingApplied } from '../../lib/jql'
   import { applyServerSearchOutcome } from '../../lib/server-search'
   import { filters } from '../../stores/filters.svelte'
   import { issues } from '../../stores/issues.svelte'
@@ -265,8 +266,14 @@
         write.toast(res.message || t('filter.jqlParseFailed'), 'error')
         return true
       }
+      if (nothingApplied(res)) {
+        write.toast(t('filter.jqlNothing', { clauses: res.unsupported.join('; ') }), 'error')
+        return true
+      }
       filters.applyJqlResult(res)
       text = res.filters?.q ?? ''
+      // The rows in memory have titles, not bodies; the server has both.
+      if (text) applyServerSearchOutcome(await filters.runServerSearch())
       if (res.unsupported?.length) {
         write.toast(t('filter.jqlPartial', { clauses: res.unsupported.join('; ') }), 'info')
       } else {

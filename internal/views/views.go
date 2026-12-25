@@ -39,6 +39,18 @@ type ListedView struct {
 	Config      json.RawMessage `json:"-"`
 }
 
+// OpenHash is the hash that opens the view. A view whose every JQL clause was
+// refused holds no filter, and opening it would show every issue: refused.
+func (v ListedView) OpenHash() (string, error) {
+	if (jql.Result{Applied: v.Applied, Unsupported: v.Unsupported}).NothingApplied() {
+		return "", fmt.Errorf("nothing in the JQL of view %q can be applied — unsupported: %s", v.Name, strings.Join(v.Unsupported, "; "))
+	}
+	if v.Hash == "" {
+		return "", fmt.Errorf("view %q has no gadak hash — nothing to focus", v.Name)
+	}
+	return v.Hash, nil
+}
+
 // LoadViews lists every resolvable view in the store: synced Jira filters
 // first, then locally saved views. The saved rows are decoded through the same
 // strict parse as HashFromConfig, so a config whose metadata cannot unmarshal

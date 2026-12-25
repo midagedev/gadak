@@ -11,7 +11,7 @@ if ! command -v fzf >/dev/null 2>&1; then
   exit 1
 fi
 rows="$("$GADAK" sql --no-header "select key, summary from issues_full
-where status_category != 'done' order by priority_rank, updated_at desc")"
+where status_category != 'done' order by priority_rank = 0, priority_rank, updated_at desc")"
 key="$(printf '%s\n' "$rows" | fzf --preview "$GADAK issue {1}" | cut -f1)" || true
 [ -n "$key" ] || exit 0
 printf '%s\n' "$key" | "$GADAK" views open --keys - "$@"

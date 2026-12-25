@@ -128,17 +128,13 @@ func insertFTSBatch(ctx context.Context, tx *sql.Tx, after int64, batch int) (n 
 	}
 	rows.Close()
 
-	ins, err := tx.PrepareContext(ctx,
-		`INSERT INTO items_fts (rowid, title, labels, body_text, comments_text, cjk_bigram, script_runs) VALUES (?,?,?,?,?,?,?)`)
+	ins, err := tx.PrepareContext(ctx, FTSInsertSQL)
 	if err != nil {
 		return 0, 0, err
 	}
 	defer ins.Close()
 	for _, r := range loaded {
-		labels := FTSLabelsText(r.labelsJSON)
-		if _, err := ins.Exec(r.rowid, r.title, labels, r.body, r.comms,
-			FTSCJKBigramColumn(r.title, labels, r.body, r.comms),
-			FTSScriptRunsColumn(r.title, labels, r.body, r.comms)); err != nil {
+		if _, err := ins.Exec(FTSRow(r.rowid, r.title, r.labelsJSON, r.body, r.comms)...); err != nil {
 			return n, last, err
 		}
 		n++

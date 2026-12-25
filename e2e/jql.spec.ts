@@ -46,6 +46,21 @@ test.describe('JQL paste', () => {
     expect(errors, `console errors:\n${errors.join('\n')}`).toEqual([])
   })
 
+  test('JQL that cannot be applied leaves the list alone; text ~ finds body matches', async ({ page }) => {
+    await gotoApp(page)
+    const box = page.getByTestId('search-input')
+    await box.click()
+    await box.fill('assignee = "Zed Nobody"')
+    await box.press('Enter')
+    await expect(page.getByText(/No part of this JQL can be applied.*Zed Nobody/)).toBeVisible()
+    await expect(page.getByTestId('filter-chip')).toHaveCount(0)
+
+    // The word is in the description of NMA-148 and not in its title.
+    await box.fill('text ~ "kickoff"')
+    await box.press('Enter')
+    await expect(page.locator('[data-issue-key="NMA-148"]').first()).toBeVisible()
+  })
+
   test('a mirrored Jira filter applies from the sidebar', async ({ page }) => {
     const errors = attachConsoleErrors(page)
     await gotoApp(page)

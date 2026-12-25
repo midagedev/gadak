@@ -274,7 +274,7 @@ func TestHashEncodesViewParams(t *testing.T) {
 	f := EmptyFilter()
 	f.JiraProject = []string{"NMA"}
 	f.StatusCategory = []string{"inprogress"}
-	h := Hash(f, Display{Sort: "updated", Dir: "desc", GroupBy: "status_category"})
+	h := Hash(f, Display{Sort: "priority", Dir: "asc", GroupBy: "status_category"})
 	q, err := url.ParseQuery(h)
 	if err != nil {
 		t.Fatal(err)

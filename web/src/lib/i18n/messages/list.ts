@@ -86,8 +86,13 @@ export const list = {
   },
   'filter.jqlPartial': {
     en: 'Applied, except: {clauses}',
-    ko: '적용했습니다. 빠진 절: {clauses}',
-    ja: '適用しました。除いた節: {clauses}',
+    ko: '적용했습니다. 그대로 적용하지 못한 절: {clauses}',
+    ja: '適用しました。そのまま適用できなかった節: {clauses}',
+  },
+  'filter.jqlNothing': {
+    en: 'No part of this JQL can be applied: {clauses}',
+    ko: '이 JQL에는 적용할 수 있는 절이 없습니다: {clauses}',
+    ja: 'このJQLには適用できる節がありません: {clauses}',
   },
   'filter.jqlParseFailed': {
     en: 'Could not parse that JQL',
@@ -128,6 +133,12 @@ export const list = {
     en: '{field}: {neg} {value}',
     ko: '{field}: {value} {neg}',
     ja: '{field}: {value} {neg}',
+  },
+  // JQL's != leaves out rows whose field is empty; this chip is that half.
+  'filter.chipNotEmpty': {
+    en: '{field}: is set',
+    ko: '{field}: 값 있음',
+    ja: '{field}：値あり',
   },
   'filter.chipNegWord': {
     en: 'not',

@@ -47,7 +47,7 @@ row search <<'CMD'
 g search coupon
 CMD
 row sql-recipes <<'CMD'
-g sql "select key, status_category, priority_rank, issue_type_id, summary from issues_full where status_category != 'done' and labels != '[]' order by priority_rank, updated_at desc limit 8"
+g sql "select key, status_category, priority_rank, issue_type_id, summary from issues_full where status_category != 'done' and labels != '[]' order by priority_rank = 0, priority_rank, updated_at desc limit 8"
 CMD
 row jql <<'CMD'
 g search --jql 'project = MTX AND statusCategory = "In Progress" ORDER BY key'

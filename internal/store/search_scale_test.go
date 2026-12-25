@@ -315,13 +315,13 @@ func TestSearch20kBudget(t *testing.T) {
 	}
 	sort.Float64s(ms)
 	med := time.Duration(ms[len(ms)/2] * float64(time.Millisecond))
-	t.Logf("Search(p,20) samples_ms=%v median=%.2f hits=%d", ms, ms[len(ms)/2], last.Total)
-	if last.Total != 20 {
-		t.Fatalf("Search(p, 20) hits=%d, want 20 (a miss would make the budget vacuous)", last.Total)
+	t.Logf("Search(p,20) samples_ms=%v median=%.2f hits=%d", ms, ms[len(ms)/2], len(last.Keys)+len(last.Pages))
+	if len(last.Keys)+len(last.Pages) != 20 {
+		t.Fatalf("Search(p, 20) hits=%d, want 20 (a miss would make the budget vacuous)", len(last.Keys)+len(last.Pages))
 	}
 	if med > search20kBudget {
 		t.Fatalf("Search(p, 20) median %s exceeds budget %s (samples_ms=%v hits=%d)",
-			med, search20kBudget, ms, last.Total)
+			med, search20kBudget, ms, len(last.Keys)+len(last.Pages))
 	}
 }
 

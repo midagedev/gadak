@@ -41,9 +41,11 @@ func TestIssueLitesMatchingIsMatchOverTheWholeMirror(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := db.sql.Exec(`INSERT INTO issues_raw (item_id, key, project_key, status_category, status, issue_type, priority,
-			assignee, assignee_email, assignee_id, reporter, reporter_email, reporter_id, parent_key, updated_at)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, key, pick(projects), pick(categories), pick(statuses), pick(types), pick(priorities),
-			pick(people), pick(emails), pick(ids), pick(people), pick(emails), pick(ids), pick([]any{"NMA-1", "nma-2", "", nil}), at); err != nil {
+			assignee, assignee_email, assignee_id, reporter, reporter_email, reporter_id, parent_key, updated_at,
+			status_id, issue_type_id, priority_id)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, key, pick(projects), pick(categories), pick(statuses), pick(types), pick(priorities),
+			pick(people), pick(emails), pick(ids), pick(people), pick(emails), pick(ids), pick([]any{"NMA-1", "nma-2", "", nil}), at,
+			pick([]any{"3", "10018", nil}), pick([]any{"10004", nil}), pick([]any{"2", ""})); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -72,12 +74,12 @@ func TestIssueLitesMatchingIsMatchOverTheWholeMirror(t *testing.T) {
 		fill(&f.JiraProjectNot, "NMA", "")
 		fill(&f.StatusCategory, "new", "inprogress", "Done", "")
 		fill(&f.StatusCategoryNot, "done", "inprogress")
-		fill(&f.Status, "to do", "진행 중", "état", "done")
-		fill(&f.StatusNot, "To Do", "")
-		fill(&f.IssueType, "BUG", "작업")
+		fill(&f.Status, "to do", "진행 중", "état", "done", "3")
+		fill(&f.StatusNot, "To Do", "", "3")
+		fill(&f.IssueType, "BUG", "작업", "10004")
 		fill(&f.IssueTypeNot, "bug")
 		fill(&f.Priority, "high", "")
-		fill(&f.PriorityNot, "HIGH")
+		fill(&f.PriorityNot, "HIGH", "2")
 		fill(&f.AssigneeEmail, "dana@example.com", "k", "u1", "currentUser()")
 		fill(&f.AssigneeEmailNot, "u2", "Dana")
 		fill(&f.ReporterEmail, "dana", "K", "u2")
@@ -85,9 +87,7 @@ func TestIssueLitesMatchingIsMatchOverTheWholeMirror(t *testing.T) {
 		fill(&f.Keys, "nma-3", "NMA-4", "NMA-5", "gone-1")
 		fill(&f.Parent, "nma-1", "NMA-2")
 		f.Unassigned = r.Intn(10) == 0
-		if r.Intn(5) == 0 {
-			f.Q = "nma-1"
-		}
+		fill(&f.NotEmpty, jql.AxisAssignee, jql.AxisReporter, jql.AxisPriority, jql.AxisLabels)
 
 		want := []string{}
 		for _, l := range all {

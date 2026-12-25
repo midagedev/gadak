@@ -78,7 +78,9 @@ gadak views open NMB-140
 ```
 
 `search --jql` (or a pasted navigator URL) applies the documented JQL subset
-against the mirror. `views open` writes a one-shot hash the running app or
+against the mirror: a clause is applied, or named on stderr, and a query of
+which nothing applies is refused. In `--json`, `total` counts every match and
+`truncated` says that `--limit` cut the list. `views open` writes a one-shot hash the running app or
 serve tab applies (`--jql`, `--keys` / `--keys -`, or a positional KEY) — do
 not describe chips to the human; set them. Flags may sit on either side of the
 query.
@@ -109,7 +111,7 @@ settings catalog `gadak config set` uses.
 | Tool | Shape |
 | --- | --- |
 | `gadak_query` | `{sql, limit?}` → rows. Read-only (`mode=ro` + SELECT/WITH only), default limit 200, hard max 1000, byte-capped; truncation is reported in the result |
-| `gadak_search` | `{query, limit?}` (aliases: `text`, `q`) → `{total, issues: [{key, summary, status}], pages, matches}` via FTS; `matches` is key → `{field: title\|body\|comment, snippet}` plain text |
+| `gadak_search` | `{query, limit?}` (aliases: `text`, `q`) → `{total, truncated?, issues: [{key, summary, status}], pages, matches}` via FTS; `total` counts every match; `matches` is key → `{field: title\|body\|comment, snippet}` plain text |
 | `gadak_issue` | `{key}` → full detail including comments and history (plus list fields) |
 | `gadak_status` | `{}` → sync state (watermark, version, last_error, counts) |
 | `gadak_show` | `{jql}` \| `{keys}` \| `{issue}` \| `{name}` (exactly one) → `{hash, applied, unsupported, file}`. Writes the process workspace's ui-focus file; does not open a window; does not return issue rows |

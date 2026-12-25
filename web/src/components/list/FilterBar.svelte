@@ -7,6 +7,7 @@
   import { filters, type FacetValue } from '../../stores/filters.svelte'
   import { filterFields, negationOf, type MultiField, type NegationField, type RangeField } from '../../lib/view-config'
   import { t, fieldLabel, formatNumber } from '../../lib/i18n'
+  import { calendarDay } from '../../lib/calendar'
   import { ESC_TIER, isEscapeKey, onEscape, onOutsideClick } from '../../lib/dom-actions'
   import Icon from '../ui/Icon.svelte'
 
@@ -76,12 +77,13 @@
     dateField = k
     valueQuery = ''
   }
+  /** For the date input, which takes a day only. */
   function rangeBound(axis: RangeField, bound: 'from' | 'to'): string {
-    return filters.filters[`${axis}_${bound}`] ?? ''
+    return calendarDay(filters.filters[`${axis}_${bound}`], 'instant') ?? ''
   }
   function setRangeBound(axis: RangeField, bound: 'from' | 'to', value: string) {
-    const from = bound === 'from' ? value || null : rangeBound(axis, 'from') || null
-    const to = bound === 'to' ? value || null : rangeBound(axis, 'to') || null
+    const from = bound === 'from' ? value || null : filters.filters[`${axis}_from`]
+    const to = bound === 'to' ? value || null : filters.filters[`${axis}_to`]
     filters.setRange(axis, from, to)
   }
   function toggle(axis: Axis, value: string, e?: MouseEvent) {

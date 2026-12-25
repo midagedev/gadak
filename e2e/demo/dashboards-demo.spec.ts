@@ -46,7 +46,7 @@ const MONTHLY =
   "monthly_opened=sql:select strftime('%s', substr(created_at,1,7)||'-01') as t, count(*) as n from issues_full where created_at >= date('now','-11 months') group by 1 order by 1"
 
 const TOP_OPEN =
-  "top_open=sql:select key, priority_rank, summary from issues_full where status_category != 'done' order by priority_rank, updated_at desc limit 8"
+  "top_open=sql:select key, priority_rank, summary from issues_full where status_category != 'done' order by priority_rank = 0, priority_rank, updated_at desc limit 8"
 const MINE = 'mine=jql:assignee = currentUser() AND resolution is EMPTY'
 
 const SAVE_V1 = `gadak dashboards save triage --html examples/dashboards/triage.html \\

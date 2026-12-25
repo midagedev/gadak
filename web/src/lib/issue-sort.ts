@@ -113,8 +113,15 @@ export function compareIssues(
       const diff = (av - bv) * d
       return diff !== 0 ? diff : cmpStr(a.updated_at, b.updated_at, -1)
     }
-    case 'due':
-      return cmpStr(a.duedate ?? '', b.duedate ?? '', d)
+    case 'due': {
+      // No due date is not an early one: last in both directions.
+      const ad = a.duedate ?? ''
+      const bd = b.duedate ?? ''
+      if (ad === bd) return cmpStr(a.updated_at, b.updated_at, -1)
+      if (!ad) return 1
+      if (!bd) return -1
+      return cmpStr(ad, bd, d)
+    }
     case 'reopen_count': {
       const diff = (a.reopen_count - b.reopen_count) * d
       return diff !== 0 ? diff : cmpStr(a.updated_at, b.updated_at, -1)

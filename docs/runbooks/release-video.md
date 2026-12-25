@@ -89,7 +89,7 @@ is under-scoped**, and it rings while there is still time to act on it.
 gadak --workspace gdk sql "select key, priority_rank, summary from issues_full
   where json_extract(labels,'\$') like '%filmable%'
     and json_extract(labels,'\$') like '%release-0.20%'
-  order by priority_rank"
+  order by priority_rank = 0, priority_rank"
 ```
 
 ## Shooting is a separate craft

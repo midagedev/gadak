@@ -64,11 +64,12 @@ function literalFieldLabelCalls(): { file: string; id: string }[] {
 /*
  * Axes whose value is not a field name, so no field.* key is expected:
  * 'none' / 'product' / 'epic' are grouping axes with labels of their own
- * (group.*), and 'keys' is a filter axis that is a key list, not a field.
+ * (group.*), 'keys' is a filter axis that is a key list, not a field, and
+ * 'not_empty' lists fields; its chip is labelled with each one's own name.
  * The last assertion keeps this list from becoming a place to hide a real
  * miss: an entry that DOES have a field.* key must leave.
  */
-const NOT_A_FIELD = ['none', 'product', 'epic', 'keys'] as const
+const NOT_A_FIELD = ['none', 'product', 'epic', 'keys', 'not_empty'] as const
 
 describe('fieldLabel resolves every id the app spells (GDK-921)', () => {
   test("literal fieldLabel('x') call sites all have a catalog key", () => {

@@ -19,7 +19,6 @@ func importFilters(ctx context.Context, c *jira.Client, cfg *config.Config, db *
 		opts.logf("filters: skipped (%v)", err)
 		return
 	}
-	people := peopleFromDB(ctx, db)
 	out := make([]store.SourceQuery, 0, len(filters))
 	for _, f := range filters {
 		q := store.SourceQuery{
@@ -31,7 +30,7 @@ func importFilters(ctx context.Context, c *jira.Client, cfg *config.Config, db *
 			Favourite:  f.Favourite,
 			Owner:      f.Owner,
 		}
-		q.Config, q.Applied, q.Unsupported = compileFilter(f.JQL, people, IdentityFromConfig(cfg))
+		q.Config, q.Applied, q.Unsupported = compileFilter(ctx, db, f.JQL, IdentityFromConfig(cfg))
 		out = append(out, q)
 	}
 	if err := db.ReplaceSourceQueries(ctx, SourceID, out); err != nil {
@@ -47,21 +46,29 @@ func importFilters(ctx context.Context, c *jira.Client, cfg *config.Config, db *
 }
 
 // IdentityFromConfig is the JQL identity (email / account id) cfg carries —
-// the "me" of currentUser() when a JQL filter is compiled. Single owner
-// (GDK-619): filter import and `gadak views save` both read it.
+// the "me" of currentUser() wherever JQL is compiled (GDK-619). The person is
+// config.ResolveWhoAmI's; the built-in tracker writes an actor's slug where the
+// others write an account id, so only there the slug stands in for one.
 func IdentityFromConfig(cfg *config.Config) jql.Identity {
 	if cfg == nil {
 		return jql.Identity{}
 	}
-	return jql.Identity{Email: cfg.Email, AccountID: cfg.AccountID}
+	who := config.ResolveWhoAmI(cfg)
+	me := jql.Identity{Email: who.Email, AccountID: who.AccountID}
+	if me.AccountID == "" && cfg.OriginType() == config.OriginGadak {
+		me.AccountID = who.ActorSlug
+	}
+	return me
 }
 
-func compileFilter(jqlText string, people []jql.Person, me jql.Identity) (json.RawMessage, []string, []string) {
+func compileFilter(ctx context.Context, db *store.DB, jqlText string, me jql.Identity) (json.RawMessage, []string, []string) {
 	parsed := jql.Parse(jqlText, jql.Opts{Email: me.Email, AccountID: me.AccountID})
 	if parsed.Error != "" {
 		return emptyViewConfig(), nil, []string{parsed.Message}
 	}
-	jql.ResolveIdentity(&parsed, people, me)
+	if err := db.ResolveJQL(ctx, &parsed, me); err != nil {
+		return emptyViewConfig(), nil, []string{err.Error()}
+	}
 	type display struct {
 		GroupBy string `json:"group_by"`
 		Sort    string `json:"sort,omitempty"`
@@ -84,20 +91,4 @@ func compileFilter(jqlText string, people []jql.Person, me jql.Identity) (json.R
 
 func emptyViewConfig() json.RawMessage {
 	return json.RawMessage(`{"filters":{},"display":{"group_by":"status_category"}}`)
-}
-
-// peopleFromDB builds the resolver roster from the mirror rows sync already
-// holds. It rides store.LiteToIssue (the one lite→jql mapping, GDK-1574)
-// even though PeopleFromIssues only reads the person columns — a private
-// seven-field copy here is exactly how the CLI copy drifted (GDK-1564).
-func peopleFromDB(ctx context.Context, db *store.DB) []jql.Person {
-	lites, err := db.IssueLites(ctx)
-	if err != nil {
-		return nil
-	}
-	issues := make([]jql.Issue, len(lites))
-	for i, l := range lites {
-		issues[i] = store.LiteToIssue(l)
-	}
-	return jql.PeopleFromIssues(issues)
 }

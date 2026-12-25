@@ -106,14 +106,15 @@ names. Jira localizes status.name and issuetype.name per account, so
   WHERE status_category = 'inprogress'  -- RIGHT: stable everywhere
 
 Only SELECT or WITH is allowed. Results are capped (default 200 rows, hard max
-1000; response also byte-capped). When truncated, the result says so — tighten
-LIMIT or columns and retry. Never write to this database; writes go through the origin (Jira, another machine's serve, or gadak's own built-in tracker).
+1000; response also byte-capped). When truncated, the result says so — raise the
+limit argument, or narrow the rows or columns, and retry. Never write to this database; writes go through the origin (Jira, another machine's serve, or gadak's own built-in tracker).
 
 Examples:
 1) Open work for someone, most urgent first:
   SELECT key, status, priority, summary FROM issues_full
   WHERE assignee_id = 'account-id-from-the-mirror' AND status_category != 'done'
-  ORDER BY priority_rank, updated_at DESC LIMIT 20;
+  ORDER BY priority_rank = 0, priority_rank, updated_at DESC LIMIT 20;
+  (priority_rank is 1 for the most urgent and 0 for no priority)
 
 2) Issues stuck in progress the longest:
   SELECT key, status, ROUND(julianday('now') - julianday(status_changed_at), 1) AS days
@@ -144,7 +145,8 @@ middles still miss ('ency' ≠ 'idempotency'). Latin runs glued straight to CJK
 Do NOT use this for counts, grouping, "who is loaded", "what is stuck",
 "what was reopened", time windows, or epic rollups. Those are gadak_query.
 
-Returns {total, issues:[{key,summary,status}], pages, matches}. matches maps a
+Returns {total, issues:[{key,summary,status}], pages, matches}. total counts
+every match; when limit cut the list, truncated is true. matches maps a
 hit's key to {field, snippet}: the field that matched and the text around it.
 Hydrate an issue key with gadak_issue, or present issue keys with gadak_show.
 A pages[].key is a numeric wiki page id, not an issue key: gadak_issue and
@@ -481,7 +483,11 @@ func (s *Server) toolSearch(args map[string]any) ([]contentItem, error) {
 	if matches == nil {
 		matches = map[string]store.SearchMatch{}
 	}
-	return s.marshalResult(map[string]any{"total": res.Total, "issues": hits, "pages": pages, "matches": matches})
+	body := map[string]any{"total": res.Total, "issues": hits, "pages": pages, "matches": matches}
+	if res.Truncated {
+		body["truncated"] = true
+	}
+	return s.marshalResult(body)
 }
 
 func (s *Server) toolIssue(args map[string]any) ([]contentItem, error) {
@@ -725,10 +731,10 @@ func (s *Server) toolShow(args map[string]any) ([]contentItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		if v.Hash == "" {
-			return nil, fmt.Errorf("view %q has no gadak hash — nothing to focus", v.Name)
+		if hash, err = v.OpenHash(); err != nil {
+			return nil, err
 		}
-		hash, applied, unsupported = v.Hash, v.Applied, v.Unsupported
+		applied, unsupported = v.Applied, v.Unsupported
 	default:
 		return nil, errors.New("gadak_show requires exactly one of jql, keys, issue, or name")
 	}
@@ -781,20 +787,27 @@ func showInputs(args map[string]any) (string, error) {
 	return fields[0], nil
 }
 
-// hashFromJQL matches cmd/gadak/views.go hashFromJQL: parse, resolve identity
-// with a nil roster (views open --jql does not load people), return Hash.
-// Applied/unsupported are returned instead of being printed to stderr.
+// hashFromJQL is cmd/gadak/views.go's: resolve names against the mirror, and
+// refuse a query none of which can be applied. What was applied and what was
+// not is returned instead of printed.
 func (s *Server) hashFromJQL(text string) (hash string, applied, unsupported []string, err error) {
-	cfg, loadErr := config.LoadFor(s.Profile)
+	if err := s.ensureDB(); err != nil {
+		return "", nil, nil, err
+	}
 	me := jql.Identity{}
-	if loadErr == nil {
-		me = jql.Identity{Email: cfg.Email, AccountID: cfg.AccountID}
+	if cfg, err := config.LoadFor(s.Profile); err == nil {
+		me = syncer.IdentityFromConfig(cfg)
 	}
 	parsed := jql.Parse(text, jql.Opts{Email: me.Email, AccountID: me.AccountID})
 	if parsed.Error != "" {
 		return "", nil, nil, fmt.Errorf("jql: %s", parsed.Message)
 	}
-	jql.ResolveIdentity(&parsed, nil, me)
+	if err := s.db.ResolveJQL(context.Background(), &parsed, me); err != nil {
+		return "", nil, nil, err
+	}
+	if parsed.NothingApplied() {
+		return "", nil, nil, fmt.Errorf("nothing in this JQL can be applied — unsupported: %s", strings.Join(parsed.Unsupported, "; "))
+	}
 	return jql.Hash(parsed.Filters, parsed.Display), parsed.Applied, parsed.Unsupported, nil
 }
 

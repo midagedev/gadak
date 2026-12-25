@@ -478,7 +478,7 @@ func TestExecuteJQLPartialWarning(t *testing.T) {
 	if len(res.Rows) != 2 {
 		t.Fatalf("rows = %v, want the open pair the applicable half matches", res.Rows)
 	}
-	if !strings.Contains(res.Warning, "jql skipped") || !strings.Contains(res.Warning, "currentUser()") {
+	if !strings.Contains(res.Warning, "jql not applied as written") || !strings.Contains(res.Warning, "currentUser()") {
 		t.Fatalf("warning = %q, want the skipped clause named", res.Warning)
 	}
 

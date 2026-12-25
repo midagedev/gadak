@@ -507,6 +507,9 @@ const HONORED_AXES = new Set([
   'reopened',
 ])
 
+/** `not_empty` values the phone's row can answer; any other leaves the axis unhonoured. */
+const HONORED_NOT_EMPTY = new Set(['assignee', 'labels'])
+
 function axisIsSet(value: unknown): boolean {
   if (value == null) return false
   if (Array.isArray(value)) return value.length > 0
@@ -532,6 +535,7 @@ export function unsupportedAxes(filters: Partial<ViewFilters> | null | undefined
     }
     if (!axisIsSet(value)) continue
     if (HONORED_AXES.has(axis)) continue
+    if (axis === 'not_empty' && (value as string[]).every((v) => HONORED_NOT_EMPTY.has(v))) continue
     out.push(axis)
   }
   return out.sort()
@@ -613,7 +617,10 @@ export function matchesFilters(
   if (asg.length && !asg.some((v) => matchesAssignee(issue, v))) return false
   const asgNot = f.assignee_email_not ?? NONE
   if (asgNot.length && asgNot.some((v) => matchesAssignee(issue, v))) return false
-  if (f.unassigned && (issue.assignee_id || issue.assignee_email || issue.assignee)) return false
+  const assigned = !!(issue.assignee_id || issue.assignee_email || issue.assignee)
+  if (f.unassigned && assigned) return false
+  const notEmpty = f.not_empty ?? NONE
+  if (notEmpty.includes('assignee') && !assigned) return false
 
   if (!matchesIdFirst(f.issue_type ?? NONE, issue.issue_type_id, issue.issue_type)) return false
   if (!matchesIdFirst(f.priority ?? NONE, issue.priority_id, issue.priority)) return false
@@ -626,6 +633,7 @@ export function matchesFilters(
   // the wire but a cached row can predate it (GDK-1870), so both sides
   // coalesce — the same read lib/fields.ts makes.
   const carried = issue.labels ?? NONE
+  if (notEmpty.includes('labels') && carried.length === 0) return false
   const labels = f.labels ?? NONE
   if (labels.length && !carried.some((l) => labels.includes(l))) return false
   const labelsNot = f.labels_not ?? NONE

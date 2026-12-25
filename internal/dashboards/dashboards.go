@@ -339,12 +339,10 @@ func ExecuteJQL(ctx context.Context, db *store.DB, me jql.Identity, query string
 	if parsed.Error != "" {
 		return Result{}, fmt.Errorf("jql: %s", parsed.Message)
 	}
-	people, err := db.QueryActorPeople(ctx)
-	if err != nil {
+	if err := db.ResolveJQL(ctx, &parsed, me); err != nil {
 		return Result{}, err
 	}
-	jql.ResolveIdentity(&parsed, store.ActorPeople(people), me)
-	if len(parsed.Applied) == 0 && len(parsed.Unsupported) > 0 {
+	if parsed.NothingApplied() {
 		return Result{}, fmt.Errorf("cannot apply JQL — %s", strings.Join(parsed.Unsupported, "; "))
 	}
 	matched, err := db.IssueLitesMatching(ctx, parsed.Filters)
@@ -367,7 +365,7 @@ func ExecuteJQL(ctx context.Context, db *store.DB, me jql.Identity, query string
 	// (why each clause was skipped) ride along under the CLI's wording.
 	warning := ""
 	if len(parsed.Unsupported) > 0 {
-		warning = "jql skipped: " + strings.Join(parsed.Unsupported, "; ")
+		warning = "jql not applied as written: " + strings.Join(parsed.Unsupported, "; ")
 	}
 	return sink.result(warning), nil
 }

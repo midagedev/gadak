@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/midagedev/gadak/internal/adf"
 )
@@ -1354,16 +1357,18 @@ type SearchExplain struct {
 
 // SearchResult is a kind-aware hit list. Keys are issue keys (key-lookup
 // hits first, then FTS among issues); Pages are page hits in the same
-// window. Total is the number of hits returned (keys + pages), matching
-// the pre-R2 meaning of total = len(results after limit).
+// window. Total is the number of issues and pages that match, whatever limit
+// cut off.
 // Matches maps each returned issue or page key to the winning FTS column
 // match when FTS contributed one.
 type SearchResult struct {
-	Keys    []string               `json:"keys"`
-	Pages   []PageLite             `json:"pages"`
-	Total   int                    `json:"total"`
-	Matches map[string]SearchMatch `json:"matches"`
-	Explain []SearchExplain        `json:"explain,omitempty"`
+	Keys  []string   `json:"keys"`
+	Pages []PageLite `json:"pages"`
+	Total int        `json:"total"`
+	// Truncated says that Total is more than the hits returned.
+	Truncated bool                   `json:"truncated,omitempty"`
+	Matches   map[string]SearchMatch `json:"matches"`
+	Explain   []SearchExplain        `json:"explain,omitempty"`
 	// ElapsedMS is the searchAll wall time in milliseconds. Search leaves it
 	// 0 (omitted from JSON); SearchExplain fills it so --explain can name
 	// the query cost without changing the default Search contract.
@@ -1433,8 +1438,8 @@ func ftsRankSQL() string {
 // query over titles, labels, bodies and comment text. Key hits are reserved at the
 // front of Keys/Pages so FTS cannot drop them when filling limit. Bare terms
 // are rewritten as quoted prefix queries (see ftsPrefixQuery). A query FTS5
-// cannot parse is retried as a literal phrase rather than surfaced as an
-// error, because this is fed raw user input. limit applies to the combined
+// cannot parse is retried in the plainer forms of ftsQueries rather than
+// surfaced as an error, because this is fed raw user input. limit applies to the combined
 // result (key hits + FTS), with key hits taking slots first.
 func (db *DB) Search(ctx context.Context, query string, limit int) (SearchResult, error) {
 	return db.searchAll(ctx, query, limit, false)
@@ -1448,7 +1453,7 @@ func (db *DB) SearchExplain(ctx context.Context, query string, limit int) (Searc
 
 func (db *DB) searchAll(ctx context.Context, query string, limit int, explain bool) (SearchResult, error) {
 	empty := SearchResult{Keys: []string{}, Pages: []PageLite{}, Matches: map[string]SearchMatch{}}
-	query = strings.TrimSpace(query)
+	query = norm.NFC.String(strings.TrimSpace(query))
 	if query == "" {
 		return empty, nil
 	}
@@ -1468,24 +1473,64 @@ func (db *DB) searchAll(ctx context.Context, query string, limit int, explain bo
 
 	fts := empty
 	if len(keyHits) < limit {
-		match := ftsPrefixQuery(query)
-		res, err := db.search(ctx, match, query, limit)
+		err := eachFTSQuery(query, func(match string) (err error) {
+			fts, err = db.search(ctx, match, query, limit)
+			return err
+		})
 		if err != nil {
-			res, err = db.search(ctx, `"`+strings.ReplaceAll(query, `"`, `""`)+`"`, query, limit)
-			if err != nil {
-				if len(keyHits) == 0 {
-					return empty, err
-				}
-				res = empty
+			if len(keyHits) == 0 {
+				return empty, err
 			}
+			fts = empty
 		}
-		fts = res
 	}
 	out := mergeSearch(keyHits, fts, limit, explain)
+	if len(out.Keys)+len(out.Pages) >= limit {
+		total, err := db.countMatches(ctx, query, len(keyHits) > 0)
+		if err != nil {
+			return empty, err
+		}
+		out.Truncated = total > out.Total
+		out.Total = max(total, out.Total)
+	}
 	if explain {
 		out.ElapsedMS = float64(time.Since(start).Microseconds()) / 1000
 	}
 	return out, nil
+}
+
+// countMatches is how many issues and pages Search would return without a
+// limit. An item can match by its key and by its text; it counts once.
+func (db *DB) countMatches(ctx context.Context, query string, byKey bool) (int, error) {
+	if !byKey {
+		total := 0
+		err := eachFTSQuery(query, func(match string) error {
+			return db.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM items_fts WHERE items_fts MATCH ?`, match).Scan(&total)
+		})
+		return total, err
+	}
+	hits, err := db.lookupKeyHits(ctx, query, math.MaxInt32)
+	if err != nil {
+		return 0, err
+	}
+	seen := map[string]bool{}
+	for _, h := range hits {
+		seen[h.key] = true
+	}
+	err = eachFTSQuery(query, func(match string) error {
+		return each(ctx, db.sql, `SELECT COALESCE(key, '') FROM items WHERE rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)`,
+			func(rows *sql.Rows) error {
+				var key string
+				if err := rows.Scan(&key); err != nil {
+					return err
+				}
+				if key != "" {
+					seen[key] = true
+				}
+				return nil
+			}, match)
+	})
+	return len(seen), err
 }
 
 func mergeSearch(keyHits []keyHit, fts SearchResult, limit int, explain bool) SearchResult {
@@ -1556,9 +1601,10 @@ func mergeSearch(keyHits []keyHit, fts SearchResult, limit int, explain bool) Se
 // indexes — that is mid-compound matching (GDK-259); a single CJK rune keeps
 // the prefix form, because an exact "결" was measured to return 0 against a
 // bigram-only index (0009 §2d). Queries that already use FTS5 syntax
-// (quotes, operators, parens, *) pass through untouched.
+// (quotes, operators, *) pass through untouched; brackets alone are
+// punctuation.
 func ftsPrefixQuery(q string) string {
-	if strings.ContainsAny(q, `"*()`) {
+	if strings.ContainsAny(q, `"*`) {
 		return q
 	}
 	toks := strings.Fields(q)
@@ -1568,11 +1614,32 @@ func ftsPrefixQuery(q string) string {
 			return q
 		}
 	}
-	out := make([]string, 0, len(toks))
-	for _, t := range toks {
+	return ftsPlainQuery(q)
+}
+
+// ftsPlainQuery is every word of q as a bare term, its syntax dropped.
+func ftsPlainQuery(q string) string {
+	var out []string
+	for _, t := range snippetTokens(q) {
 		out = append(out, ftsTermQueries(t)...)
 	}
 	return strings.Join(out, " ")
+}
+
+// eachFTSQuery runs q as written, then as plain words, then as one phrase,
+// until FTS5 accepts one. It is the only way user text becomes a MATCH.
+func eachFTSQuery(q string, run func(match string) error) error {
+	q = norm.NFC.String(strings.TrimSpace(q))
+	var err error
+	for _, match := range []string{ftsPrefixQuery(q), ftsPlainQuery(q), `"` + strings.ReplaceAll(q, `"`, `""`) + `"`} {
+		if match == "" {
+			continue
+		}
+		if err = run(match); err == nil {
+			return nil
+		}
+	}
+	return err
 }
 
 // ftsTermQueries is one bare search term as FTS5 phrases: a wholly-CJK term
@@ -1640,6 +1707,8 @@ func (db *DB) search(ctx context.Context, match, rawQuery string, limit int) (Se
 				return err
 			}
 			labelsText := FTSLabelsText(labelsAll)
+			matchTitle := norm.NFC.String(title)
+			labelsText, bodyText, commentsText = norm.NFC.String(labelsText), norm.NFC.String(bodyText), norm.NFC.String(commentsText)
 			switch kind {
 			case "issue":
 				if key != "" {
@@ -1656,8 +1725,8 @@ func (db *DB) search(ctx context.Context, match, rawQuery string, limit int) (Se
 			if key != "" {
 				res.ftsHits = append(res.ftsHits, ftsHit{kind: kind, key: key, score: score})
 				if m, ok := resolveSearchMatch(
-					title, labelsText, bodyText, commentsText, rawQuery,
-					ftsColumnPrefixHit(title, rawQuery),
+					matchTitle, labelsText, bodyText, commentsText, rawQuery,
+					ftsColumnPrefixHit(matchTitle, rawQuery),
 					ftsColumnPrefixHit(labelsText, rawQuery),
 					ftsColumnPrefixHit(bodyText, rawQuery),
 					ftsColumnPrefixHit(commentsText, rawQuery),
@@ -1708,24 +1777,23 @@ func makeSearchSnippet(text, rawQuery string) string {
 	if len(runes) <= searchSnippetRunes {
 		return text
 	}
-	lower := strings.ToLower(text)
-	bestByte := -1
-	bestEndByte := 0
+	// Lowered rune by rune, so an offset into lower is an offset into runes;
+	// strings.ToLower can change the length.
+	lower := strings.Map(unicode.ToLower, text)
+	startRune, matchRunes := -1, 0
 	for _, tok := range snippetTokens(rawQuery) {
-		i := strings.Index(lower, strings.ToLower(tok))
+		tok = strings.Map(unicode.ToLower, tok)
+		i := strings.Index(lower, tok)
 		if i < 0 {
 			continue
 		}
-		if bestByte < 0 || i < bestByte {
-			bestByte = i
-			bestEndByte = i + len(tok)
+		if at := utf8.RuneCountInString(lower[:i]); startRune < 0 || at < startRune {
+			startRune, matchRunes = at, utf8.RuneCountInString(tok)
 		}
 	}
-	if bestByte < 0 {
+	if startRune < 0 {
 		return string(runes[:searchSnippetRunes])
 	}
-	startRune := utf8.RuneCountInString(text[:bestByte])
-	matchRunes := utf8.RuneCountInString(text[bestByte:bestEndByte])
 	pad := (searchSnippetRunes - matchRunes) / 2
 	if pad < 0 {
 		pad = 0

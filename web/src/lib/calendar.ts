@@ -77,7 +77,8 @@ export function calendarDay(
 }
 
 /**
- * Inclusive YYYY-MM-DD compare after calendarDay.
+ * Inclusive compare. A bound is a day (YYYY-MM-DD, compared after calendarDay)
+ * or, on an instant, a UTC time.
  * Empty raw fails when any bound is set; with no bounds it still passes.
  */
 export function inRange(
@@ -90,9 +91,23 @@ export function inRange(
   if (!raw) return !from && !to
   const day = calendarDay(raw, kind, zone)
   if (!day) return false
-  if (from && day < from) return false
-  if (to && day > to) return false
-  return true
+  return (!from || compareBound(raw, day, kind, from, zone) >= 0) && (!to || compareBound(raw, day, kind, to, zone) <= 0)
+}
+
+function compareBound(raw: string, day: string, kind: DateKind, bound: string, zone: CalendarZone): number {
+  if (kind === 'instant' && isTimeBound(bound)) {
+    const limit = Date.parse(bound)
+    // A bare day has no time: only the day can be compared.
+    const at = raw.trim().length > 10 ? Date.parse(raw) : Number.NaN
+    if (!Number.isNaN(at) && !Number.isNaN(limit)) return at - limit
+    bound = calendarDay(bound, 'instant', zone) ?? bound
+  }
+  return day < bound ? -1 : day > bound ? 1 : 0
+}
+
+/** Whether a range bound is a time rather than a whole day. */
+export function isTimeBound(bound: string): boolean {
+  return bound.length > 10
 }
 
 /** ISO date of this week's Monday in zone. */

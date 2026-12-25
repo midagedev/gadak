@@ -22,9 +22,12 @@ var liteFieldPairs = []struct{ lite, issue string }{
 	{"ParentKey", "ParentKey"},
 	{"ProjectKey", "Project"},
 	{"Status", "Status"},
+	{"StatusID", "StatusID"},
 	{"StatusCategory", "StatusCategory"},
 	{"IssueType", "Type"},
+	{"IssueTypeID", "TypeID"},
 	{"Priority", "Priority"},
+	{"PriorityID", "PriorityID"},
 	{"Assignee", "Assignee"},
 	{"AssigneeEmail", "AssigneeEmail"},
 	{"AssigneeID", "AssigneeID"},
@@ -162,13 +165,13 @@ func TestSortDisplayAxes(t *testing.T) {
 	prio := []IssueLite{
 		{IssueKey: "P1-OLD", PriorityRank: 1, UpdatedAt: s("2026-01-01")},
 		{IssueKey: "P1-NEW", PriorityRank: 1, UpdatedAt: s("2026-02-01")},
-		{IssueKey: "P0", PriorityRank: 0, UpdatedAt: s("2026-01-15")},
+		{IssueKey: "UNSET", PriorityRank: 0, UpdatedAt: s("2026-01-15")},
 	}
-	SortDisplay(prio, jql.Display{Sort: "priority", Dir: "desc"})
-	want := []string{"P0", "P1-NEW", "P1-OLD"}
+	SortDisplay(prio, jql.Display{Sort: "priority", Dir: "asc"})
+	want := []string{"P1-NEW", "P1-OLD", "UNSET"}
 	for i, k := range want {
 		if prio[i].IssueKey != k {
-			t.Fatalf("priority desc = %v, want %v (rank asc, updated desc tiebreak)", keys(prio), want)
+			t.Fatalf("priority asc = %v, want %v (rank asc, updated desc tiebreak, unset last)", keys(prio), want)
 		}
 	}
 }

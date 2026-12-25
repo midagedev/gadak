@@ -5,6 +5,22 @@ import (
 	"strings"
 )
 
+// DEFAULT_SORT and DEFAULT_DIR in web/src/lib/view-config.ts.
+const (
+	webDefaultSort = "priority"
+	webDefaultDir  = "asc"
+)
+
+func viewDirOrDefault(d Display) string {
+	if d.Dir == "asc" || d.Dir == "desc" {
+		return d.Dir
+	}
+	if d.Sort == webDefaultSort {
+		return webDefaultDir
+	}
+	return "desc"
+}
+
 // Hash is the gadak UI view query string (no leading #/?). It matches
 // web/src/lib/view-config.ts configToParams: same short keys, same
 // omit-defaults rule. The SPA parseConfig of these params is the view.
@@ -59,6 +75,7 @@ func Hash(f Filter, d Display) string {
 	addList("sidn", f.SprintIDsNot)
 	addList("sst", f.SprintState)
 	addList("sstn", f.SprintStateNot)
+	addList("ne", f.NotEmpty)
 	for alias, vals := range f.Fields {
 		if len(vals) > 0 {
 			p.Set("f."+alias, strings.Join(vals, ","))
@@ -107,11 +124,11 @@ func Hash(f Filter, d Display) string {
 	if d.GroupBy != "" && d.GroupBy != "status_category" {
 		p.Set("g", d.GroupBy)
 	}
-	if d.Sort != "" && d.Sort != "updated" {
+	// The web fills a missing key with its own default, so only that order may
+	// be left out, and only whole: `s` without `d` would read as ascending.
+	if d.Sort != "" && (d.Sort != webDefaultSort || d.Dir != webDefaultDir) {
 		p.Set("s", d.Sort)
-	}
-	if d.Dir != "" && d.Dir != "desc" {
-		p.Set("d", d.Dir)
+		p.Set("d", viewDirOrDefault(d))
 	}
 	// 'list' is the default reading, so only 'board' earns a param — the same
 	// rule as the web's configToParams (web/src/lib/view-config.ts). The check

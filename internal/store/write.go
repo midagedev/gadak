@@ -1106,14 +1106,10 @@ func pageRecordUnchanged(tx *sql.Tx, r PageRecord) (bool, error) {
 // script_runs (GDK-1978) covers the Latin/digit runs unicode61 swallows into
 // an adjacent CJK token: it is what a left-glued NMB-110 matches.
 func writeFTS(tx *sql.Tx, rowid int64, title, body, comments, labelsJSON string) error {
-	labels := FTSLabelsText(labelsJSON)
 	if _, err := tx.Exec(`DELETE FROM items_fts WHERE rowid = ?`, rowid); err != nil {
 		return err
 	}
-	_, err := tx.Exec(
-		`INSERT INTO items_fts (rowid, title, labels, body_text, comments_text, cjk_bigram, script_runs) VALUES (?,?,?,?,?,?,?)`,
-		rowid, title, labels, body, comments, FTSCJKBigramColumn(title, labels, body, comments),
-		FTSScriptRunsColumn(title, labels, body, comments))
+	_, err := tx.Exec(FTSInsertSQL, FTSRow(rowid, title, labelsJSON, body, comments)...)
 	return err
 }
 

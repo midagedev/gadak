@@ -107,7 +107,7 @@ func runQuery(dbPath string, me config.WhoAmI, query string, limit int) (*queryR
 	for rows.Next() {
 		if len(out.Rows) >= limit {
 			out.Truncated = true
-			out.TruncationReason = fmt.Sprintf("row limit %d reached; re-query with a smaller LIMIT or pass a lower limit argument", limit)
+			out.TruncationReason = fmt.Sprintf("row limit %d reached; pass a higher limit argument, or narrow the query", limit)
 			break
 		}
 		if err := rows.Scan(ptrs...); err != nil {

@@ -29,6 +29,7 @@ import {
   emptyFilters,
   filtersMatchIgnoringQuery,
   hasAnyFilter,
+  HIDDEN_MULTI,
   isStale,
   isViewParam,
   subtractFilters,
@@ -39,6 +40,7 @@ import {
   NEGATION_BASE,
   NEGATION_FIELDS,
   normalizeKeys,
+  NOT_EMPTY_FIELDS,
   orderColumns,
   parseView,
   type NormalizedKeys,
@@ -57,13 +59,14 @@ import {
 import { compareIssues } from '../lib/issue-sort'
 import { groupIssues } from '../lib/issue-group'
 import { assignedTo, delegatedBy, type PersonRef } from '../lib/person-match'
-import { inRange as calendarInRange, localZone, type CalendarZone } from '../lib/calendar'
+import { inRange as calendarInRange, isTimeBound, localZone, type CalendarZone } from '../lib/calendar'
 import * as api from '../lib/api'
 import {
   categoryLabel,
   deployStateLabel,
   fieldLabel,
   t,
+  absTime,
 } from '../lib/i18n'
 import { write } from './write.svelte'
 import { builtinViews } from '../lib/builtin-views'
@@ -733,6 +736,29 @@ function matchesDynamicFields(fields: Record<string, string[]>, it: IssueLite): 
   return true
 }
 
+/** Whether the field behind a `not_empty` axis holds a value. An axis this
+ *  build does not know matches nothing, as in internal/jql. */
+function hasFieldValue(it: IssueLite, axis: string): boolean {
+  switch (axis as keyof typeof NOT_EMPTY_FIELDS) {
+    case 'assignee':
+      return hasIssuePerson(it, 'assignee')
+    case 'reporter':
+      return hasIssuePerson(it, 'reporter')
+    case 'priority':
+      return !!(it.priority_id || it.priority)
+    case 'labels':
+      return it.labels.length > 0
+    case 'components':
+      return it.components.length > 0
+    case 'fix_versions':
+      return it.fix_versions.length > 0
+    case 'sprint':
+      return it.sprint_id != null || !!it.sprint_state
+    default:
+      return false
+  }
+}
+
 /** Local text match (key/title/assignee/labels). */
 function textMatch(issue: IssueLite, needle: string): boolean {
   const hay = [
@@ -857,6 +883,8 @@ export function filterIssues(
       const want = new Set(f.parent.map((k) => k.toUpperCase()))
       if (!want.has((it.parent_key ?? '').toUpperCase())) continue
     }
+
+    if ((f.not_empty ?? []).some((axis) => !hasFieldValue(it, axis))) continue
 
     if (f.reopened && !(it.reopen_count > 0)) continue
     if (f.unassigned && hasIssuePerson(it, 'assignee')) continue
@@ -1087,7 +1115,13 @@ function CATEGORY_LABEL(value: string): string {
   return value
 }
 
-function buildChips(
+/** A range bound for reading: a day as it is, a time in the local zone. */
+function boundLabel(bound: string | null): string {
+  if (!bound || !isTimeBound(bound)) return bound ?? ''
+  return absTime(bound)
+}
+
+export function buildChips(
   f: ViewFilters,
   members: Map<string, Member>,
   all: IssueLite[],
@@ -1126,7 +1160,12 @@ function buildChips(
   }
   for (const field of MULTI_FIELDS) {
     if (field === 'keys') continue
-    for (const value of f[field]) {
+    for (const value of f[field] ?? []) {
+      if (field === 'not_empty') {
+        const named = NOT_EMPTY_FIELDS[value as keyof typeof NOT_EMPTY_FIELDS] ?? value
+        chips.push({ kind: 'multi', field, value, label: t('filter.chipNotEmpty', { field: FIELD_LABEL(named) }) })
+        continue
+      }
       const label = multiValueLabel(field, value)
       chips.push({ kind: 'multi', field, value, label: t('filter.chipFieldValue', { field: FIELD_LABEL(field), value: label }) })
     }
@@ -1165,16 +1204,16 @@ function buildChips(
   if (f.mine) chips.push({ kind: 'flag', field: 'mine', label: t('filter.flagMine') })
   if (f.delegated) chips.push({ kind: 'flag', field: 'delegated', label: t('filter.flagDelegated') })
   if (f.created_from || f.created_to)
-    chips.push({ kind: 'range', field: 'created', label: t('filter.chipCreatedRange', { from: f.created_from ?? '', to: f.created_to ?? '' }) })
+    chips.push({ kind: 'range', field: 'created', label: t('filter.chipCreatedRange', { from: boundLabel(f.created_from), to: boundLabel(f.created_to) }) })
   if (f.updated_from || f.updated_to)
-    chips.push({ kind: 'range', field: 'updated', label: t('filter.chipUpdatedRange', { from: f.updated_from ?? '', to: f.updated_to ?? '' }) })
+    chips.push({ kind: 'range', field: 'updated', label: t('filter.chipUpdatedRange', { from: boundLabel(f.updated_from), to: boundLabel(f.updated_to) }) })
   if (f.due_from || f.due_to)
-    chips.push({ kind: 'range', field: 'due', label: t('filter.chipDueRange', { from: f.due_from ?? '', to: f.due_to ?? '' }) })
+    chips.push({ kind: 'range', field: 'due', label: t('filter.chipDueRange', { from: boundLabel(f.due_from), to: boundLabel(f.due_to) }) })
   if (f.resolved_from || f.resolved_to)
     chips.push({
       kind: 'range',
       field: 'resolved',
-      label: t('filter.chipResolvedRange', { from: f.resolved_from ?? '', to: f.resolved_to ?? '' }),
+      label: t('filter.chipResolvedRange', { from: boundLabel(f.resolved_from), to: boundLabel(f.resolved_to) }),
     })
   return chips
 }
@@ -1187,7 +1226,7 @@ function buildFacets(
 ): Record<MultiField, FacetValue[]> {
   const counters: Record<string, Map<string, number>> = {}
   for (const field of MULTI_FIELDS) {
-    if (field === 'keys' || field === 'parent') continue
+    if (HIDDEN_MULTI.has(field)) continue
     counters[field] = new Map()
   }
   const assigneeLabels = new Map<string, string>()
@@ -1256,8 +1295,9 @@ function buildFacets(
   const out = {} as Record<MultiField, FacetValue[]>
   out.keys = []
   out.parent = []
+  out.not_empty = []
   for (const field of MULTI_FIELDS) {
-    if (field === 'keys' || field === 'parent') continue
+    if (HIDDEN_MULTI.has(field)) continue
     const values: FacetValue[] = [...counters[field].entries()].map(([value, count]) => {
       const personLabel =
         field === 'assignee_email'

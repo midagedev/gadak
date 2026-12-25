@@ -47,6 +47,7 @@ export default defineConfig({
             // dashboards.test.ts drives the dashboards store (runes in a class).
             'web/src/stores/dashboards.test.ts',
             'web/src/stores/filters-actor.test.ts',
+            'web/src/stores/filters-jql.test.ts',
             'web/src/stores/docs-empty.test.ts',
             // boards.test.ts imports the boards store (runes in a class).
             'web/src/stores/boards.test.ts',
@@ -84,6 +85,7 @@ export default defineConfig({
             'web/src/stores/pages.test.ts',
             'web/src/stores/dashboards.test.ts',
             'web/src/stores/filters-actor.test.ts',
+            'web/src/stores/filters-jql.test.ts',
             'web/src/stores/docs-empty.test.ts',
             'web/src/stores/boards.test.ts',
             'web/src/stores/me.feed.test.ts',

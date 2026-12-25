@@ -562,15 +562,11 @@ func insertPageBundle(tx *sql.Tx, p pageRow, ch children) error {
 	title := asString(item["title"])
 	body := asString(item["body_text"])
 	comments := strings.Join(bodies, "\n")
-	labels := store.FTSLabelsText(asString(page["labels"]))
+	labels := asString(page["labels"])
 	if _, err := tx.Exec(`DELETE FROM items_fts WHERE rowid = ?`, rowid); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(
-		`INSERT INTO items_fts (rowid, title, labels, body_text, comments_text, cjk_bigram, script_runs) VALUES (?,?,?,?,?,?,?)`,
-		rowid, title, labels, body, comments, store.FTSCJKBigramColumn(title, labels, body, comments),
-		store.FTSScriptRunsColumn(title, labels, body, comments),
-	); err != nil {
+	if _, err := tx.Exec(store.FTSInsertSQL, store.FTSRow(rowid, title, labels, body, comments)...); err != nil {
 		return err
 	}
 	return nil
@@ -844,15 +840,11 @@ func insertIssueBundle(tx *sql.Tx, p plannedIssue, itemID, key string, ch childr
 	title := asString(item["title"])
 	body := asString(item["body_text"])
 	comments := strings.Join(bodies, "\n")
-	labels := store.FTSLabelsText(asString(issue["labels"]))
+	labels := asString(issue["labels"])
 	if _, err := tx.Exec(`DELETE FROM items_fts WHERE rowid = ?`, rowid); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(
-		`INSERT INTO items_fts (rowid, title, labels, body_text, comments_text, cjk_bigram, script_runs) VALUES (?,?,?,?,?,?,?)`,
-		rowid, title, labels, body, comments, store.FTSCJKBigramColumn(title, labels, body, comments),
-		store.FTSScriptRunsColumn(title, labels, body, comments),
-	); err != nil {
+	if _, err := tx.Exec(store.FTSInsertSQL, store.FTSRow(rowid, title, labels, body, comments)...); err != nil {
 		return err
 	}
 	return nil

@@ -164,7 +164,7 @@ WHERE assignee LIKE '%dana%' OR assignee_email LIKE '%dana%';
 SELECT key, status, priority, summary
 FROM issues_full
 WHERE assignee_id = '<id from the lookup above>' AND status_category != 'done'
-ORDER BY priority_rank, updated_at DESC;
+ORDER BY priority_rank = 0, priority_rank, updated_at DESC;
 
 -- 2. What regressed — reopens are the highest-signal quality metric available
 SELECT key, summary, reopen_count, reopened_at
@@ -241,7 +241,7 @@ SELECT key, substr(description_text,1,200) FROM issues_full WHERE key='...';
 SELECT key, summary, sprint_id, sprint_name
 FROM issues_full
 WHERE sprint_state = 'active' AND status_category != 'done'
-ORDER BY priority_rank, updated_at DESC;
+ORDER BY priority_rank = 0, priority_rank, updated_at DESC;
 ```
 
 Pipe keys from (9) into the running UI: `gadak sql --no-header "select key from local.visits where kind='issue' group by key order by max(viewed_at) desc" | gadak views open --keys -` (or keep the header and `tail -n +2`).

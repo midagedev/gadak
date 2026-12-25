@@ -155,3 +155,26 @@ func TestHashFromConfig(t *testing.T) {
 		t.Fatalf("config with malformed applied must yield \"\", got %q", got)
 	}
 }
+
+// A Jira filter of which gadak understands nothing opens nothing, rather than
+// a list of every issue.
+func TestOpenHashRefusesAViewWithNothingApplied(t *testing.T) {
+	all := json.RawMessage(`{"filters":{},"display":{"group_by":"status_category"}}`)
+	db := openViews(t, []store.SourceQuery{{
+		ID: "jira:1", SourceID: "jira", ExternalID: "1", Name: "Watched", QueryText: "watcher = currentUser()",
+		Config: all, Unsupported: []string{"watcher = currentUser()"},
+	}}, []store.SavedView{alphaSavedView()})
+	v, err := FindView(db, "Watched")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.OpenHash(); err == nil || !strings.Contains(err.Error(), "watcher") {
+		t.Errorf("OpenHash = %v, want a refusal that names the clause", err)
+	}
+	if v, err = FindView(db, "Alpha Queue"); err != nil {
+		t.Fatal(err)
+	}
+	if hash, err := v.OpenHash(); err != nil || hash != v.Hash {
+		t.Errorf("a view that applies in part: %q, %v", hash, err)
+	}
+}

@@ -35,6 +35,7 @@
   import { docsEmpty } from '../../stores/docs-empty.svelte'
   import { dashboards } from '../../stores/dashboards.svelte'
   import { builtinViews } from '../../lib/builtin-views'
+  import { nothingApplied } from '../../lib/jql'
   import { configToParams, type ViewConfig } from '../../lib/view-config'
   import { ESC_TIER, isEscapeKey, onEscape, onOutsideClick } from '../../lib/dom-actions'
   import { terminalChrome } from '../../lib/terminal/pane.svelte'
@@ -86,6 +87,10 @@
   }
 
   function applySource(v: (typeof views.source)[number]) {
+    if (nothingApplied(v)) {
+      write.toast(t('filter.jqlNothing', { clauses: v.unsupported.join('; ') }), 'error')
+      return
+    }
     applyView(v.config)
     if (v.unsupported?.length) {
       write.toast(t('filter.jqlPartial', { clauses: v.unsupported.join('; ') }), 'info')
@@ -766,9 +771,9 @@
                 >
                   {#if v.favourite}<span class="mr-1 text-micro text-text-muted" aria-hidden="true">★</span>{/if}{v.name}{#if v.unsupported?.length}{' '}<span
                       class="ml-1 truncate text-micro text-text-muted"
-                      title={t('filter.jqlPartial', { clauses: v.unsupported.join('; ') })}
+                      title={t(nothingApplied(v) ? 'filter.jqlNothing' : 'filter.jqlPartial', { clauses: v.unsupported.join('; ') })}
                       data-testid="sidebar-view-partial"
-                      >{t('filter.jqlPartial', { clauses: v.unsupported.join('; ') })}</span
+                      >{t(nothingApplied(v) ? 'filter.jqlNothing' : 'filter.jqlPartial', { clauses: v.unsupported.join('; ') })}</span
                     >{/if}
                 </button>
                 {#if href}

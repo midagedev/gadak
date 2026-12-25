@@ -3,6 +3,8 @@ package store
 import (
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // CJK mid-compound search (GDK-259 / docs/decisions/0009): items_fts keeps
@@ -11,6 +13,17 @@ import (
 // 2-grams of CJK runs. Query rewriting (read.go ftsPrefixQuery)
 // turns a CJK term of two or more runes into the AND of its bigrams, which is
 // the only way `결제` hits `간편결제` without switching tokenizers.
+
+const FTSInsertSQL = `INSERT INTO items_fts (rowid, title, labels, body_text, comments_text, cjk_bigram, script_runs) VALUES (?,?,?,?,?,?,?)`
+
+// FTSRow is FTSInsertSQL's arguments. The text is indexed in NFC, the form
+// eachFTSQuery gives a query: macOS writes Hangul decomposed.
+func FTSRow(rowid int64, title, labelsJSON, body, comments string) []any {
+	title, body, comments = norm.NFC.String(title), norm.NFC.String(body), norm.NFC.String(comments)
+	labels := norm.NFC.String(FTSLabelsText(labelsJSON))
+	return []any{rowid, title, labels, body, comments,
+		FTSCJKBigramColumn(title, labels, body, comments), FTSScriptRunsColumn(title, labels, body, comments)}
+}
 
 // cjkRanges is the rune set treated as CJK, kept in lockstep with
 // scripts/scrub-demo-db.py (cjk_ranges): the portable snapshot rebuild must

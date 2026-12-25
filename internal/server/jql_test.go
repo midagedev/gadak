@@ -103,16 +103,16 @@ func TestJqlCurrentUserResolvesToAccountID(t *testing.T) {
 
 func TestJqlDoesNotFullScanIssueLites(t *testing.T) {
 	// GDK-756: /jql/ used to load every IssueLite to resolve assignee/reporter
-	// names. QueryActorPeople is the six-column projection CLI adopted in GDK-748.
+	// names. store.ResolveJQL reads the six-column projection of GDK-748.
 	src, err := os.ReadFile("jql.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(src, []byte(".IssueLites(")) {
-		t.Fatal("jql.go still calls IssueLites (full mirror scan); use QueryActorPeople")
+		t.Fatal("jql.go still calls IssueLites (full mirror scan); use ResolveJQL")
 	}
-	if !bytes.Contains(src, []byte(".QueryActorPeople(")) {
-		t.Fatal("jql.go never calls QueryActorPeople")
+	if !bytes.Contains(src, []byte(".ResolveJQL(")) {
+		t.Fatal("jql.go never calls ResolveJQL")
 	}
 }
 

@@ -75,8 +75,32 @@ func runList(name string, args []string) error {
 	if wantReady {
 		blocker = readyBlockerFilter(db)
 	}
-	return writeSQLQuery(db, listSQL(*limit, *all, blocker), sqlOutput{JSON: *asJSON, CSV: *asCSV, NoHeader: *noHeader})
+	return runListSQL(db, *limit, *all, blocker, sqlOutput{JSON: *asJSON, CSV: *asCSV, NoHeader: *noHeader})
 }
+
+// runListSQL prints the built-in list, and on stderr how much of it was cut.
+func runListSQL(db *sql.DB, limit int, all bool, blocker string, out sqlOutput) error {
+	if err := writeSQLQuery(db, listSQL(limit, all, blocker), out); err != nil {
+		return err
+	}
+	var total int
+	if err := db.QueryRow("select count(*) from issues_full f" + listWhere(all, blocker)).Scan(&total); err != nil {
+		return err
+	}
+	noteCut(min(limit, total), total)
+	return nil
+}
+
+func listWhere(all bool, blocker string) string {
+	if all {
+		return ""
+	}
+	return " where status_category != 'done'" + blocker
+}
+
+// byPriority puts the most urgent first. priority_rank is 0 when an issue has
+// no priority, which is not more urgent than 1.
+const byPriority = " order by priority_rank = 0, priority_rank, updated_at desc"
 
 func listUsageLine(name string) string {
 	if name == "ready" {
@@ -92,11 +116,7 @@ func listUsageLine(name string) string {
 // recipe is saved — one query, one column list, one order, so the verbs
 // cannot drift apart.
 func listSQL(limit int, all bool, blocker string) string {
-	q := "select " + listColumns + " from issues_full f"
-	if !all {
-		q += " where status_category != 'done'" + blocker
-	}
-	return fmt.Sprintf("%s order by priority_rank, updated_at desc limit %d", q, limit)
+	return fmt.Sprintf("select %s from issues_full f%s%s limit %d", listColumns, listWhere(all, blocker), byPriority, limit)
 }
 
 func listDefaultSQL(limit int) string { return listSQL(limit, false, "") }

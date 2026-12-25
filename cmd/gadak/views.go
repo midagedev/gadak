@@ -18,7 +18,6 @@ import (
 	"github.com/midagedev/gadak/internal/jql"
 	"github.com/midagedev/gadak/internal/serveaddr"
 	"github.com/midagedev/gadak/internal/store"
-	"github.com/midagedev/gadak/internal/sync"
 	"github.com/midagedev/gadak/internal/uifocus"
 	"github.com/midagedev/gadak/internal/views"
 	"github.com/midagedev/gadak/internal/workspace"
@@ -183,10 +182,10 @@ func viewsOpen(args []string) error {
 		if err != nil {
 			return err
 		}
-		if v.Hash == "" {
-			return fmt.Errorf("view %q has no gadak hash — nothing to focus", v.Name)
+		if hash, err = v.OpenHash(); err != nil {
+			return err
 		}
-		hash, label = v.Hash, v.Name
+		label = v.Name
 		unsupported = v.Unsupported
 	}
 	return focusViewHash(hash, label, nil, *noOpenFlag, *asJSON, unsupported)
@@ -363,39 +362,20 @@ func viewsSave(args []string) error {
 	if name == "" || strings.TrimSpace(*jqlFlag) == "" {
 		return usageError("views", `usage: gadak views save <name> --jql '…'`)
 	}
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	me := sync.IdentityFromConfig(cfg)
-	parsed := jql.Parse(*jqlFlag, jql.Opts{Email: me.Email, AccountID: me.AccountID})
-	if parsed.Error != "" {
-		return fmt.Errorf("jql: %s", parsed.Message)
-	}
 	db, err := openStore()
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	jql.ResolveIdentity(&parsed, peopleFromStore(db), me)
-	// Empty hash is what `views open` reports as "nothing to focus". Applied
-	// can still list a clause whose values ResolveIdentity then stripped
-	// (currentUser() with no identity), so hash — not Applied — is the gate.
-	// The gate runs before Layout joins the Display: a layout is a reading,
-	// not a filter, and ly=board alone must not save an all-unsupported JQL
-	// as a board of everything.
-	hash := jql.Hash(parsed.Filters, parsed.Display)
-	if hash == "" {
-		if len(parsed.Unsupported) > 0 {
-			return fmt.Errorf("nothing in this JQL can be applied — unsupported: %s", strings.Join(parsed.Unsupported, "; "))
-		}
-		return fmt.Errorf("nothing in this JQL can be applied")
+	parsed, err := viewFromJQL(db, *jqlFlag)
+	if err != nil {
+		return err
 	}
-	// Layout joins only now, past the gate. It rides the saved config's
-	// Display, so `views open <name>` re-derives ly=board from the stored
-	// row (internal/views decodes the same Display and recomputes the hash).
+	// Layout rides the saved config's Display, so `views open <name>`
+	// re-derives ly=board from the stored row (internal/views decodes the same
+	// Display and recomputes the hash).
 	parsed.Display.Layout = *layoutFlag
-	hash = jql.Hash(parsed.Filters, parsed.Display)
+	hash := jql.Hash(parsed.Filters, parsed.Display)
 	body, err := json.Marshal(struct {
 		Filters     jql.Filter  `json:"filters"`
 		Display     jql.Display `json:"display"`
@@ -411,9 +391,7 @@ func viewsSave(args []string) error {
 	if err := db.PutSavedView(context.Background(), v); err != nil {
 		return err
 	}
-	if len(parsed.Unsupported) > 0 {
-		fmt.Fprintf(os.Stderr, "warning: JQL skipped %s\n", strings.Join(parsed.Unsupported, "; "))
-	}
+	warnJQL(parsed)
 	if *asJSON {
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{
 			"id": id, "name": name, "hash": hash,
@@ -429,20 +407,34 @@ func viewsSave(args []string) error {
 	return nil
 }
 
-func hashFromJQL(text, layout string) (string, error) {
-	cfg, err := config.Load()
-	me := jql.Identity{}
-	if err == nil {
-		me = sync.IdentityFromConfig(cfg)
-	}
+// viewFromJQL compiles JQL for a view, and refuses one that would show
+// everything because none of it could be applied.
+func viewFromJQL(db *store.DB, text string) (jql.Result, error) {
+	me := configuredIdentity()
 	parsed := jql.Parse(text, jql.Opts{Email: me.Email, AccountID: me.AccountID})
 	if parsed.Error != "" {
-		return "", fmt.Errorf("jql: %s", parsed.Message)
+		return parsed, fmt.Errorf("jql: %s", parsed.Message)
 	}
-	jql.ResolveIdentity(&parsed, nil, me)
-	if len(parsed.Unsupported) > 0 {
-		fmt.Fprintf(os.Stderr, "warning: JQL skipped %s\n", strings.Join(parsed.Unsupported, "; "))
+	if err := db.ResolveJQL(context.Background(), &parsed, me); err != nil {
+		return parsed, err
 	}
+	if parsed.NothingApplied() {
+		return parsed, fmt.Errorf("nothing in this JQL can be applied — unsupported: %s", strings.Join(parsed.Unsupported, "; "))
+	}
+	return parsed, nil
+}
+
+func hashFromJQL(text, layout string) (string, error) {
+	db, err := openStore()
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	parsed, err := viewFromJQL(db, text)
+	if err != nil {
+		return "", err
+	}
+	warnJQL(parsed)
 	parsed.Display.Layout = layout
 	return jql.Hash(parsed.Filters, parsed.Display), nil
 }
@@ -456,18 +448,6 @@ func checkLayoutFlag(v string) error {
 		return nil
 	}
 	return usageError("views", fmt.Sprintf("--layout must be board or list, got %q", v))
-}
-
-func peopleFromStore(db *store.DB) []jql.Person {
-	if db == nil {
-		return nil
-	}
-	// Six narrow columns, not the whole IssueLite set (GDK-748).
-	people, err := db.QueryActorPeople(context.Background())
-	if err != nil {
-		return nil
-	}
-	return store.ActorPeople(people)
 }
 
 func compactJQL(s string) string {
