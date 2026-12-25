@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/midagedev/gadak/internal/adf"
@@ -37,6 +38,7 @@ type createdIssue struct {
 type fakeJira struct {
 	*httptest.Server
 	t      *testing.T
+	mu     sync.Mutex // route runs one request at a time: a sync sends several at once
 	calls  []string
 	bodies map[string]string
 
@@ -190,6 +192,8 @@ func newFakeJira(t *testing.T) *fakeJira {
 }
 
 func (f *fakeJira) route(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	path := strings.TrimPrefix(r.URL.Path, "/rest/api/3")
 	tag := r.Method + " " + path
 	f.calls = append(f.calls, tag)
